@@ -94,7 +94,7 @@ on:
         default: false
   push:
     branches: ["master", "matching-*"]  # history-* branches are validated by workflow_dispatch only (avoids duplicate push+dispatch runs)
-    paths: ["rust/**", ".github/workflows/rust-ci.yml", "go/idls"]
+    paths: ["rust/**", "evals/fixtures/**", "evals/compat/matching-history-peer-oracle/evidence/**", ".github/workflows/rust-ci.yml", "go/idls"]
 
 concurrency:
   # Pushes cancel superseded pushes; dispatches are unique per package+SHA so parallel runs are not cancelled.
@@ -125,7 +125,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/worker-${{ matrix.backend }}-checkpoint-target
           CHECKPOINT_BACKEND: ${{ matrix.backend }}
-        run: bash tests/gates/run-worker-cloud-checkpoint.sh "$CHECKPOINT_BACKEND"
+        run: bash evals/e2e/gates/run-worker-cloud-checkpoint.sh "$CHECKPOINT_BACKEND"
       - name: Upload checkpoint and binary evidence
         if: always()
         uses: actions/upload-artifact@v5
@@ -154,9 +154,9 @@ jobs:
       - name: Symbolize snapshots in one addr2line process
         timeout-minutes: 10
         run: |
-          python3 -m py_compile tests/gates/system-heap-symbolize.py
+          python3 -m py_compile evals/e2e/gates/system-heap-symbolize.py
           sha256sum bin/cadence-server > data/heap-profiles/symbolized-binary.sha256
-          python3 tests/gates/system-heap-symbolize.py bin/cadence-server data/heap-profiles
+          python3 evals/e2e/gates/system-heap-symbolize.py bin/cadence-server data/heap-profiles
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -269,7 +269,7 @@ jobs:
           node-version: 22
       - name: Compile Go SDK mixed Matching fixture
         if: inputs.go_sdk_compile == true
-        working-directory: tests/go-sdk
+        working-directory: evals/compat/go-sdk
         run: |
           evidence="$RUNNER_TEMP/go-sdk-fixture"
           mkdir -p "$evidence"
@@ -289,13 +289,13 @@ jobs:
           evidence="$RUNNER_TEMP/go-sdk-fixture"
           mkdir -p "$evidence"
           set +e
-          node --check tests/matching-probe-scenarios.cjs > "$evidence/node-check.log" 2>&1
+          node --check evals/e2e/matching/matching-probe-scenarios.cjs > "$evidence/node-check.log" 2>&1
           node_result=$?
-          node --check tests/matching-adaptive-go-control.cjs >> "$evidence/node-check.log" 2>&1
+          node --check evals/e2e/matching/matching-adaptive-go-control.cjs >> "$evidence/node-check.log" 2>&1
           control_result=$?
           if [ "$control_result" != 0 ]; then node_result="$control_result"; fi
           echo "$node_result" > "$evidence/node-check.exit"
-          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/python-cache" python3 -m py_compile tests/run-go-service-baseline.py > "$evidence/python-check.log" 2>&1
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/python-cache" python3 -m py_compile evals/e2e/matching/run-go-service-baseline.py > "$evidence/python-check.log" 2>&1
           python_result=$?
           echo "$python_result" > "$evidence/python-check.exit"
           cat "$evidence/node-check.log" "$evidence/python-check.log"
@@ -316,10 +316,10 @@ jobs:
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/source-sha.txt"
           go version > "$evidence/go-version.txt"
           go list -m github.com/gogo/protobuf github.com/uber/cadence-idl go.uber.org/yarpc github.com/google/uuid github.com/gocql/gocql > "$evidence/modules.txt"
-          gofmt -w ../tests/matching-raw-string-oracle.go
-          git -C "$GITHUB_WORKSPACE" diff --binary -- tests/matching-raw-string-oracle.go > "$evidence/go-format.patch"
+          gofmt -w ../evals/compat/matching-raw-string-oracle.go
+          git -C "$GITHUB_WORKSPACE" diff --binary -- evals/compat/matching-raw-string-oracle.go > "$evidence/go-format.patch"
           set +e
-          go run ../tests/matching-raw-string-oracle.go > "$evidence/go-oracle.json" 2> "$evidence/go-oracle.log"
+          go run ../evals/compat/matching-raw-string-oracle.go > "$evidence/go-oracle.json" 2> "$evidence/go-oracle.log"
           result=$?
           echo "$result" > "$evidence/go-oracle.exit"
           cat "$evidence/go-oracle.log"
@@ -362,7 +362,7 @@ jobs:
           mkdir -p "$evidence"
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/source-sha.txt"
           cat > "$RUNNER_TEMP/describe-tasklist-overlay.json" <<EOF
-          {"Replace":{"$GITHUB_WORKSPACE/go/service/matching/handler/describe_tasklist_oracle_test.go":"$GITHUB_WORKSPACE/tests/go-matching-describe-tasklist-oracle_test.go","$GITHUB_WORKSPACE/go/service/matching/handler/optional_payload_oracle_test.go":"$GITHUB_WORKSPACE/tests/go-matching-optional-payload-oracle_test.go"}}
+          {"Replace":{"$GITHUB_WORKSPACE/go/service/matching/handler/describe_tasklist_oracle_test.go":"$GITHUB_WORKSPACE/evals/compat/go-matching-describe-tasklist-oracle_test.go","$GITHUB_WORKSPACE/go/service/matching/handler/optional_payload_oracle_test.go":"$GITHUB_WORKSPACE/evals/compat/go-matching-optional-payload-oracle_test.go"}}
           EOF
           cp "$RUNNER_TEMP/describe-tasklist-overlay.json" "$evidence/overlay.json"
           printf '%s\n' 'go test -overlay $RUNNER_TEMP/describe-tasklist-overlay.json ./service/matching/handler -run ^TestMatchingEngineSuite/(TestMalformedDescribeTaskListOracle|TestOptionalPayloadErrorOracle)$ -count=1 -v' > "$evidence/command.txt"
@@ -390,7 +390,7 @@ jobs:
           mkdir -p "$evidence"
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/source-sha.txt"
           cat > "$RUNNER_TEMP/domain-cache-uuid-overlay.json" <<EOF
-          {"Replace":{"$GITHUB_WORKSPACE/go/common/cache/domain_cache_uuid_oracle_test.go":"$GITHUB_WORKSPACE/tests/go-domain-cache-uuid-oracle_test.go"}}
+          {"Replace":{"$GITHUB_WORKSPACE/go/common/cache/domain_cache_uuid_oracle_test.go":"$GITHUB_WORKSPACE/evals/compat/go-domain-cache-uuid-oracle_test.go"}}
           EOF
           cp "$RUNNER_TEMP/domain-cache-uuid-overlay.json" "$evidence/overlay.json"
           printf '%s\n' 'go test -overlay $RUNNER_TEMP/domain-cache-uuid-overlay.json ./common/cache -run ^TestDomainCacheSuite/TestDomainCacheUUIDSpellingOracle$ -count=1 -v' > "$evidence/command.txt"
@@ -418,7 +418,7 @@ jobs:
           mkdir -p "$evidence"
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/source-sha.txt"
           cat > "$RUNNER_TEMP/source-domain-boundary-overlay.json" <<EOF
-          {"Replace":{"$GITHUB_WORKSPACE/go/service/matching/tasklist/source_domain_boundary_oracle_test.go":"$GITHUB_WORKSPACE/tests/go-source-domain-boundary-manager-oracle_test.go","$GITHUB_WORKSPACE/go/common/persistence/sql/source_domain_boundary_oracle_test.go":"$GITHUB_WORKSPACE/tests/go-source-domain-boundary-sql-oracle_test.go"}}
+          {"Replace":{"$GITHUB_WORKSPACE/go/service/matching/tasklist/source_domain_boundary_oracle_test.go":"$GITHUB_WORKSPACE/evals/compat/go-source-domain-boundary-manager-oracle_test.go","$GITHUB_WORKSPACE/go/common/persistence/sql/source_domain_boundary_oracle_test.go":"$GITHUB_WORKSPACE/evals/compat/go-source-domain-boundary-sql-oracle_test.go"}}
           EOF
           cp "$RUNNER_TEMP/source-domain-boundary-overlay.json" "$evidence/overlay.json"
           printf '%s\n' 'go test -overlay $RUNNER_TEMP/source-domain-boundary-overlay.json ./service/matching/tasklist ./common/persistence/sql -run ^TestSourceDomainBoundary -count=1 -v' > "$evidence/command.txt"
@@ -445,10 +445,10 @@ jobs:
           retention-days: 3
           path: ${{ runner.temp }}/source-domain-boundary-oracle
       - name: Verify Go mapped IPv4 CIDR oracle
-        run: GO111MODULE=off go run tests/matching-unleash/go_ipnet_oracle.go
+        run: GO111MODULE=off go run evals/compat/matching-unleash/go_ipnet_oracle.go
       - name: Verify reviewed Go History TChannel wire fixture
         id: history-wire
-        run: scripts/verify-history-tchannel-wire-oracle.sh
+        run: evals/compat/tools/verify-history-tchannel-wire-oracle.sh
         env:
           CADENCE_THRIFT_WIRE_FIXTURE_OUT: ${{ runner.temp }}/history-tchannel-wire-observed.json
       - name: Upload mismatched Go History TChannel wire fixture
@@ -459,10 +459,10 @@ jobs:
           retention-days: 3
           path: ${{ runner.temp }}/history-tchannel-wire-observed.json
       - name: Execute production Go Matching owner ordering oracle
-        run: python3 tests/run-matching-owner-order-oracle.py
+        run: python3 evals/compat/run-matching-owner-order-oracle.py
       - name: Verify Matching Thrift decoder schema matches Go
         run: |
-          python3 tests/gates/gen-matching-thrift-schema.py "$GITHUB_WORKSPACE"
+          python3 evals/e2e/gates/gen-matching-thrift-schema.py "$GITHUB_WORKSPACE"
           git diff --exit-code -- rust/crates/cadence-matching/src/thrift_matching_schema.rs
       - name: Audit Matching definitions and rollup map
         run: python3 rust/tools/audit-matching-metrics.py
@@ -737,7 +737,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Test batched heap profile analysis
         if: inputs.heap_profile_checks == true
-        run: python3 tests/gates/test-system-heap-symbolize.py
+        run: python3 evals/e2e/gates/test-system-heap-symbolize.py
       - name: Check opt-in heap profilers
         if: inputs.heap_profile_checks == true
         working-directory: rust
@@ -774,7 +774,7 @@ jobs:
             mkdir -p "$evidence"
             set +e
             go version > "$evidence/go-version.txt"
-            go run "$GITHUB_WORKSPACE/tests/matching-panic-quote-oracle.go" > "$evidence/go-quote.txt" 2> "$evidence/go-quote.log"
+            go run "$GITHUB_WORKSPACE/evals/compat/matching-panic-quote-oracle.go" > "$evidence/go-quote.txt" 2> "$evidence/go-quote.log"
             result=$?
             echo "$result" > "$evidence/go-quote.exit"
             cat "$evidence/go-quote.log"
@@ -903,10 +903,10 @@ jobs:
           evidence="$RUNNER_TEMP/frontend-async-wire"
           mkdir -p "$evidence"
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/source-sha.txt"
-          gofmt -w ../tests/frontend-async-wire-oracle.go
-          git -C "$GITHUB_WORKSPACE" diff --binary -- tests/frontend-async-wire-oracle.go > "$evidence/go-format.patch"
+          gofmt -w ../evals/compat/frontend-async-wire-oracle.go
+          git -C "$GITHUB_WORKSPACE" diff --binary -- evals/compat/frontend-async-wire-oracle.go > "$evidence/go-format.patch"
           set +e
-          go run ../tests/frontend-async-wire-oracle.go "$evidence" > "$evidence/go-decode.json" 2> "$evidence/go-decode.log"
+          go run ../evals/compat/frontend-async-wire-oracle.go "$evidence" > "$evidence/go-decode.json" 2> "$evidence/go-decode.log"
           result=$?
           echo "$result" > "$evidence/go-decode.exit"
           cat "$evidence/go-decode.log" "$evidence/go-decode.json"
@@ -988,7 +988,7 @@ jobs:
           for mode in default both name-on name-off; do
             (cd go && go run ./tools/matching-metrics-emission-oracle "$mode") > "$evidence/go-$mode.json"
             (cd rust && cargo run -p cadence-server --example matching_metrics_emission_oracle -- "$mode") > "$evidence/rust-$mode.json"
-            python3 tests/compare-matching-metrics-emission.py "$evidence/go-$mode.json" "$evidence/rust-$mode.json" > "$evidence/compare-$mode.json"
+            python3 evals/compat/compare-matching-metrics-emission.py "$evidence/go-$mode.json" "$evidence/rust-$mode.json" > "$evidence/compare-$mode.json"
           done
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$evidence/head-sha.txt"
           sha256sum "${CARGO_TARGET_DIR:-rust/target}/debug/examples/matching_metrics_emission_oracle" > "$evidence/rust-binary.sha256"
@@ -1070,11 +1070,11 @@ jobs:
         working-directory: go
         run: |
           status=0
-          go build -p 2 -o "$RUNNER_TEMP/mongodb-go-oracle" ../tests/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/go-build.log" 2>&1 || status=$?
+          go build -p 2 -o "$RUNNER_TEMP/mongodb-go-oracle" ../evals/compat/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/go-build.log" 2>&1 || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/go-build.exit"
           cat "$MONGODB_EVIDENCE_DIR/go-build.log"
           test "$status" = 0
-          gofmt -d ../tests/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/gofmt.diff"
+          gofmt -d ../evals/compat/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/gofmt.diff"
           status=0
           "$RUNNER_TEMP/mongodb-go-oracle" seed cadence_go_oracle > "$MONGODB_EVIDENCE_DIR/go-seed.log" 2>&1 || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/go-seed.exit"
@@ -1191,11 +1191,11 @@ jobs:
         run: |
           go version > "$EVIDENCE_DIR/go-version.txt"
           go list -m go.uber.org/cadence > "$EVIDENCE_DIR/go-sdk.txt"
-          gofmt -d ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go > "$EVIDENCE_DIR/gofmt.diff" || cat "$EVIDENCE_DIR/gofmt.diff"
+          gofmt -d ../evals/compat/worker-rebalance-{go-capture,live}.go ../evals/compat/worker-system-go-capture.go > "$EVIDENCE_DIR/gofmt.diff" || cat "$EVIDENCE_DIR/gofmt.diff"
           set +e
           (
             go build -p 2 -o "$RUNNER_TEMP/rebalance-go-server" ./cmd/server &&
-            go build -p 2 -o "$RUNNER_TEMP/rebalance-capture" ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go
+            go build -p 2 -o "$RUNNER_TEMP/rebalance-capture" ../evals/compat/worker-rebalance-{go-capture,live}.go ../evals/compat/worker-system-go-capture.go
           ) > "$EVIDENCE_DIR/go-build.log" 2>&1
           result=$?
           echo "$result" > "$EVIDENCE_DIR/go-build.exit"
@@ -1208,7 +1208,7 @@ jobs:
         if: (inputs.worker_go_rebalance_replay || inputs.worker_go_system_replay) && !inputs.worker_live_rebalance
         run: |
           set +e
-          tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/gate" \
+          evals/e2e/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/gate" \
             --go-rebalance-capture --go-server "$RUNNER_TEMP/rebalance-go-server" \
             --driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/capture.log" 2>&1
           result=$?
@@ -1280,7 +1280,7 @@ jobs:
             comparison=0
             for arm in go rust; do
               arm_status=0
-              tests/gates/run-frontend-mysql-lane.sh "$lane/$arm" \
+              evals/e2e/gates/run-frontend-mysql-lane.sh "$lane/$arm" \
                 --worker-rebalance-live "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
                 --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
                 --driver "$RUNNER_TEMP/rebalance-capture" "${extra[@]}" > "$lane/$arm.log" 2>&1 || arm_status=$?
@@ -1311,7 +1311,7 @@ jobs:
           status=0
           (
             cd go && go build -p 2 -o "$RUNNER_TEMP/rebalance-go-cli" ./cmd/tools/cli &&
-            cd ../tests/history-repl && go build -p 2 -o "$RUNNER_TEMP/history-repl-driver" .
+            cd ../evals/e2e/history-repl && go build -p 2 -o "$RUNNER_TEMP/history-repl-driver" .
           ) > "$EVIDENCE_DIR/two-cluster-go-build.log" 2>&1 || status=$?
           echo "$status" > "$EVIDENCE_DIR/two-cluster-go-build.exit"
           test "$status" = 0 || { tail -60 "$EVIDENCE_DIR/two-cluster-go-build.log"; exit "$status"; }
@@ -1323,7 +1323,7 @@ jobs:
           for arm in go rust; do
             evidence="$EVIDENCE_DIR/two-cluster-$arm"
             arm_status=0
-            tests/gates/run-history-repl-lane.sh mysql "$evidence" \
+            evals/e2e/gates/run-history-repl-lane.sh mysql "$evidence" \
               --worker-rebalance "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
               --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" --rust-root "$GITHUB_WORKSPACE" \
               --go-cli "$RUNNER_TEMP/rebalance-go-cli" --driver "$RUNNER_TEMP/history-repl-driver" \

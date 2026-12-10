@@ -8921,7 +8921,7 @@ mod advanced_tests {
     #[test]
     fn matching_partition_go_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-partitions.json"
+            "../../../../evals/fixtures/matching-partitions.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

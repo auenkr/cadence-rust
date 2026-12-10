@@ -361,7 +361,7 @@ mod tests {
     #[test]
     fn matching_history_placement_matches_accepted_go_peer_oracle() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/matching-history-peer-oracle/evidence/matching_history_peer_oracle.json"
+            "../../../../evals/compat/matching-history-peer-oracle/evidence/matching_history_peer_oracle.json"
         ))
         .expect("accepted Go oracle fixture");
         let membership = oracle_membership(&fixture);

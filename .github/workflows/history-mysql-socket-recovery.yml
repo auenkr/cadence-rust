@@ -5,9 +5,9 @@ on:
     branches: [t3/qualify-history-mysql-socket]
     paths:
       - .github/workflows/history-mysql-socket-recovery.yml
-      - tests/gates/run-frontend-mysql-lane.sh
-      - tests/gates/run-history-mysql-socket.py
-      - tests/go-sdk/mixed_matching.go
+      - evals/e2e/gates/run-frontend-mysql-lane.sh
+      - evals/e2e/gates/run-history-mysql-socket.py
+      - evals/compat/go-sdk/mixed_matching.go
   workflow_dispatch:
 
 permissions:
@@ -50,8 +50,8 @@ jobs:
           printf '%s\n' "$CADENCE_MYSQL_IMAGE" > out/mysql-image.txt
           lscpu > out/runner-lscpu.txt
           rustc -vV > out/rustc.txt
-          python3 -m py_compile tests/gates/run-history-mysql-socket.py
-          bash -n tests/gates/run-frontend-mysql-lane.sh
+          python3 -m py_compile evals/e2e/gates/run-history-mysql-socket.py
+          bash -n evals/e2e/gates/run-frontend-mysql-lane.sh
           command -v strace || (sudo apt-get update -qq && sudo apt-get install -y -qq strace)
       - name: Build standalone History in a fresh target and build Go peers and SDK
         run: |
@@ -61,13 +61,13 @@ jobs:
           echo "$result" > out/rust-build.exit
           if (( result != 0 )); then tail -n 80 out/rust-build.log; exit "$result"; fi
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/socket-go-server" ./cmd/server)
-          (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/socket-go-sdk" .)
-          (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
+          (cd evals/compat/go-sdk && go build -p 2 -o "$RUNNER_TEMP/socket-go-sdk" .)
+          (cd evals/compat/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" "$RUNNER_TEMP"/socket-go-{server,sdk} | tee out/binaries.sha256
       - name: Recover original SDK runs across History and MySQL restarts and TCP fallback
         run: |
           result=0
-          tests/gates/run-frontend-mysql-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-mysql-lane.sh out/gate \
             --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
             --go-server "$RUNNER_TEMP/socket-go-server" --sdk "$RUNNER_TEMP/socket-go-sdk" \
             > out/gate.log 2>&1 || result=$?

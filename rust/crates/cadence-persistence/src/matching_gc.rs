@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn matching_gc_original_go_fixtures() {
         let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../tests/fixtures/matching-gc.json"))
+            serde_json::from_str(include_str!("../../../../evals/fixtures/matching-gc.json"))
                 .unwrap();
         for case in cases.as_array().unwrap() {
             let gc = TaskGarbageCollector::default();

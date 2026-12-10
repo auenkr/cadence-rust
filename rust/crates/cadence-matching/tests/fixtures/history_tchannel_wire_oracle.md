@@ -5,7 +5,7 @@
 module's pinned Go 1.25.14 toolchain. The checked-in fixture SHA-256 is
 `de22e10620ffb4151deaf073c75c01f0f512bfda9ca30acdda265a2f237ad9bd`.
 
-Run `scripts/verify-history-tchannel-wire-oracle.sh` to generate a fresh
+Run `evals/compat/tools/verify-history-tchannel-wire-oracle.sh` to generate a fresh
 observed file and compare it with the reviewed fixture. The runner never
 overwrites the checked-in bytes. Its 25 named entries cover five Args wrappers,
 five Result wrappers (including the empty void result), seven exception

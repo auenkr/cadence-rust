@@ -26,3 +26,8 @@ cadence_visibility.db*
 __pycache__/
 *.pyc
 node_modules/
+
+# Generated evaluation outputs at the repository root
+/out/
+/benchmark-source/
+/.rust-bin/

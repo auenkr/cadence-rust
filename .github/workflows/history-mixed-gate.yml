@@ -103,7 +103,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo cache (disabled with fresh=true)
         if: ${{ !inputs.fresh }}
@@ -119,8 +119,8 @@ jobs:
         run: |
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
-          python3 -m py_compile tests/gates/run-frontend-gate.py
-          bash -n tests/gates/run-frontend-${{ inputs.database }}-lane.sh
+          python3 -m py_compile evals/e2e/gates/run-frontend-gate.py
+          bash -n evals/e2e/gates/run-frontend-${{ inputs.database }}-lane.sh
       - name: Build Rust services in fresh target directory
         env:
           HISTORY_JEMALLOC: ${{ inputs.history_jemalloc }}
@@ -144,7 +144,7 @@ jobs:
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+          (cd evals/e2e/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: SDK workflows and History crash recovery
         env:
           CADENCE_GATE_TWO_HISTORY: ${{ inputs.s3_archival && 'false' || inputs.two_history }}
@@ -157,7 +157,7 @@ jobs:
           RUST_LOG: warn,cadence_history::task=debug,cadence_history::queue=debug,cadence_history::wiring=debug,cadence_history::engine=debug
         run: |
           set +e
-          tests/gates/run-frontend-${{ inputs.database }}-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-${{ inputs.database }}-lane.sh out/gate \
             --rust-binary "$CARGO_TARGET_DIR/$RUST_PROFILE/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/$RUST_PROFILE/cadence-history" \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
@@ -240,7 +240,7 @@ jobs:
             args+=(--rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history")
           fi
           status=0
-          tests/gates/run-frontend-cassandra-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-cassandra-lane.sh out/gate \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --history-semaphore "$HISTORY_SEMAPHORE" --rust-outbound "$HISTORY_OUTBOUND" \
             "${args[@]}" > out/gate.log 2>&1 || status=$?
@@ -285,7 +285,7 @@ jobs:
       - name: Run the pinned Cassandra DLQ contract gate
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/history-task-dlq-target
-        run: bash tests/gates/run-history-task-dlq.sh "${{ runner.temp }}/history-task-dlq"
+        run: bash evals/e2e/gates/run-history-task-dlq.sh "${{ runner.temp }}/history-task-dlq"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -323,12 +323,12 @@ jobs:
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-head-sha.txt
-          python3 -m py_compile tests/gates/{run-frontend-gate,history_visibility_probe}.py
-          bash -n tests/gates/run-frontend-cassandra-lane.sh
+          python3 -m py_compile evals/e2e/gates/{run-frontend-gate,history_visibility_probe}.py
+          bash -n evals/e2e/gates/run-frontend-cassandra-lane.sh
           cd go
-          gofmt -d ../tests/gates/history_visibility_fixture.go
+          gofmt -d ../evals/e2e/gates/history_visibility_fixture.go
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server
-          go build -p 2 -o "$GITHUB_WORKSPACE/out/history-visibility-fixture" ../tests/gates/history_visibility_fixture.go
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/history-visibility-fixture" ../evals/e2e/gates/history_visibility_fixture.go
       - name: Build standalone Rust History in a fresh target
         run: |
           target="$RUNNER_TEMP/cadence-history-visibility-target"
@@ -344,7 +344,7 @@ jobs:
         run: |
           python3 -m pip install --user grpcio grpcio-tools cassandra-driver
           status=0
-          tests/gates/run-frontend-cassandra-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-cassandra-lane.sh out/gate \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --rust-history-binary "$RUNNER_TEMP/cadence-history-visibility-target/debug/cadence-history" \
             --history-visibility-fixture "$GITHUB_WORKSPACE/out/history-visibility-fixture" \
@@ -404,7 +404,7 @@ jobs:
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-head-sha.txt
           grep -Fx "$(git rev-parse HEAD:go)" out/go-head-sha.txt
-          python3 -m py_compile tests/gates/{run-frontend-gate,history_preparing_probe}.py
+          python3 -m py_compile evals/e2e/gates/{run-frontend-gate,history_preparing_probe}.py
           cd go
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server
       - name: Build standalone Rust History in a fresh target
@@ -422,7 +422,7 @@ jobs:
         run: |
           python3 -m pip install --user grpcio grpcio-tools cassandra-driver
           status=0
-          tests/gates/run-frontend-cassandra-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-cassandra-lane.sh out/gate \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --rust-history-binary "$RUNNER_TEMP/cadence-history-preparing-target/debug/cadence-history" \
             --history-preparing --rust-outbound "$HISTORY_OUTBOUND" > out/gate.log 2>&1 || status=$?
@@ -487,19 +487,19 @@ jobs:
           test "$go_head" = "$(git rev-parse HEAD:go)"
           printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
             "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
-          python3 -m py_compile tests/gates/run-frontend-gate.py tests/gates/worker_cassandra_scanner.py
-          diff -u tests/frontend-gate/parent_close.go <(gofmt tests/frontend-gate/parent_close.go)
-          diff -u tests/frontend-gate/worker_domain_deprecation.go <(gofmt tests/frontend-gate/worker_domain_deprecation.go)
+          python3 -m py_compile evals/e2e/gates/run-frontend-gate.py evals/e2e/gates/worker_cassandra_scanner.py
+          diff -u evals/e2e/frontend-gate/parent_close.go <(gofmt evals/e2e/frontend-gate/parent_close.go)
+          diff -u evals/e2e/frontend-gate/worker_domain_deprecation.go <(gofmt evals/e2e/frontend-gate/worker_domain_deprecation.go)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -p 2 -o "$RUNNER_TEMP/gate-bin/frontend-gate-driver" .)
+          (cd evals/e2e/frontend-gate && go build -p 2 -o "$RUNNER_TEMP/gate-bin/frontend-gate-driver" .)
       - name: Go Worker baseline
         run: |
           transfer=()
           if [[ "$WORKER_PARENT_CLOSE_TRANSFER" == true ]]; then transfer+=(--worker-parent-close-transfer); fi
           status=0
-          lane=tests/gates/run-frontend-mysql-lane.sh
-          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=tests/gates/run-frontend-cassandra-lane.sh; fi
+          lane=evals/e2e/gates/run-frontend-mysql-lane.sh
+          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=evals/e2e/gates/run-frontend-cassandra-lane.sh; fi
           "$lane" out/go "--$WORKER_GATE" go "${transfer[@]}" \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
@@ -526,8 +526,8 @@ jobs:
           transfer=()
           if [[ "$WORKER_PARENT_CLOSE_TRANSFER" == true ]]; then transfer+=(--worker-parent-close-transfer); fi
           status=0
-          lane=tests/gates/run-frontend-mysql-lane.sh
-          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=tests/gates/run-frontend-cassandra-lane.sh; fi
+          lane=evals/e2e/gates/run-frontend-mysql-lane.sh
+          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=evals/e2e/gates/run-frontend-cassandra-lane.sh; fi
           "$lane" out/rust "--$WORKER_GATE" rust "${transfer[@]}" \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \

@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn cluster_config_go_fixtures() {
         let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/cluster-config.json"
+            "../../../../evals/fixtures/cluster-config.json"
         ))
         .unwrap();
         for case in cases {
@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn cluster_metadata_go_fixtures() {
         let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/cluster-metadata.json"
+            "../../../../evals/fixtures/cluster-metadata.json"
         ))
         .unwrap();
         let metadata = Metadata {

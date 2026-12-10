@@ -1040,7 +1040,7 @@ mod tests {
     #[test]
     fn matching_blob_original_go_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-blobs.json"
+            "../../../../evals/fixtures/matching-blobs.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

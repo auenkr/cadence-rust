@@ -1,6 +1,6 @@
 name: Docker drop-in e2e (swap image name, run cadence-samples, restart)
 # Proves "I just change the image name of the container and it should work".
-# The compose file (tests/docker-drop-in/docker-compose.split.yml, the upstream
+# The compose file (evals/e2e/docker-drop-in/docker-compose.split.yml, the upstream
 # go/docker mysql compose split one-service-per-container) is rendered twice with
 # `docker compose config`; the diff between the Go and Rust rendering is asserted to be
 # ONLY the selected services' `image:` lines. The worker-only lane compares an
@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 89
     env:
       WORKER_IMG: ${{ inputs.worker_impl == 'rust' && 'cadence-rust:ci' || 'cadence-go:ci' }}
-      COMPOSE_FILE: tests/docker-drop-in/${{ inputs.db == 'postgres' && 'docker-compose.split.postgres.yml' || inputs.db == 'cassandra' && 'docker-compose.cassandra.yml' || 'docker-compose.split.yml' }}
+      COMPOSE_FILE: evals/e2e/docker-drop-in/${{ inputs.db == 'postgres' && 'docker-compose.split.postgres.yml' || inputs.db == 'cassandra' && 'docker-compose.cassandra.yml' || 'docker-compose.split.yml' }}
       HISTORY_ARCHIVAL_STATUS: ${{ inputs.archival == 'true' && 'enabled' || 'disabled' }}
       HISTORY_ARCHIVAL_ENABLE_READ: ${{ inputs.archival == 'true' && 'true' || 'false' }}
       VISIBILITY_ARCHIVAL_STATUS: ${{ inputs.archival == 'true' && 'enabled' || 'disabled' }}
@@ -154,7 +154,7 @@ jobs:
           WORKER_SIGTERM: ${{ inputs.worker_sigterm }}
           WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
           WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
-        run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs
+        run: bash evals/e2e/docker-drop-in/worker-restart.sh /tmp/cs
       - name: Image-name-only diff of the compose file
         if: ${{ !inputs.worker_only }}
         run: |

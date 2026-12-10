@@ -67,15 +67,15 @@ jobs:
           submodules: recursive
       - uses: actions/setup-go@v5
         with:
-          go-version-file: Benchmark/go.mod
+          go-version-file: evals/benchmark/fixed-arrival/go.mod
           cache-dependency-path: |
-            Benchmark/go.sum
+            evals/benchmark/fixed-arrival/go.sum
             go/go.sum
       - name: Rust binary cache key (rust/ + IDL tree hashes, package, profile)
         id: binkey
         run: |
           src=benchmark-source
-          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum Benchmark/Dockerfile | cut -c1-16)"
+          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum evals/benchmark/fixed-arrival/Dockerfile | cut -c1-16)"
           echo "key=$key" >> "$GITHUB_OUTPUT"; echo "$key"
       - uses: actions/cache/restore@v4
         id: bincache
@@ -83,7 +83,7 @@ jobs:
         with:
           path: ${{ github.workspace }}/.rust-bin
           key: ${{ steps.binkey.outputs.key }}
-      - name: Build and benchmark (all implementation in Benchmark)
+      - name: Build and benchmark (all implementation in evals/benchmark/fixed-arrival)
         env:
           SERVICE: ${{ inputs.service }}
           BENCHMARK_SOURCE_DIR: ${{ github.workspace }}/benchmark-source
@@ -99,7 +99,7 @@ jobs:
           CADENCE_HISTORY_SQL_SLOW_MS: ${{ inputs.history_sql_slow_ms }}
           CADENCE_SQL_STATS_SECS: ${{ inputs.sql_stats_secs }}
           DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
-        run: bash Benchmark/ci.sh
+        run: bash evals/benchmark/fixed-arrival/ci.sh
       - uses: actions/cache/save@v4
         if: ${{ always() && steps.bincache.outputs.cache-hit != 'true' && hashFiles('.rust-bin/cadence-server') != '' }}
         with:
@@ -109,5 +109,5 @@ jobs:
         if: always()
         with:
           name: sdk-${{ inputs.service || 'matching' }}-benchmark
-          path: Benchmark/evidence/run/
+          path: evals/benchmark/fixed-arrival/evidence/run/
           retention-days: 3

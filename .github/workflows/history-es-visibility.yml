@@ -42,7 +42,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Install probe dependencies
         run: python3 -m pip install --user grpcio grpcio-tools
@@ -50,8 +50,8 @@ jobs:
         run: |
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
-          python3 -m py_compile tests/gates/run-frontend-gate.py
-          bash -n tests/gates/run-frontend-mysql-lane.sh
+          python3 -m py_compile evals/e2e/gates/run-frontend-gate.py
+          bash -n evals/e2e/gates/run-frontend-mysql-lane.sh
       - name: Build Rust services
         run: |
           set +e
@@ -67,7 +67,7 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/tools/cadence-sql-tool" ./cmd/tools/sql)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/tools/cadence-cassandra-tool" ./cmd/tools/cassandra)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+          (cd evals/e2e/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: ES advanced visibility with Rust History
         env:
           CADENCE_GATE_KAFKA: "true"
@@ -82,7 +82,7 @@ jobs:
         run: |
           set +e
           export PATH="$GITHUB_WORKSPACE/out/tools:$PATH"
-          tests/gates/run-frontend-mysql-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-mysql-lane.sh out/gate \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
             --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \

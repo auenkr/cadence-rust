@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn matching_partition_mapper_go_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-partition-wire.json"
+            "../../../../evals/fixtures/matching-partition-wire.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {
@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn matching_identifier_go_fixtures() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-identifiers.json"
+            "../../../../evals/fixtures/matching-identifiers.json"
         ))
         .unwrap();
         for case in fixtures.as_array().unwrap() {

@@ -4,7 +4,7 @@ on:
   # push trigger on the work branch only: a new dispatch-only workflow cannot be dispatched before it exists on master.
   push:
     branches: [history-soak]
-    paths: ['.github/workflows/history-soak.yml', 'tests/history-soak/**', 'tests/gates/run-history-soak.py']
+    paths: ['.github/workflows/history-soak.yml', 'evals/e2e/history-soak/**', 'evals/e2e/gates/run-history-soak.py']
   workflow_dispatch:
     inputs:
       fresh:
@@ -72,7 +72,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/history-soak/go.sum
+            evals/e2e/history-soak/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo cache (disabled with fresh=true)
         if: ${{ !inputs.fresh }}
@@ -88,8 +88,8 @@ jobs:
         run: |
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
-          python3 -m py_compile tests/gates/run-history-soak.py
-          bash -n tests/gates/run-frontend-${{ matrix.database }}-lane.sh
+          python3 -m py_compile evals/e2e/gates/run-history-soak.py
+          bash -n evals/e2e/gates/run-frontend-${{ matrix.database }}-lane.sh
       - name: Build Rust services in fresh target directory
         env:
           HISTORY_JEMALLOC: ${{ inputs.history_jemalloc }}
@@ -113,7 +113,7 @@ jobs:
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/history-soak && go build -o "$GITHUB_WORKSPACE/out/history-soak-driver" .)
+          (cd evals/e2e/history-soak && go build -o "$GITHUB_WORKSPACE/out/history-soak-driver" .)
       - name: Sustained SDK load with History restart
         env:
           CADENCE_GATE_SCRIPT: run-history-soak.py
@@ -126,7 +126,7 @@ jobs:
           export SOAK_SECONDS=$(( ${{ env.DURATION }} * 60 ))
           export SOAK_RESTART_AT=$(( SOAK_SECONDS / 2 ))
           export SOAK_RATE='${{ env.RATE }}'
-          tests/gates/run-frontend-${{ matrix.database }}-lane.sh out/gate \
+          evals/e2e/gates/run-frontend-${{ matrix.database }}-lane.sh out/gate \
             --rust-binary "$CARGO_TARGET_DIR/release/cadence-server" \
             ${{ inputs.go_history && ' ' || '--rust-history-binary "$CARGO_TARGET_DIR/release/cadence-history"' }} \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \

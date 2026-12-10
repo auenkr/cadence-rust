@@ -1,0 +1,15 @@
+FROM rust:1-alpine AS history
+RUN apk add --no-cache bash build-base cmake git linux-headers openssl-dev openssl-libs-static perl pkgconf
+WORKDIR /src
+COPY go/idls go/idls
+COPY go/proto go/proto
+COPY rust rust
+WORKDIR /src/rust
+ENV CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 OPENSSL_STATIC=1 OPENSSL_DIR=/usr
+RUN cargo build --locked -p cadence-history
+
+FROM cadence-go:ci
+
+COPY --from=history /src/rust/target/debug/cadence-history /usr/local/bin/cadence-history
+COPY --chown=cadence:cadence --chmod=0755 evals/e2e/replication/start-mixed-history.sh /start-mixed-history.sh
+CMD ["/start-mixed-history.sh"]

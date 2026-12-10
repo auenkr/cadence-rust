@@ -49,12 +49,12 @@ jobs:
           echo "$result" > out/rust-build.exit
           test "$result" = 0 || { tail -80 out/rust-build.log; exit "$result"; }
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-matching" | tee out/rust-binary.sha256
-          (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/dynamodb-mixed-sdk" .) \
+          (cd evals/compat/go-sdk && go build -p 2 -o "$RUNNER_TEMP/dynamodb-mixed-sdk" .) \
             > out/go-sdk-build.log 2>&1 || result=$?
           echo "$result" > out/go-sdk-build.exit
           test "$result" = 0 || { tail -80 out/go-sdk-build.log; exit "$result"; }
           sha256sum "$RUNNER_TEMP/dynamodb-mixed-sdk" > out/go-sdk-binary.sha256
-          (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
+          (cd evals/compat/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
       - name: Install gRPC probe dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/node-grpc"
@@ -84,7 +84,7 @@ jobs:
           done
           test "$ready" = 1
           result=0
-          python3 tests/run-go-service-baseline.py --rust-services matching \
+          python3 evals/e2e/matching/run-go-service-baseline.py --rust-services matching \
             --rust-production-binary "$CARGO_TARGET_DIR/debug/cadence-matching" \
             --matching-dynamodb cadence-matching-local --artifacts-dir out/gate \
             > out/gate.log 2>&1 || result=$?

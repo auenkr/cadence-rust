@@ -44,7 +44,7 @@ impl cadence_common::ringpop_bootstrap_selection::IndexChooser for First {
 #[test]
 fn rust_selector_consumes_pinned_original_go_selection_cases() {
     let fixture: Fixture = serde_json::from_str(include_str!(
-        "../../../../tests/fixtures/ringpop_bootstrap_selection.json"
+        "../../../../evals/fixtures/ringpop_bootstrap_selection.json"
     ))
     .unwrap();
     for case in fixture.cases {

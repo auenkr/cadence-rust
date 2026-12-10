@@ -462,7 +462,7 @@ mod tests {
             iterator.next(&mut list, |_| 0).unwrap().address,
         ];
         let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap();
         assert_eq!(serde_json::to_value(got).unwrap(), oracle["iterator"]);

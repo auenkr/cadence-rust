@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn consumes_original_go_trace_fixture() {
         let traces: Vec<GoTrace> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-writer-next.json"
+            "../../../../evals/fixtures/matching-writer-next.json"
         ))
         .unwrap();
         assert_eq!(traces.len(), 9);

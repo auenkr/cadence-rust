@@ -721,7 +721,7 @@ mod tests {
     #[tokio::test]
     async fn matching_writer_rewrite_retry_uses_original_go_outcomes() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-retry.json"
+            "../../../../evals/fixtures/matching-retry.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {
@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn matching_writer_original_go_batches() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-writer.json"
+            "../../../../evals/fixtures/matching-writer.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

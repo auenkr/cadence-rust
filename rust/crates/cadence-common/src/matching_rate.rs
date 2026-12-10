@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn matching_rate_original_go_report_sequences() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-rate.json"
+            "../../../../evals/fixtures/matching-rate.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

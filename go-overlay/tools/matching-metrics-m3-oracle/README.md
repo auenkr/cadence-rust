@@ -1,6 +1,6 @@
 # Matching M3 UDP oracle
 
-Run `../../../../scripts/emit-matching-m3-go-oracle.sh` to use pinned Tally
+Run `../../../../evals/compat/tools/emit-matching-m3-go-oracle.sh` to use pinned Tally
 v3.5.8's actual M3 reporter and UDP Thrift transports. The tool records a
 counter, gauge, timer and duration histogram, issues a Tally flush boundary,
 closes the reporter, captures packets from two configured UDP hosts, decodes

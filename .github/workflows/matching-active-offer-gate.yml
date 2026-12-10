@@ -22,7 +22,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/go-sdk/go.sum
+            evals/compat/go-sdk/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
@@ -47,8 +47,8 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/node-grpc/node_modules
         run: |
           set +e
-          printf '%s\n' 'tests/gates/run-mysql-lane.sh out/gate "$CARGO_TARGET_DIR/debug/cadence-matching" --probe-active-offer --matching-restart --matching-failure-recovery --matching-idle-check-seconds 3' > out/command.txt
-          tests/gates/run-mysql-lane.sh out/gate "$CARGO_TARGET_DIR/debug/cadence-matching" \
+          printf '%s\n' 'evals/e2e/gates/run-mysql-lane.sh out/gate "$CARGO_TARGET_DIR/debug/cadence-matching" --probe-active-offer --matching-restart --matching-failure-recovery --matching-idle-check-seconds 3' > out/command.txt
+          evals/e2e/gates/run-mysql-lane.sh out/gate "$CARGO_TARGET_DIR/debug/cadence-matching" \
             --probe-active-offer --matching-restart --matching-failure-recovery \
             --matching-idle-check-seconds 3 > out/gate.log 2>&1
           result=$?

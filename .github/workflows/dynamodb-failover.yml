@@ -5,8 +5,8 @@ on:
     branches: [t3/dynamodb-failover-gate]
     paths:
       - '.github/workflows/dynamodb-failover.yml'
-      - 'tests/gates/run-history-repl-gate.py'
-      - 'tests/history-repl/**'
+      - 'evals/e2e/gates/run-history-repl-gate.py'
+      - 'evals/e2e/history-repl/**'
       - 'rust/**'
   workflow_dispatch:
 
@@ -58,7 +58,7 @@ jobs:
           sha256sum "$CARGO_TARGET_DIR"/debug/cadence-{server,history,worker} | tee out/rust-built.sha256
           scripts/go-overlay.sh
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/cadence-cli" ./cmd/tools/cli)
-          (cd tests/history-repl && go build -p 2 -mod=readonly -o "$RUNNER_TEMP/history-repl-sdk" .)
+          (cd evals/e2e/history-repl && go build -p 2 -mod=readonly -o "$RUNNER_TEMP/history-repl-sdk" .)
       - name: Validate two Rust clusters against one DynamoDB Local process
         timeout-minutes: 28
         run: |
@@ -77,7 +77,7 @@ jobs:
           done
           aws dynamodb list-tables
           result=0
-          python3 tests/gates/run-history-repl-gate.py --dynamodb-failover \
+          python3 evals/e2e/gates/run-history-repl-gate.py --dynamodb-failover \
             --out out/gate --rust-root "$GITHUB_WORKSPACE" \
             --rust-server-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \

@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn original_go_poller_state_snapshots() {
         let fixtures: Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-pollers.json"
+            "../../../../evals/fixtures/matching-pollers.json"
         ))
         .unwrap();
         let mut manager = Manager::default();

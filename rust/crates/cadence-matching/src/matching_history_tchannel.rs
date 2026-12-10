@@ -2019,7 +2019,7 @@ mod typed_codec_tests {
             "/tests/fixtures/history_tchannel_wire_oracle.json"
         );
         let fixture_bytes = std::fs::read(fixture_path)
-            .expect("run scripts/verify-history-tchannel-wire-oracle.sh after checking in oracle");
+            .expect("run evals/compat/tools/verify-history-tchannel-wire-oracle.sh after checking in oracle");
         let fixtures: Vec<GoWireFixture> = serde_json::from_slice(&fixture_bytes).unwrap();
         let fixtures: BTreeMap<_, _> = fixtures
             .into_iter()

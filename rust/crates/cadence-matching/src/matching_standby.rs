@@ -443,7 +443,7 @@ mod tests {
             error: bool,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-standby.json"
+            "../../../../evals/fixtures/matching-standby.json"
         ))
         .unwrap();
         for case in cases {

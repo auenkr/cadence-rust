@@ -43,7 +43,7 @@ struct Fixture {
     isolation_groups: Vec<String>,
 }
 #[tokio::test]
-#[ignore = "requires original Go History; run tests/run-go-service-baseline.py --matching-delivery"]
+#[ignore = "requires original Go History; run evals/e2e/matching/run-go-service-baseline.py --matching-delivery"]
 async fn matching_delivery_go_history() {
     let fixture: Fixture = serde_json::from_slice(
         &std::fs::read(

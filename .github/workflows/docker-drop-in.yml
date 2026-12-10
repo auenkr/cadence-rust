@@ -26,7 +26,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - name: Build Go image
         run: |
           mkdir -p out
@@ -53,10 +53,10 @@ jobs:
       - name: Build Go CLI and SDK smoke driver
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+          (cd evals/e2e/frontend-gate && go build -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: Start cluster, only image names differ
         run: |
-          export COMPOSE_FILE=tests/docker-drop-in/docker-compose.${{ matrix.db == 'mysql' && 'split' || 'cassandra' }}.yml
+          export COMPOSE_FILE=evals/e2e/docker-drop-in/docker-compose.${{ matrix.db == 'mysql' && 'split' || 'cassandra' }}.yml
           for s in $(echo "${{ inputs.rust_services || 'frontend,matching' }}" | tr ',' ' '); do
             S=$(echo $s | tr a-z A-Z); export CADENCE_IMAGE_$S=cadence-rust:ci
           done

@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn matching_native_partition_updates_match_original_go_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-partitions.json"
+            "../../../../evals/fixtures/matching-partitions.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

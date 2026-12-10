@@ -1,6 +1,6 @@
 # Matching Cassandra persistence interop
 
-`python3 tests/run-matching-cassandra-interop.py` performs a Go seed, a Rust
+`python3 evals/compat/run-matching-cassandra-interop.py` performs a Go seed, a Rust
 Cassandra persistence/restart probe, and a Go verification against one existing
 Cadence Cassandra keyspace using the pinned Go schema. It requires Cassandra to
 be running with the `tasks`, `task`, and `task_list` schema already applied. It

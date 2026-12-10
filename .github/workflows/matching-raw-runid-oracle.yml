@@ -41,13 +41,13 @@ jobs:
         run: |
           set +e
           if [ "$FORMAT_ORACLE_FILES" = "true" ]; then
-            gofmt -w ../tests/matching-taskwriter-oracle/*.go \
+            gofmt -w ../evals/compat/matching-taskwriter-oracle/*.go \
               > "$RUNNER_TEMP/matching-oracle-evidence/format.log" 2>&1
             format_status=$?
-            git -C "$GITHUB_WORKSPACE" diff --binary HEAD -- tests/matching-taskwriter-oracle/*.go \
+            git -C "$GITHUB_WORKSPACE" diff --binary HEAD -- evals/compat/matching-taskwriter-oracle/*.go \
               > "$RUNNER_TEMP/matching-oracle-evidence/oracle-format.patch"
           else
-            gofmt -l ../tests/matching-taskwriter-oracle/*.go \
+            gofmt -l ../evals/compat/matching-taskwriter-oracle/*.go \
               > "$RUNNER_TEMP/matching-oracle-evidence/format.log" 2>&1
             format_status=$?
             if [ "$format_status" -eq 0 ] && [ -s "$RUNNER_TEMP/matching-oracle-evidence/format.log" ]; then
@@ -69,9 +69,9 @@ jobs:
           root = Path(os.environ["GITHUB_WORKSPACE"])
           overlay = {
               str(root / "go/common/persistence/sql/raw_runid_oracle_export.go"):
-                  str(root / "tests/matching-taskwriter-oracle/sql_task_store_oracle.go"),
+                  str(root / "evals/compat/matching-taskwriter-oracle/sql_task_store_oracle.go"),
               str(root / "go/service/matching/tasklist/raw_runid_sql_oracle_test.go"):
-                  str(root / "tests/matching-taskwriter-oracle/task_writer_oracle_test.go"),
+                  str(root / "evals/compat/matching-taskwriter-oracle/task_writer_oracle_test.go"),
           }
           Path(os.environ["RUNNER_TEMP"], "matching-oracle-evidence", "overlay.json").write_text(
               json.dumps({"Replace": overlay}, sort_keys=True, indent=2) + "\n", encoding="utf-8")

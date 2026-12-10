@@ -3,7 +3,7 @@ run-name: Recovery timing ${{ inputs.source_ref || github.sha }}
 on:
   push:
     branches: [perf-recovery-timing, perf-recovery-pooled]
-    paths: ['.github/workflows/recovery-timing.yml', 'tests/frontend-gate/recovery/**']
+    paths: ['.github/workflows/recovery-timing.yml', 'evals/e2e/frontend-gate/recovery/**']
   workflow_dispatch:
     inputs:
       repetitions:
@@ -31,7 +31,7 @@ jobs:
       - id: m
         run: |
           if [ "${{ github.event_name }}" = push ]; then
-            echo "matrix=$(jq -c . tests/frontend-gate/recovery/push-matrix.json)" >> "$GITHUB_OUTPUT"
+            echo "matrix=$(jq -c . evals/e2e/frontend-gate/recovery/push-matrix.json)" >> "$GITHUB_OUTPUT"
           else
             jq -nc --arg r "${{ inputs.repetitions }}" --arg s "${{ inputs.rust_services }}" --arg c "${{ inputs.scenarios }}" --arg d "${{ inputs.database }}" \
               '{include:[{name:"manual",repetitions:$r,rust_services:$s,scenarios:$c,database:$d}]}' | sed 's/^/matrix=/' >> "$GITHUB_OUTPUT"
@@ -51,10 +51,10 @@ jobs:
       - run: scripts/go-overlay.sh
       - uses: actions/setup-go@v5
         with:
-          go-version-file: tests/frontend-gate/go.mod
+          go-version-file: evals/e2e/frontend-gate/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - name: Build Go server image
         run: |
           mkdir -p out
@@ -80,15 +80,15 @@ jobs:
           { echo "nproc $(nproc)"; free -h | head -2; uname -r; echo "${ImageOS:-?} ${ImageVersion:-?}"; } > out/machine-spec.txt
           git rev-parse HEAD > out/head-sha.txt
       - name: Build recovery SDK driver
-        working-directory: tests/frontend-gate
+        working-directory: evals/e2e/frontend-gate
         run: |
           go vet ./recovery
-          go build -trimpath -o ../../out/recovery-driver ./recovery
-          sha256sum ../../out/recovery-driver > ../../out/driver.sha256
+          go build -trimpath -o "$GITHUB_WORKSPACE"/out/recovery-driver ./recovery
+          sha256sum "$GITHUB_WORKSPACE"/out/recovery-driver > "$GITHUB_WORKSPACE"/out/driver.sha256
       - name: Run paired recovery timing
         run: |
           set +e
-          python3 -u tests/frontend-gate/recovery/recovery-run.py \
+          python3 -u evals/e2e/frontend-gate/recovery/recovery-run.py \
             --repetitions "${{ matrix.repetitions }}" \
             --rust-services "${{ matrix.rust_services }}" \
             --database "${{ matrix.database }}" \

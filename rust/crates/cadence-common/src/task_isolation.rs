@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn original_go_isolation_policy_fixtures() {
         let fixtures: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-isolation.json"
+            "../../../../evals/fixtures/matching-isolation.json"
         ))
         .unwrap();
         for case in fixtures["selection"].as_array().unwrap() {

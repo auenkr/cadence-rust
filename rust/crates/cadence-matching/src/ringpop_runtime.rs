@@ -133,7 +133,7 @@ mod tests {
 
     fn go_oracle() -> serde_json::Value {
         serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap()
     }

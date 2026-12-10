@@ -66,7 +66,7 @@ jobs:
         run: |
           set -o pipefail
           if [[ "$MIXED_HISTORY" == true ]]; then
-            docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci . \
+            docker build -f evals/e2e/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci . \
               > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
             docker run --rm --entrypoint sha256sum cadence-mixed-history:ci /usr/local/bin/cadence-history \
               | tee out/rust-binary.sha256
@@ -94,7 +94,7 @@ jobs:
             if [[ "$SCENARIO" == child_failover_activeactive ]]; then simulation_timeout=300s; fi
           fi
           if [[ "$GO_BASELINE" == true ]]; then export CLUSTER1_IMAGE=cadence-go:ci; fi
-          files=(-f docker/github_actions/docker-compose-local-replication-simulation.yml -f "../tests/replication/$override")
+          files=(-f docker/github_actions/docker-compose-local-replication-simulation.yml -f "../evals/e2e/replication/$override")
           export DOCKERFILE_SUFFIX=
           trap 'docker compose "${files[@]}" down --volumes --remove-orphans' EXIT
           docker compose "${files[@]}" build cadence-worker0 cadence-worker1 replication-simulator
@@ -123,7 +123,7 @@ jobs:
                 cat "$output"
               ' _ "$workflow" > "../out/history/$workflow.json" 2>> ../out/history-capture.log || result=1
             done
-            python3 ../tests/replication/check-active-child-history.py ../out/history \
+            python3 ../evals/e2e/replication/check-active-child-history.py ../out/history \
               > ../out/child-history-summary.txt 2>&1 || result=1
             cat ../out/child-history-summary.txt
           fi

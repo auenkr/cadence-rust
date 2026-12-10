@@ -1309,11 +1309,11 @@ mod tests {
     #[test]
     fn matches_actual_go_provider_oracle_fixture() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_bootstrap_provider.json"
+            "../../../../evals/fixtures/ringpop_bootstrap_provider.json"
         ))
         .unwrap();
         let inputs: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_bootstrap_provider_inputs.json"
+            "../../../../evals/fixtures/ringpop_bootstrap_provider_inputs.json"
         ))
         .unwrap();
         assert_eq!(inputs["fileInputs"], fixture["fileInputs"]);

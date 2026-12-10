@@ -39,7 +39,7 @@ jobs:
           export EVIDENCE_DIR="$RUNNER_TEMP/dependency-oracles-evidence"
           # Holds ephemeral CA/server keys; never uploaded, removed by the trap.
           export SECRET_DIR="$RUNNER_TEMP/dependency-oracles-secrets"
-          tests/gates/run-matching-dependency-oracles.sh
+          evals/e2e/gates/run-matching-dependency-oracles.sh
       - name: Upload small evidence logs
         if: always()
         uses: actions/upload-artifact@v4

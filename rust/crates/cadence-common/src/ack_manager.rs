@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn matching_ack_go_fixtures() {
         let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../tests/fixtures/matching-ack.json"))
+            serde_json::from_str(include_str!("../../../../evals/fixtures/matching-ack.json"))
                 .unwrap();
         for case in cases.as_array().unwrap() {
             let manager = AckManager::default();

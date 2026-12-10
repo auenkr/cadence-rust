@@ -141,7 +141,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo cache (disabled with fresh=true)
         if: ${{ !inputs.fresh }}
@@ -179,8 +179,8 @@ jobs:
         run: |
           (cd go/cmd/server && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" .)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
-          (cd tests/history-repl && go build -o "$GITHUB_WORKSPACE/out/history-repl-driver" .)
+          (cd evals/e2e/frontend-gate && go build -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+          (cd evals/e2e/history-repl && go build -o "$GITHUB_WORKSPACE/out/history-repl-driver" .)
       - name: Gate (SDK child, completed backfill, API coverage, IPv6 gRPC)
         env:
           CADENCE_GATE_KAFKA: ${{ inputs.kafka }}
@@ -199,7 +199,7 @@ jobs:
           fi
           set +e
           if [ -n "${{ inputs.repl_rust_cluster }}" ]; then
-            tests/gates/run-history-repl-lane.sh ${{ inputs.database || 'mysql' }} out/gate \
+            evals/e2e/gates/run-history-repl-lane.sh ${{ inputs.database || 'mysql' }} out/gate \
               ${{ inputs.repl_task_dlq && '--task-dlq-failover' || '' }} \
               --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" --rust-cluster ${{ inputs.repl_rust_cluster }} \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
@@ -207,7 +207,7 @@ jobs:
               --driver "$GITHUB_WORKSPACE/out/history-repl-driver" \
               --rust-root "$GITHUB_WORKSPACE/rustsrc" > out/gate.log 2>&1
           elif [ "${{ inputs.two_cluster }}" = true ]; then
-            if [ "${{ inputs.database || 'mysql' }}" = mysql ]; then LANE=(tests/gates/run-frontend-two-cluster-lane.sh out/gate); else LANE=(tests/gates/run-frontend-two-cluster-lane-db.sh "${{ inputs.database }}" out/gate); fi
+            if [ "${{ inputs.database || 'mysql' }}" = mysql ]; then LANE=(evals/e2e/gates/run-frontend-two-cluster-lane.sh out/gate); else LANE=(evals/e2e/gates/run-frontend-two-cluster-lane-db.sh "${{ inputs.database }}" out/gate); fi
             "${LANE[@]}" \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
@@ -215,14 +215,14 @@ jobs:
               ${{ inputs.rust_history && '--rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history"' || '' }} --rust-history-side ${{ inputs.rust_history_side || 'standby' }} ${{ inputs.two_history_graceful && '--two-history-graceful' || '' }} ${{ inputs.rust_frontend_active && '--rust-frontend-active' || '' }} \
               --rust-root "$GITHUB_WORKSPACE/rustsrc" > out/gate.log 2>&1
           elif [ "${{ inputs.database || 'mysql' }}" = cassandra ]; then
-            RUST_BACKTRACE=1 tests/gates/run-frontend-cassandra-lane.sh out/gate \
+            RUST_BACKTRACE=1 evals/e2e/gates/run-frontend-cassandra-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
               --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           else
-            tests/gates/run-frontend-${{ inputs.database == 'postgres-scan-count' && 'postgres' || inputs.database || 'mysql' }}-lane.sh out/gate \
+            evals/e2e/gates/run-frontend-${{ inputs.database == 'postgres-scan-count' && 'postgres' || inputs.database || 'mysql' }}-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
@@ -290,11 +290,11 @@ jobs:
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+          (cd evals/e2e/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: Build pinned Go replication payload oracle
         if: ${{ inputs.worker_kafka_auth && !inputs.worker_scheduler }}
         working-directory: go
-        run: go build -p 2 -o "$GITHUB_WORKSPACE/out/worker-replication-payload" ../tests/gates/worker_replication_payload.go
+        run: go build -p 2 -o "$GITHUB_WORKSPACE/out/worker-replication-payload" ../evals/e2e/gates/worker_replication_payload.go
       - name: Compare Worker-only restarts
         env:
           CADENCE_GATE_KAFKA: ${{ inputs.worker_scheduler && 'false' || 'true' }}
@@ -309,7 +309,7 @@ jobs:
           status=0
           for arm in go rust; do
             arm_status=0
-            tests/gates/run-frontend-postgres-lane.sh "out/$arm" \
+            evals/e2e/gates/run-frontend-postgres-lane.sh "out/$arm" \
               "--$WORKER_GATE" "$arm" \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
@@ -330,7 +330,7 @@ jobs:
           if [ "$CADENCE_GATE_KAFKA_SASL_TLS" = true ]; then
             for arm in go rust; do
               arm_status=0
-              tests/gates/run-history-repl-lane.sh mysql "out/replication-$arm" \
+              evals/e2e/gates/run-history-repl-lane.sh mysql "out/replication-$arm" \
                 --worker-domain-replication "$arm" \
                 --replication-payload-oracle "$GITHUB_WORKSPACE/out/worker-replication-payload" \
                 --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
@@ -405,7 +405,7 @@ jobs:
         if: matrix.backend == 'gcs'
         working-directory: go/common/archiver/gcloud
         run: |
-          reader_source="$GITHUB_WORKSPACE/tests/gates/gcs-reader/main.go"
+          reader_source="$GITHUB_WORKSPACE/evals/e2e/gates/gcs-reader/main.go"
           gofmt -d "$reader_source" | tee "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
           test ! -s "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/gcs-reader" "$reader_source"
@@ -421,7 +421,7 @@ jobs:
           RUST_RESTART: ${{ inputs.worker_s3_multipart_checkpoint == 'rust-restart' }}
         run: |
           if [ "$ARCHIVE_BACKEND" = file ]; then
-            cc -shared -fPIC -Wall -Wextra -Werror tests/gates/hold-archive-write.c -ldl -o out/hold-archive-write.so
+            cc -shared -fPIC -Wall -Wextra -Werror evals/e2e/gates/hold-archive-write.c -ldl -o out/hold-archive-write.so
             gate_args=(--worker-filestore-restart "$GITHUB_WORKSPACE/out/hold-archive-write.so")
           elif [ "$ARCHIVE_BACKEND" = gcs ]; then
             gate_args=(--worker-gcs-multipart-checkpoint --gcs-reader "$GITHUB_WORKSPACE/out/gcs-reader")
@@ -435,7 +435,7 @@ jobs:
             gate_args+=(--worker-cloud-rust-restart)
           fi
           status=0
-          tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
+          evals/e2e/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" --rust-root "$GITHUB_WORKSPACE" \

@@ -1320,7 +1320,7 @@ mod tests {
             rounds: Vec<Round>,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-catchup.json"
+            "../../../../evals/fixtures/scheduler-catchup.json"
         ))
         .unwrap();
         let base = nanos("2026-01-15T10:00:00Z");
@@ -1477,7 +1477,7 @@ mod tests {
             rounds: Vec<Round>,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-backfill.json"
+            "../../../../evals/fixtures/scheduler-backfill.json"
         ))
         .unwrap();
         let base = nanos("2026-01-15T10:00:00Z");
@@ -1608,7 +1608,7 @@ mod tests {
             limits: Vec<Limit>,
         }
         let fixture: Fixture = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-identity-limits.json"
+            "../../../../evals/fixtures/scheduler-identity-limits.json"
         ))
         .unwrap();
         for case in fixture.ids {
@@ -1768,7 +1768,7 @@ mod tests {
             closed: bool,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-overlap.json"
+            "../../../../evals/fixtures/scheduler-overlap.json"
         ))
         .unwrap();
         for case in cases {
@@ -1875,7 +1875,7 @@ mod tests {
             missed: Vec<i64>,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-fire-accounting.json"
+            "../../../../evals/fixtures/scheduler-fire-accounting.json"
         ))
         .unwrap();
         let base = nanos("2026-01-15T10:00:00Z");
@@ -1946,7 +1946,7 @@ mod tests {
             fires: Vec<String>,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/scheduler-boundaries.json"
+            "../../../../evals/fixtures/scheduler-boundaries.json"
         ))
         .unwrap();
         for case in cases {

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       sdk_openloop:
-        description: Run the isolated service fixed-arrival harness in Benchmark/
+        description: Run the isolated service fixed-arrival harness in evals/benchmark/fixed-arrival/
         type: boolean
         default: false
       service:
@@ -118,15 +118,15 @@ jobs:
           submodules: recursive
       - uses: actions/setup-go@v5
         with:
-          go-version-file: Benchmark/go.mod
+          go-version-file: evals/benchmark/fixed-arrival/go.mod
           cache-dependency-path: |
-            Benchmark/go.sum
+            evals/benchmark/fixed-arrival/go.sum
             go/go.sum
       - name: Rust binary cache key (rust/ + IDL tree hashes, package, profile)
         id: binkey
         run: |
           src=benchmark-source
-          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}-h${{ inputs.heap_profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum Benchmark/Dockerfile | cut -c1-16)"
+          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}-h${{ inputs.heap_profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum evals/benchmark/fixed-arrival/Dockerfile | cut -c1-16)"
           echo "key=$key" >> "$GITHUB_OUTPUT"; echo "$key"
       - uses: actions/cache/restore@v4
         id: bincache
@@ -134,7 +134,7 @@ jobs:
         with:
           path: ${{ github.workspace }}/.rust-bin
           key: ${{ steps.binkey.outputs.key }}
-      - run: bash Benchmark/ci.sh
+      - run: bash evals/benchmark/fixed-arrival/ci.sh
         env:
           SUITE: ${{ inputs.sdk_suite }}
           CAPACITY_RATES: ${{ inputs.capacity_rates }}
@@ -156,18 +156,18 @@ jobs:
         if: ${{ always() && !inputs.sdk_suite }}
         with:
           name: sdk-${{ inputs.service || 'matching' }}-benchmark
-          path: Benchmark/evidence/run/
+          path: evals/benchmark/fixed-arrival/evidence/run/
           retention-days: 3
       - uses: actions/upload-artifact@v4
         if: ${{ always() && inputs.sdk_suite }}
         with:
           name: sdk-${{ inputs.service || 'matching' }}-benchmark
           path: |
-            Benchmark/evidence/run/suite-summary.json
-            Benchmark/evidence/run/ci.exit
-            Benchmark/evidence/run/head.txt
-            Benchmark/evidence/run/drivers.sha256
-            Benchmark/evidence/run/*-build.log
+            evals/benchmark/fixed-arrival/evidence/run/suite-summary.json
+            evals/benchmark/fixed-arrival/evidence/run/ci.exit
+            evals/benchmark/fixed-arrival/evidence/run/head.txt
+            evals/benchmark/fixed-arrival/evidence/run/drivers.sha256
+            evals/benchmark/fixed-arrival/evidence/run/*-build.log
           retention-days: 3
   build-control:
     if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
@@ -233,12 +233,12 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-gate/go.sum
+            evals/e2e/frontend-gate/go.sum
       - name: Validate benchmark tools
         run: |
           mkdir -p out
-          python3 -m unittest discover -s tests/benchmark -p 'test_*.py' > out/python-tests.log 2>&1
-          python3 -m py_compile tests/frontend-gate/benchmark/paired-run.py
+          python3 -m unittest discover -s evals/benchmark/paired -p 'test_*.py' > out/python-tests.log 2>&1
+          python3 -m py_compile evals/e2e/frontend-gate/benchmark/paired-run.py
       - name: Build Go server image
         env:
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
@@ -252,7 +252,7 @@ jobs:
           sed -i "s/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/" /tmp/gobuild/scripts/get-ldflags.sh
           grep -q '^BUILD_TS_UNIX=946684800$' /tmp/gobuild/scripts/get-ldflags.sh
           if [ "$BENCH_TRACE_DECISION" = true ]; then
-            git -C /tmp/gobuild apply "$GITHUB_WORKSPACE/tests/frontend-gate/benchmark/go-queuev2-trace.patch"
+            git -C /tmp/gobuild apply "$GITHUB_WORKSPACE/evals/e2e/frontend-gate/benchmark/go-queuev2-trace.patch"
           fi
           git -C /tmp/gobuild add -A >/dev/null
           # Fixed author/committer dates => identical commit hash and vcs.time stamped by buildvcs (reproducible Go binary).
@@ -307,17 +307,17 @@ jobs:
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history >> out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-server-real >> out/control-binary.sha256
       - name: Build CLI and SDK benchmark driver
-        working-directory: tests/frontend-gate
+        working-directory: evals/e2e/frontend-gate
         run: |
           gofmt -w benchmark/main.go
-          git diff -- benchmark/main.go > ../../out/benchmark-format.diff
+          git diff -- benchmark/main.go > "$GITHUB_WORKSPACE"/out/benchmark-format.diff
           go vet ./benchmark
-          go build -trimpath -o ../../out/cadence-benchmark ./benchmark
-          (cd ../../go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          sha256sum ../../out/cadence-benchmark ../../out/cadence-cli > ../../out/drivers.sha256
-          git rev-parse HEAD > ../../out/source-head.txt
-          go version > ../../out/go-version.txt
-          docker version > ../../out/docker-version.txt
+          go build -trimpath -o "$GITHUB_WORKSPACE"/out/cadence-benchmark ./benchmark
+          (cd "$GITHUB_WORKSPACE/go" && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          sha256sum "$GITHUB_WORKSPACE"/out/cadence-benchmark "$GITHUB_WORKSPACE"/out/cadence-cli > "$GITHUB_WORKSPACE"/out/drivers.sha256
+          git rev-parse HEAD > "$GITHUB_WORKSPACE"/out/source-head.txt
+          go version > "$GITHUB_WORKSPACE"/out/go-version.txt
+          docker version > "$GITHUB_WORKSPACE"/out/docker-version.txt
       - name: Install perf and FlameGraph
         if: ${{ inputs.profile != '0' && inputs.profile != '2' }}
         run: |
@@ -342,7 +342,7 @@ jobs:
           TARGET_RATE: ${{ inputs.target_rate }}
         run: |
           set +e
-          python3 -u tests/frontend-gate/benchmark/paired-run.py \
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
@@ -365,7 +365,7 @@ jobs:
         if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' }}
         run: |
           set +e
-          python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
+          python3 evals/benchmark/paired/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
           status=$?
           echo "$status" > out/artifact-verification.exit
           cat out/artifact-verification.json

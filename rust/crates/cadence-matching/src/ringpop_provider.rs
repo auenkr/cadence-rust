@@ -2274,7 +2274,7 @@ mod tests {
     fn protocol_rate_uses_go_sample_percentile_and_minimum_floor() {
         let minimum = Duration::from_nanos(7);
         let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap();
         let mut metrics = ProtocolMetrics::new(minimum);
@@ -2295,7 +2295,7 @@ mod tests {
     #[test]
     fn protocol_delay_matches_go_target_and_floor() {
         let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap();
         let start = tokio::time::Instant::now();
@@ -4296,7 +4296,7 @@ mod tests {
             trace.push("evicted".to_owned());
         }
         let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap();
         assert_eq!(serde_json::to_value(trace).unwrap(), oracle["cascade"]);
@@ -4364,7 +4364,7 @@ mod tests {
             .unwrap()
             .status;
         let oracle: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/ringpop_swim_runtime_oracle.json"
+            "../../../../evals/fixtures/ringpop_swim_runtime_oracle.json"
         ))
         .unwrap();
         assert_eq!(

@@ -31,7 +31,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/go-sdk/go.sum
+            evals/compat/go-sdk/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Select fresh Rust target
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/matching-http-tls-cargo-target" >> "$GITHUB_ENV"
@@ -40,7 +40,7 @@ jobs:
           mkdir -p out/interop
           git rev-parse HEAD > out/source-sha.txt
           printf '%s\n' 'cargo build --locked --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history' > out/build-command.txt
-          printf '%s\n' 'python3 tests/run-matching-thrift-compat.py --server-bin "$CARGO_TARGET_DIR/debug/cadence-server" --history-bin "$CARGO_TARGET_DIR/debug/cadence-history" --artifacts-dir out/interop' > out/interop-command.txt
+          printf '%s\n' 'python3 evals/compat/run-matching-thrift-compat.py --server-bin "$CARGO_TARGET_DIR/debug/cadence-server" --history-bin "$CARGO_TARGET_DIR/debug/cadence-history" --artifacts-dir out/interop' > out/interop-command.txt
       - name: Build fresh Rust server
         run: |
           set +e
@@ -58,7 +58,7 @@ jobs:
       - name: Run standalone Go HTTP TLS interop
         run: |
           set +e
-          python3 tests/run-matching-thrift-compat.py \
+          python3 evals/compat/run-matching-thrift-compat.py \
             --server-bin "$CARGO_TARGET_DIR/debug/cadence-server" \
             --history-bin "$CARGO_TARGET_DIR/debug/cadence-history" \
             --artifacts-dir "$PWD/out/interop" > out/interop.log 2>&1

@@ -48,7 +48,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/frontend-soak/go.sum
+            evals/e2e/frontend-soak/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - name: Build (fresh target dir)
         run: |
@@ -71,7 +71,7 @@ jobs:
           cp rust/Cargo.lock out/Cargo.lock
           (cd go/cmd/server && go build -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" .)
           (cd go && go build -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
-          (cd tests/frontend-soak && go build -o "$GITHUB_WORKSPACE/out/frontend-soak-driver" .)
+          (cd evals/e2e/frontend-soak && go build -o "$GITHUB_WORKSPACE/out/frontend-soak-driver" .)
           sha256sum out/* | tee out/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
@@ -108,7 +108,7 @@ jobs:
           PROFILE=()
           if [ "${{ inputs.heap_profile }}" = true ] || [ "${{ inputs.system_heap_profile }}" = true ]; then PROFILE=(--matching-heap-profile); fi
           set +e
-          tests/gates/run-frontend-soak-lane.sh res/lane --mode "$M" \
+          evals/e2e/gates/run-frontend-soak-lane.sh res/lane --mode "$M" \
             --rust-binary "$PWD/bin/cadence-server" --go-server "$PWD/bin/cadence-go-server" \
             --go-cli "$PWD/bin/cadence-cli" --driver "$PWD/bin/frontend-soak-driver" \
             --rust-root "$PWD" "${PROFILE[@]}" --rust-matching-env "$MATCHING_MALLOC_ENV" > res/gate.log 2>&1
@@ -116,7 +116,7 @@ jobs:
           echo "lane exit $(cat res/gate.exit)"; tail -n 80 res/gate.log | cut -c1-300
           mkdir -p res/up/logs; tail -n 300 res/gate.log > res/up/gate-tail.log
           LC_ALL=C lscpu | tee res/up/runner-cpu.txt
-          python3 tests/gates/soak-analyze.py run --dir res/lane/run --label "${{ matrix.mode }}" \
+          python3 evals/e2e/gates/soak-analyze.py run --dir res/lane/run --label "${{ matrix.mode }}" \
             --restart-at "$SOAK_RESTART_AT" --out res/analysis || true
           cp res/analysis/* res/up/ 2>/dev/null; cp res/lane/run/{steps.json,soak-driver.log,rust-binary.sha256} res/up/ 2>/dev/null || true
           cp res/lane/run/summary.json res/up/gate-summary.json 2>/dev/null || true
@@ -153,7 +153,7 @@ jobs:
         run: |
           mkdir -p res/up/heap-profiles
           cp res/lane/run/heap-profiles/* res/up/heap-profiles/
-          python3 tests/gates/system-heap-symbolize.py bin/cadence-server res/up/heap-profiles
+          python3 evals/e2e/gates/system-heap-symbolize.py bin/cadence-server res/up/heap-profiles
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -174,7 +174,7 @@ jobs:
       - run: |
           for L in rust rust-fe rust-mt; do
             [ -d art/soak-$L ] || continue
-            python3 tests/gates/soak-analyze.py compare --go art/soak-go-baseline --rust art/soak-$L --out verdict-$L.md | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 evals/e2e/gates/soak-analyze.py compare --go art/soak-go-baseline --rust art/soak-$L --out verdict-$L.md | tee -a "$GITHUB_STEP_SUMMARY"
           done
           cat verdict-*.md > verdict.md
       - uses: actions/upload-artifact@v4

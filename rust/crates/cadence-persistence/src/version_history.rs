@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn version_history_go_fixtures() {
         let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/version-history.json"
+            "../../../../evals/fixtures/version-history.json"
         ))
         .unwrap();
         for case in cases {

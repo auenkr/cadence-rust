@@ -8,7 +8,7 @@ from pathlib import Path
 from collections import Counter
 import subprocess, json
 ROOT=Path(__file__).resolve().parents[2]
-raw=subprocess.check_output(['go','run','tests/port-audit/main.go','go'],cwd=ROOT)
+raw=subprocess.check_output(['go','run','evals/compat/port-audit/main.go','go'],cwd=ROOT)
 files=json.loads(raw)
 map_path=ROOT/'memory/port-map.json'
 mappings=json.loads(map_path.read_text()) if map_path.exists() else {}

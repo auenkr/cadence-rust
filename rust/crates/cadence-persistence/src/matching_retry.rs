@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn matching_retry_original_go_outcomes() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-retry.json"
+            "../../../../evals/fixtures/matching-retry.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

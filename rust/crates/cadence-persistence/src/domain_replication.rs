@@ -248,7 +248,7 @@ mod tests {
             ]),
         };
         let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/active-active.json"
+            "../../../../evals/fixtures/active-active.json"
         ))
         .unwrap();
         for case in cases {

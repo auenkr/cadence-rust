@@ -1,6 +1,6 @@
 //! Opt-in cross-language test against the pinned Go MySQL v8 schema.
 //!
-//! `tests/run-matching-mysql-interop.py` runs the Go seed phase, this test, and
+//! `evals/compat/run-matching-mysql-interop.py` runs the Go seed phase, this test, and
 //! the Go verification phase in order. It is deliberately ignored by default.
 
 use cadence_persistence::matching_blob::{BlobEncoding, TaskData, TaskListData};
@@ -60,7 +60,7 @@ fn allocated(task_id: i64, workflow_id: &str) -> AllocatedTask {
 }
 
 #[test]
-#[ignore = "requires tests/run-matching-mysql-interop.py and an ephemeral MySQL 8 server"]
+#[ignore = "requires evals/compat/run-matching-mysql-interop.py and an ephemeral MySQL 8 server"]
 fn mysql_interop_harness() {
     let config = config();
     let store = MySqlTaskStore::connect(config.clone()).expect("connect MySQL task store");

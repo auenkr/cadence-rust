@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn domain_update_go_fixtures() {
         let cases: Vec<Value> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/domain-update.json"
+            "../../../../evals/fixtures/domain-update.json"
         ))
         .unwrap();
         for case in cases {

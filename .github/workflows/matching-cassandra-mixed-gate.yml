@@ -40,7 +40,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
-            tests/go-sdk/go.sum
+            evals/compat/go-sdk/go.sum
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
@@ -71,11 +71,11 @@ jobs:
         run: |
           BINARY="$CARGO_TARGET_DIR/debug/cadence-matching"
           ARGS=${EXTRA_ARGS:-$DEFAULT_ARGS}
-          printf 'tests/gates/run-cassandra-lane.sh out/gate %q %s\n' "$BINARY" "$ARGS" > out/command.txt
+          printf 'evals/e2e/gates/run-cassandra-lane.sh out/gate %q %s\n' "$BINARY" "$ARGS" > out/command.txt
           set +e
           # The inputs field is a shell word list by contract; preserve each arg.
           read -r -a GATE_ARGS <<< "$ARGS"
-          tests/gates/run-cassandra-lane.sh out/gate "$BINARY" "${GATE_ARGS[@]}" > out/gate.log 2>&1
+          evals/e2e/gates/run-cassandra-lane.sh out/gate "$BINARY" "${GATE_ARGS[@]}" > out/gate.log 2>&1
           status=$?
           if [[ "$status" == 0 && "$CADENCE_TEST_SEMAPHORE_WAITERS" == true ]]; then
             launched=$(find out/gate -name rust-matching-launched.sha256 -print -quit)
@@ -152,7 +152,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python tests/gates/worker-cassandra-queue-purge-probe.py \
+          python evals/e2e/gates/worker-cassandra-queue-purge-probe.py \
             go/schema/cassandra/cadence/schema.cql "$EVIDENCE_DIR" 2>&1 | tee "$EVIDENCE_DIR/probe.log"
           status=${PIPESTATUS[0]}
           echo "$status" > "$EVIDENCE_DIR/probe.exit"
@@ -235,7 +235,7 @@ jobs:
         run: |
           for arm in fenced go legacy-writer; do
             arm_status=0
-            tests/gates/run-history-repl-lane.sh cassandra "out/purge-$arm" \
+            evals/e2e/gates/run-history-repl-lane.sh cassandra "out/purge-$arm" \
               --worker-cassandra-purge "$arm" \
               --rust-frontend-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \

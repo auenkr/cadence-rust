@@ -892,7 +892,7 @@ mod interop_tests {
     use crate::matching_blob::{Partition, PartitionConfig};
     use std::collections::BTreeMap;
     #[test]
-    #[ignore = "requires original-Go SQLite seed; run tests/run-matching-storage-compat.py"]
+    #[ignore = "requires original-Go SQLite seed; run evals/compat/run-matching-storage-compat.py"]
     fn matching_sqlite_go_database_interop() {
         let path = std::env::var("CADENCE_MATCHING_SQLITE_DB").expect("Go fixture DB path");
         let phase = std::env::var("CADENCE_MATCHING_SQLITE_PHASE").unwrap();

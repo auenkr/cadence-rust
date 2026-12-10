@@ -86,7 +86,7 @@ jobs:
           ' | tee "$RUNNER_TEMP/release-binary.sha256"
           { echo '### Release binaries'; echo '```'; cat "$RUNNER_TEMP/release-binary.sha256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Run Go SDK workflow against the release image on MySQL and DynamoDB Local
-        run: bash tests/gates/run-release-image-smoke.sh "$NS/server:$TAG-auto-setup"
+        run: bash evals/e2e/gates/run-release-image-smoke.sh "$NS/server:$TAG-auto-setup"
       - name: Build and push per-service images
         run: |
           set -eu

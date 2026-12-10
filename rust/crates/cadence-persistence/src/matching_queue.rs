@@ -1345,7 +1345,7 @@ mod tests {
     #[test]
     fn matching_queue_original_go_reader_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-queue-reader.json"
+            "../../../../evals/fixtures/matching-queue-reader.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {
@@ -1387,7 +1387,7 @@ mod tests {
     #[test]
     fn matching_queue_original_go_blocked_admission_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-queue-admission.json"
+            "../../../../evals/fixtures/matching-queue-admission.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {
@@ -1531,7 +1531,7 @@ mod tests {
     #[test]
     fn matching_queue_original_go_expiry_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-queue-expiry.json"
+            "../../../../evals/fixtures/matching-queue-expiry.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {

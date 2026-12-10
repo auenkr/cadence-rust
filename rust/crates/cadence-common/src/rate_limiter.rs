@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn clock_rate_original_go_operations() {
         let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../../../tests/fixtures/clock-rate.json"))
+            serde_json::from_str(include_str!("../../../../evals/fixtures/clock-rate.json"))
                 .unwrap();
         for case in cases.as_array().unwrap() {
             let mut limiter = RateLimiter::new(

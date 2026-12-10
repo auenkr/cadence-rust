@@ -1011,7 +1011,7 @@ mod tests {
     /// Cross-language probe: the Cassandra harness seeds this row from Go,
     /// runs this test, then asks Go to verify Rust's write.
     #[test]
-    #[ignore = "requires tests/run-matching-cassandra-interop.py"]
+    #[ignore = "requires evals/compat/run-matching-cassandra-interop.py"]
     fn go_seed_rust_write_restart_go_verify() {
         let hosts = std::env::var("CADENCE_CASSANDRA_CONTACT_POINTS")
             .expect("harness sets contact points")

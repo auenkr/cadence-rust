@@ -31,7 +31,7 @@ jobs:
           (cd go && go build -p 2 -o ../out/go-server ./cmd/server &&
             go build -p 2 -o ../out/go-cli ./cmd/tools/cli) > out/go-build.log 2>&1 || status=$?
           if [ "$status" = 0 ]; then
-            (cd tests/frontend-gate && go build -p 2 -o ../../out/probe .) >> out/go-build.log 2>&1 || status=$?
+            (cd evals/e2e/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/probe" .) >> out/go-build.log 2>&1 || status=$?
           fi
           echo "$status" > out/go-build.exit
           test "$status" = 0 || { tail -60 out/go-build.log; exit "$status"; }
@@ -50,7 +50,7 @@ jobs:
           CADENCE_GATE_KAFKA: "true"
         run: |
           status=0
-          tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
+          evals/e2e/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
             --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \

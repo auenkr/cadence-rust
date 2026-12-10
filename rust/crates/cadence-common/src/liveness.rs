@@ -25,7 +25,7 @@ mod tests {
     #[test]
     fn original_go_liveness_fixtures() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/matching-liveness.json"
+            "../../../../evals/fixtures/matching-liveness.json"
         ))
         .unwrap();
         for case in cases.as_array().unwrap() {
