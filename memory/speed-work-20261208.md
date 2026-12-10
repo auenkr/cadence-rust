@@ -1123,8 +1123,24 @@ The isolated SDK stayed below 15% of its CPU allocation.
 
 The paired job passed and its downloaded archive matched SHA-256
 `d0b4d637fa29079d6edae936208b78d8b396ddeb44648440d02821c89c604dc5`.
-The run's separate profiling job failed and is being repeated along
-with independent confirmation of the primary comparison. The tmpfs
-arm answers a latency and CPU question without establishing durable
-production throughput.
+The first profiling job failed. Corrected diagnostics and two independent
+runner replications completed. Across the three runners, all 93,600
+SDK workflows and 24 same-file SIGKILL/reopen checks passed. Echo
+throughput rose 28–65%, reaching 256.6 workflows/s in the fastest
+tmpfs cell. Echo still required 7.24–13.14 stack CPU-ms. The peers
+alone accounted for 3.71–6.60 CPU-ms per completion.
+
+The syscall diagnostic measured about 14.4 History syncs per echo on
+both filesystems. Their elapsed time fell from 2.857 to 0.009 ms,
+mostly off CPU. On-CPU sync time fell from 0.312 to 0.009 ms. The
+profile's tmpfs samples included HTTP/2 frames in about 13.4% of weight
+and scheduler or mutex frames in about 15.0%. These categories overlap,
+and incomplete ext4 History samples preclude paired profile attribution.
+Tmpfs is diagnostic and ext4 used `nobarrier`; production power-loss
+durability was outside this comparison. The next workflow experiment
+targets the post-commit History-to-Matching decision handoff while
+preserving the original task row, fences and acknowledgment behavior.
 [Primary paired artifact](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16453629805)
+· [Replication artifact](https://github.com/auenkr/cadence-rust/actions/runs/48642449802/artifacts/16456736983)
+· [Syscall artifact](https://github.com/auenkr/cadence-rust/actions/runs/48645389117/artifacts/16454683520)
+· [Full methods and results](https://github.com/auenkr/cadence-rust/blob/b1a99c65a/memory/evidence/sqlite-media-wait-20261211.md)
