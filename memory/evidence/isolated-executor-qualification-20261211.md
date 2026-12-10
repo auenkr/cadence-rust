@@ -19,12 +19,13 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48648810043](https://github.com/auenkr/cadence-rust/actions/runs/48648810043) | `41b0d27ac` | Fixed stock build checkout | Cancelled so the stock crossover uses the corrected SDK measurement. |
 | [48648727690](https://github.com/auenkr/cadence-rust/actions/runs/48648727690) | `ffeec1bf5` | Queued signal recovery and startup fault | Success |
 | [48649052793](https://github.com/auenkr/cadence-rust/actions/runs/48649052793) | `8e6463910` | Corrected placement cohort | Failure at workflow level, seven jobs succeeded. One 120/s echo runner paced at 109.56/s and its fixed-rate job rejected it. |
-| [48649059456](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) | `8e6463910` | Corrected stock crossover | Running |
+| [48649059456](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) | `8e6463910` | Corrected stock crossover | Build and three crossovers passed. Fixed-rate ten activities running. |
 | [48649823129](https://github.com/auenkr/cadence-rust/actions/runs/48649823129) | `bb9810fef` | Saturation replication with stack CPU and I/O wait accounting | Success |
 | [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Success |
 | [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Success |
 | [48651983971](https://github.com/auenkr/cadence-rust/actions/runs/48651983971) | `426e8debb` | Direct split allocator override | Failed the startup log matcher. The expected setting was present in the actual jemalloc banner. |
 | [48652490136](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) | `1e6805c25` | Corrected allocator override check | Success |
+| [48654509376](https://github.com/auenkr/cadence-rust/actions/runs/48654509376) | `db0abe403` | Stock History blocking cap at 64 and 512 on the same ELF | Running |
 
 ## Lifecycle and process scope
 
@@ -61,6 +62,12 @@ The same probe ELF ran the split control with two jemalloc arenas and the altern
 
 Echo throughput moved +0.46%/+3.32%, with CPU per completion +1.02%/−3.96%. Ten activities moved −1.41%/+1.81%, with CPU per completion −1.24%/−0.80%. Echo's baseline split cells differed 3.72%. Activity p99 rose 15.35% and 4.59% in the two pairs. The one-arena intervention does not establish a repeatable split optimization or explain the observed co-location savings. [Allocator control](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) · [Retained cells and allocator banners](isolated-executor-qualification-20261211/allocator.json)
 
+## Stock split crossover
+
+Standalone History built successfully at the archived Rust source, with live SHA-256 `b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6` verified in every stock cell. The stock History processes reached 66 sampled Tokio threads under saturation, matching the two configured async threads plus the 64-thread blocking cap. Controlled split History peaked at 112–128 threads with Tokio defaults. The peak stack memory in the saturated stock arms was about 403–427 MiB. The controlled split arms reached about 423–457 MiB. [Stock build provenance](isolated-executor-qualification-20261211/stock-build/) · [Hosted stock crossover](https://github.com/auenkr/cadence-rust/actions/runs/48649059456)
+
+At saturation, isolated improved by +3.80%/+5.09% over stock for echo and +12.86%/+10.08% for ten activities. Policy-matched split improved by +0.92%/+1.44% over stock for echo and +6.07%/+2.56% for ten activities. At 120 echo starts/s, isolated p99 moved +15.19%/−6.11% relative to stock, while CPU per success improved 4.00%/3.36%. These comparisons show why the probe split cannot substitute for the deployed runtime. The direct cap test holds the stock History ELF and 2 s idle policy fixed, verifies the setting in the live History process, and tests the existing `CADENCE_HISTORY_MAX_BLOCKING_THREADS=512` operator setting.
+
 ## Replay
 
 The workflow runs the probes on the public repository's standard Ubuntu runners. The artifact is short-lived. The exact release inputs are pinned to source `694646f738ce168c4f660e59ce9cad4d211eec83`, Rust 1.100.1 with LLVM 23.1.5, and the Go, SDK and schema sources in that checkout. The release manifests retain all executable hashes. The archived workflow at that source supplies the reference build commands.
@@ -72,4 +79,4 @@ for cohort in placement fixed-echo diagnostic allocator recovery mixed stock; do
 done
 ```
 
-The stock replay can take `-f stock_artifact_run_id=48649059456` to reuse its standalone History build within the artifact retention window. The currently recorded stock workflow dispatch at `8e6463910` used 120/s for echo. Stock replays on the later harness use 80/s. Download the successful per-job artifacts under distinct directory names and pass those directories to [the paired reduction](../../evals/benchmark/paired/isolated-executors-summary.py). The reducer preserves each live executable hash and SQLite file identity, records each adjacent comparison, and computes percentages as candidate divided by baseline minus one.
+Run the direct stock cap control with `-f cohort=stock-policy -f stock_artifact_run_id=48649059456`. The stock replay can also take `-f stock_artifact_run_id=48649059456` to reuse its standalone History build within the artifact retention window. The currently recorded stock workflow dispatch at `8e6463910` used 120/s for echo. Stock replays on the later harness use 80/s. Download the successful per-job artifacts under distinct directory names and pass those directories to [the paired reduction](../../evals/benchmark/paired/isolated-executors-summary.py). The reducer preserves each live executable hash and SQLite file identity, records each adjacent comparison, and computes percentages as candidate divided by baseline minus one.
