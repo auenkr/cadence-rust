@@ -108,3 +108,9 @@ gh workflow run frontend-matching-benchmark.yml --ref "$CANDIDATE_REF" \
 python3 memory/evidence/history-link-transport-summarize.py \
   memory/evidence/history-link-transport-48536270990 control candidate
 ```
+
+### Decoder retry and preflight
+
+The first retry [48550031018](https://github.com/auenkr/cadence-rust/actions/runs/48550031018) reproduced the same `tshark` path-permission error at `6df1954d6b78d829fcbb608aa4991a5ad35da3f8`, despite pre-creating the capture as the runner. Its first SDK cell completed 6,000 workflows at 159.53 workflows/s with zero errors. All four running binary hashes matched the first profile attempt. The main ZIP (artifact `16411881099`) matched its published SHA-256 `a111103e869027bedaaced325f7701039e24d52ba410ae1cb5972a50bc89315f`. These first cells ran on separate runners and provide no paired performance estimate.
+
+[Run 48559793501](https://github.com/auenkr/cadence-rust/actions/runs/48559793501) retries the same stock Rust tree and workload at `3fc777c3d8653c40eec33a2e7bcc17eb884d724e`. The observer streams the private capture to `tshark` on stdin after SDK measurement. It checks the reader and decoder separately. The hosted job runs a loopback capture and decodes it through that same path before the long release build.
