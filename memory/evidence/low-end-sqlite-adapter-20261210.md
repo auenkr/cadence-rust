@@ -10,11 +10,12 @@ The candidate borrows unchanged SQL and text/blob binds and sets the per-connect
 | --- | --- | --- |
 | Four alternating SDK echo pairs | `1076d20f9dc3c108439aec460be0b076927f4bc7` | [48486433728](https://github.com/auenkr/cadence-rust/actions/runs/48486433728) |
 | History CPU profiles | `ab3356edaa9d89ebbd21e71941a95fc4895928a5` | [48486604207](https://github.com/auenkr/cadence-rust/actions/runs/48486604207) |
+| Two alternating SDK activity-heavy pairs | `cdba56d37950e2438363b0b954ff55fdac2e42a0` | [48489455977](https://github.com/auenkr/cadence-rust/actions/runs/48489455977) |
 | Fresh workspace Clippy and tests | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486348496](https://github.com/auenkr/cadence-rust/actions/runs/48486348496) |
 | SDK SIGKILL and same-file restart | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703) |
 | Reopen SQLite files written by v0.5.0 | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486356857](https://github.com/auenkr/cadence-rust/actions/runs/48486356857) |
 
-The five heads use the same candidate Rust tree. Dispatch `frontend-matching-benchmark.yml` with `database=sqlite-compare`, `control_ref=f60a9e220`, `rust_services=all`, `trace_decision=low-end-sql`, `mysql_args=none`, `shape=echo`, `repetitions=4`, `concurrency=128`, `requests=6000`, `warmup=200`, and `fresh_build=true`. The diagnostic uses `profile=history` and one pair. Both use the default 1,024-byte payload and no sticky execution. The capacity run does not use the profiling build.
+All lanes use the same candidate Rust tree. Dispatch `frontend-matching-benchmark.yml` with `database=sqlite-compare`, `control_ref=f60a9e220`, `rust_services=all`, `trace_decision=low-end-sql`, `mysql_args=none`, `shape=echo`, `repetitions=4`, `concurrency=128`, `requests=6000`, `warmup=200`, and `fresh_build=true`. The diagnostic uses `profile=history` and one pair. The capacity run uses the ordinary optimized build. For the activity-heavy lane, override `shape=activities`, `repetitions=2`, `requests=1500`, `warmup=80`, and `target_rate=15`. Each workflow schedules five sequential and five parallel activities. All lanes use the default 1,024-byte payload and no sticky execution.
 
 ## Fresh workspace validation
 
