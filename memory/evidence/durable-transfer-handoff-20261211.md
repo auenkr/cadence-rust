@@ -105,7 +105,7 @@ The original offer path formats and parses the same two-second gRPC timeout on e
 | --- | --- | --- |
 | [48657381360](https://github.com/auenkr/cadence-rust/actions/runs/48657381360) | `29f983cb8f6d387e7e97cca33300e8e82b0815fb` | Hosted formatting reported one line wrap, applied in the follow-up. |
 | [48657782948](https://github.com/auenkr/cadence-rust/actions/runs/48657782948) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Success. Formatting, fresh-target workspace Clippy and tests passed with 4,093 passing, zero failures, and 45 ignored. |
-| [48657784007](https://github.com/auenkr/cadence-rust/actions/runs/48657784007) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Running the same-runner reverse-order comparison. |
+| [48657784007](https://github.com/auenkr/cadence-rust/actions/runs/48657784007) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Success. Offer preparation comparison completed 33,900 SDK workflows and 12 same-file recovery checks. |
 | [48659402027](https://github.com/auenkr/cadence-rust/actions/runs/48659402027) | `a78c94768ff81f50aaedce68b212ec0ebd73143c` | Success. Recovered all five original SDK runs against the original Go peers on MySQL. Confirmed 15 timeout-format and four cache-format elisions. |
 
 All mixed History launches used live SHA-256 `290334a13a572ac5214f1830bea2e5fd5bc69c1b55a4c40ecdae3c7eba158043`. The SDK and Go server executable hashes are retained with the five cases. The archive matched SHA-256 `e85ae85e1694869508d54f1d60cbb7f057595d704ca7aeb7d8798f07358ea083`. [Live results](durable-transfer-handoff-20261211/offer-mixed-results.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48659402027/artifacts/16463090347)
@@ -135,3 +135,22 @@ The comparison on one AMD EPYC 7763 runner completed 33,900 SDK workflows withou
 | Ten activities 2 | 23.96 → 24.29 | 24.00 → 24.63 | 69.47 → 68.93 | 28.90 → 28.97 | 7,796 → 8,048 | 387.5 → 383.8 |
 
 The diagnostic cells replaced 2,616 stock slice merges across 1,000 echoes, and 3,015 across 350 ten-activity workflows. The remaining stock merge calls were 0.035 and 0.071 per workflow respectively. Matching offer counts stayed at 2.0 per echo and about 7.5 per activity workflow. Full throughput rose by 0.5–3.5% for echoes and 1.1–1.4% for ten activities, with higher ten-activity p99 in both pairs. The archive matched SHA-256 `122bd4bcd23283ed880076973a6c762a19c405b176f86b3c0a5d3fd8934902b2`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/tail-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48649236766/artifacts/16463036994)
+
+## Offer preparation release comparison
+
+The comparison on one Intel Xeon 6975P-C runner completed 33,900 SDK workflows with zero errors. It verified the same sampled history and database inodes after SIGKILL in all 12 cells. All cells used History live SHA-256 `cb77691e37d73a6b26062158bdbb5c9a8648d94a4d300581c0d08036aba5e618`, the same other service and SDK binaries, two shared server CPUs, and SQLite WAL/FULL on ext4. History used a standalone thin-LTO release build for this comparison. The experimental switch was the only change within each pair.
+
+| Workload and pair | Full workflows/s stock → experiment | Middle-half workflows/s stock → experiment | Stack CPU-ms/flow stock → experiment | System CPU-ms/flow stock → experiment | p99 ms stock → experiment | Peak MiB stock → experiment |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo 1 | 181.64 → 183.49 | 177.95 → 182.38 | 9.26 → 9.32 | 2.30 → 2.33 | 1,218 → 1,112 | 400.0 → 389.2 |
+| Echo 2 | 177.88 → 182.89 | 175.83 → 181.24 | 9.47 → 9.35 | 2.34 → 2.32 | 1,301 → 1,118 | 388.8 → 390.9 |
+| Ten activities 1 | 38.94 → 39.59 | 39.83 → 40.07 | 43.66 → 42.73 | 12.62 → 12.45 | 5,053 → 5,114 | 409.2 → 403.5 |
+| Ten activities 2 | 39.38 → 39.91 | 39.97 → 40.14 | 42.62 → 42.68 | 12.21 → 12.21 | 4,858 → 4,903 | 391.4 → 413.0 |
+
+The follow-up counted 2,595 cache diagnostic formats skipped and 2,059 timeout headers reused across 1,000 traced echoes. For the 350 traced ten-activity workflows, the counts were 2,936 and 4,235. The reuse count includes Matching calls using the same transfer metadata helper. Decision offers stayed at 2.0 per echo and varied from 7.55 to 7.45 per ten-activity workflow. Full throughput rose by 1.0–2.8% for echoes and 1.4–1.7% for ten activities. Echo p99 fell in both pairs while total and system CPU moved in opposite directions. The ten-activity p99 rose slightly in both pairs. The archive matched SHA-256 `8f35b314af27ae7891864b094ea99408979b14095d661aa8c39fd14d4fd40444`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/offer-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48657784007/artifacts/16464372612)
+
+## Disposition
+
+Across the three comparisons, 101,700 measured SDK workflows and 36 sampled same-file recovery checks passed. Compare each experiment only with its own same-runner control. The fastest candidate echo reached 183.49 workflows/s over the full window and 182.38 in the middle half. At 9.32 server CPU-ms per echo, the other services alone accounted for 4.13 CPU-ms, over eight times the full 0.513 CPU-ms budget for 3,899/s. These prototypes remain on opt-in evaluation branches. The largest full-throughput gain was 4.7%, and the paired tail, system CPU, and memory results vary. The tests exercised process recovery with WAL/FULL. The hosted mount's physical power-loss durability was outside the test.
+
+The three paired JSON files retain p95 and p99, complete per-role user and system CPU, cgroup peak memory, traced work counts, runner attributes, and live executable hashes. They were produced from the registered and digest-verified Actions archives. The reducer checks the reverse order, completion populations, binary identity, exact recovery histories, and same-file identity. [Evidence reducer](../../evals/benchmark/report-transfer-pairs.py)
