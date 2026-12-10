@@ -50,11 +50,15 @@ The median paired differences were **+2.52% full-window throughput**, +3.23% mid
 
 Integrate the single source commit `f23906b28`. The standard build's four pairs gained a median 6.82%, exact-head workspace and v0.5.0 checks passed, and the binaries match the successful SIGKILL/WAL gate. For the opt-in compact package, `34c28ffd9` is also qualified. Its paired throughput gain was modest and varied by pair, with lower History CPU and p99 throughout, zero errors, native crash recovery and a 768-byte installed size increase. The benchmark and package workflow commits remain on the experiment branch.
 
-Reproduce the fresh integration runs while the branch refers to the same Rust tree.
+Master integrated the verified Rust tree in `dc630f576`. Fresh workspace
+CI was dispatched on that merge commit. To reproduce at the original
+integration source, create a scratch ref pointing to `f23906b28` and
+dispatch the same workflows.
+[Master workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48530015972)
 
 ```sh
-gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref t3/sqlite-adapter-integration -f clean_target=true
-gh workflow run sqlite-e2e.yml --repo auenkr/cadence-rust --ref t3/sqlite-adapter-integration -f sqlite_v050_upgrade=true
+gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref "$INTEGRATION_REF" -f clean_target=true
+gh workflow run sqlite-e2e.yml --repo auenkr/cadence-rust --ref "$INTEGRATION_REF" -f sqlite_v050_upgrade=true
 ```
 
 Rerun the original package runs to restore the pinned artifacts after their three-day retention. Then rerun the benchmark.

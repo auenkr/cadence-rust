@@ -572,8 +572,13 @@ pairs on an AMD EPYC 7763 runner. Median paired throughput rose 6.82%,
 History CPU per completion fell 7.93%, stack CPU fell 5.23%, and p99
 fell 7.65%. Peak stack memory rose 0.77% on median. Fresh workspace
 CI, same-file SIGKILL recovery, and v0.5.0 SQLite file reopen passed on
-the same Rust tree. Qualification of the smallest opt-in package with
-this change is separate.
+the same Rust tree, which was integrated in master at `dc630f576`.
+The separate opt-in SQLite-only package comparison completed another
+48,000 workflows without errors. Median throughput rose 2.52% and
+p99 fell 6.37%, with one pair losing 1.23% throughput. The compact
+candidate passed native SIGKILL recovery and measured 46,668,816
+installed bytes. Its package workflow is retained on the experiment branch.
+[Integration and compact qualification](evidence/sqlite-adapter-integration-20261210.md) ·
 [Saturation cells, recovery, and exact hashes](evidence/low-end-sqlite-adapter-20261210.md) ·
 [Activity benchmark raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509184469/artifacts/16390398337) ·
 [History profile raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977)
