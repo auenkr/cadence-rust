@@ -1,0 +1,187 @@
+name: Compact SQLite two-CPU benchmark
+
+on:
+  push:
+    branches: [t3/compact-sqlite-benchmark]
+    paths:
+      - .github/workflows/compact-sqlite-benchmark.yml
+      - evals/benchmark/paired/**
+      - evals/e2e/frontend-gate/benchmark/**
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: compact-sqlite-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      STUDY_SHA: ee30505d7b9f228f50f60a61c9c4e827b264127d
+      PACKAGE_SOURCE: e156f73d5c84c3f1d8559e74a78a666b666710b7
+      PACKAGE_RUN: '48492381062'
+      INPUTS_RUN: '48492606403'
+      ALPINE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.STUDY_SHA }}
+          path: study
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - name: Build the original SDK driver and schema tools
+        run: |
+          set -euo pipefail
+          mkdir out
+          {
+            echo "benchmark_source=$(git rev-parse HEAD)"
+            echo "benchmark_rust_tree=$(git rev-parse HEAD:rust)"
+            echo "mysql_study_source=$(git -C study rev-parse HEAD)"
+            echo "mysql_study_rust_tree=$(git -C study rev-parse HEAD:rust)"
+            echo "compact_package_run=$PACKAGE_RUN"
+            echo "benchmark_binary_inputs_run=$INPUTS_RUN"
+          } > out/provenance.txt
+          cmp evals/e2e/docker-drop-in/docker-compose.split.yml study/tests/docker-drop-in/docker-compose.split.yml
+          cmp go/docker/config_template.yaml study/go/docker/config_template.yaml
+          (cd study && scripts/go-overlay.sh)
+          (cd study/tests/frontend-gate && go build -trimpath -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark)
+          (cd study/go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          sha256sum out/cadence-benchmark out/cadence-cli | tee out/drivers.sha256
+          test "$(cut -d' ' -f1 < out/drivers.sha256 | head -1)" = b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7
+          go version > out/go-version.txt
+          lscpu > out/cpu.txt
+          free -b > out/memory.txt
+          uname -a > out/kernel.txt
+          mkdir "$RUNNER_TEMP/gobuild"
+          rsync -a --exclude .git study/go/ "$RUNNER_TEMP/gobuild/"
+          (
+            cd "$RUNNER_TEMP/gobuild"
+            git init -q -b ci
+            sed -i "s/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/" scripts/get-ldflags.sh
+            grep -q '^BUILD_TS_UNIX=946684800$' scripts/get-ldflags.sh
+            git add -A
+            GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00:00Z' \
+              git -c user.email=ci@example.com -c user.name=ci commit -qm ci
+            sed -E \
+              -e 's|(golang:1\.26\.10-alpine3\.23)|\1@sha256:78e7f1e419545bc4b8b5ee8a40a99ddb5df1216d38681dbab2eeb1fdb2427f43|' \
+              -e "s|alpine:3\.24|$ALPINE|" Dockerfile > "$RUNNER_TEMP/Go.Dockerfile"
+            docker build -f "$RUNNER_TEMP/Go.Dockerfile" --target cadence-auto-setup -t cadence-go:ci . \
+              > "$GITHUB_WORKSPACE/out/go-image-build.log" 2>&1
+          ) || { tail -60 out/go-image-build.log; exit 1; }
+          docker image inspect --format '{{.Id}} {{.Size}}' cadence-go:ci > out/go-image.txt
+          docker run --rm --entrypoint sha256sum cadence-go:ci /usr/local/bin/{dockerize,cadence,cadence-sql-tool} > out/go-tools.sha256
+      - name: Wait for and verify the pinned input artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          timeout 3400 gh run watch "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60
+          timeout 900 gh run watch "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60
+          gh run view "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > out/binaries-run.json
+          gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > out/package-run.json
+          test "$(jq -r '.headSha' out/package-run.json)" = "$PACKAGE_SOURCE"
+          gh run download "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" -p 'benchmark-input-*' -D "$RUNNER_TEMP/inputs"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -D "$RUNNER_TEMP/compact"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n compact-relr-package-evidence -D "$RUNNER_TEMP/package-evidence"
+          evidence="$RUNNER_TEMP/package-evidence"
+          test "$(head -1 "$evidence/source.txt")" = "$PACKAGE_SOURCE"
+          test "$(head -1 "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/source.txt")" = "$PACKAGE_SOURCE"
+          test "$(head -1 "$RUNNER_TEMP/inputs/benchmark-input-mysql-control/source.txt")" = "$STUDY_SHA"
+          test "$(sed -n '2p' "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/source.txt")" = "$(git rev-parse HEAD:rust)"
+          cd "$RUNNER_TEMP/compact"
+          awk '/\.tar\.xz$/ { sub(/^.*\//, "", $2); print }' "$evidence/binaries.sha256" | sha256sum -c -
+          cp "$evidence/binaries.sha256" "$evidence/image.txt" "$GITHUB_WORKSPACE/out/"
+      - name: Assemble the benchmark runtime images
+        run: |
+          set -euo pipefail
+          for arm in mysql-control full-sqlite; do
+            inputs="$RUNNER_TEMP/inputs/benchmark-input-$arm"
+            (
+              cd "$inputs"
+              sha256sum -c archive.sha256
+              tar xf binaries.tar.xz
+              sed 's|  target/|  src/rust/target/|' cadence-server.sha256 | sha256sum -c -
+            )
+            cp "$inputs/source.txt" "out/$arm-source.txt"
+            cp "$inputs/rustc-vV.txt" "out/$arm-rustc.txt"
+          done
+          args=(--builder default --load --pull=false --build-arg GO_IMAGE=cadence-go:ci --build-arg "ALPINE_IMAGE=$ALPINE")
+          docker buildx build "${args[@]}" -f study/rust/Dockerfile --target final \
+            --build-context "builder=$RUNNER_TEMP/inputs/benchmark-input-mysql-control" -t cadence-rust:ci study
+          docker buildx build "${args[@]}" -f rust/Dockerfile --target final \
+            --build-context "builder=$RUNNER_TEMP/inputs/benchmark-input-full-sqlite" -t cadence-full:ci .
+          docker buildx build "${args[@]}" -f rust/Dockerfile --target runtime-base -t cadence-bench-runtime:ci .
+          docker build --pull=false -t cadence-compact:ci -f - "$RUNNER_TEMP/compact" <<'DOCKER'
+          FROM cadence-bench-runtime:ci
+          ADD --chown=1000:1000 cadence-compact-relr-linux-amd64.tar.xz /usr/local/bin/
+          USER cadence
+          DOCKER
+          docker run --rm --entrypoint sh cadence-compact:ci -ec '
+            cd /usr/local/bin
+            test cadence-server-real -ef cadence-history
+            test cadence-server-real -ef cadence-worker
+          '
+          for arm in rust compact full; do
+            image="cadence-$arm:ci"
+            docker image inspect --format '{{.Id}} {{.Size}}' "$image" > "out/$arm-image.txt"
+            docker run --rm --entrypoint sha256sum "$image" \
+              /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker} > "out/$arm-binary.sha256"
+            dir=$(mktemp -d)
+            id=$(docker create "$image")
+            # One streamed tar preserves the hard links in the compact image.
+            docker export "$id" | tar -xf - -C "$dir" usr/local/bin/{cadence-server-real,cadence-history,cadence-worker}
+            docker rm "$id" > /dev/null
+            (
+              cd "$dir/usr/local/bin"
+              stat -c '%i %s %n' cadence-server-real cadence-history cadence-worker
+              tar --mtime=@0 --owner=0 --group=0 -cf - cadence-server-real cadence-history cadence-worker |
+                xz -T1 -6 > "$dir/server.tar.xz"
+              echo "installed_unique_bytes=$(stat -c '%i %s' cadence-server-real cadence-history cadence-worker | sort -u | awk '{ total += $2 } END { print total }')"
+              echo "archive_bytes=$(stat -c %s "$dir/server.tar.xz")"
+              sha256sum "$dir/server.tar.xz"
+            ) > "out/$arm-sizes.txt"
+            rm -rf "$dir"
+          done
+          test "$(awk 'NR==1 {print $1}' out/compact-binary.sha256)" = "$(awk 'NR==1 {print $1}' out/binaries.sha256)"
+          diff -u <(cut -d' ' -f1 "$RUNNER_TEMP/inputs/benchmark-input-mysql-control/cadence-server.sha256") \
+            <(cut -d' ' -f1 out/rust-binary.sha256)
+          diff -u <(cut -d' ' -f1 "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/cadence-server.sha256") \
+            <(cut -d' ' -f1 out/full-binary.sha256)
+      - name: Run three alternating same-runner c128 pairs
+        env:
+          MYSQL_ARGS: none
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          findmnt -T "$TMPDIR" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/sqlite-filesystem.txt
+          if [[ "$(findmnt -T "$TMPDIR" -n -o FSTYPE)" =~ ^(tmpfs|ramfs)$ ]]; then
+            echo "The SQLite directory must reside on disk"
+            exit 1
+          fi
+          status=0
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
+            --database compact-sqlite-compare --rust-services all --concurrency 128 \
+            --requests 6000 --warmup 200 --repetitions 3 --shape echo --payload-bytes 1024 \
+            2>&1 | tee out/paired-runner.log || status=$?
+          echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-sqlite-two-cpu-evidence
+          path: |
+            out/
+            !out/cadence-benchmark
+            !out/cadence-cli
+          retention-days: 3
