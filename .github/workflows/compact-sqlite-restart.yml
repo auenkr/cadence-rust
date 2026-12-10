@@ -1,0 +1,92 @@
+name: Compact Cadence standalone SQLite restart
+
+on:
+  push:
+    branches: [t3/compact-mysql-runtime-qualification]
+    paths:
+      - .github/workflows/compact-sqlite-restart.yml
+      - evals/e2e/gates/run-compact-sqlite-restart.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: compact-sqlite-restart-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPACT_ELF_SHA: f72d88dae520f5ca1e9994a5e94e4f7e01383d86fe1256eb435acba3428a1c6f
+      COMPACT_ARCHIVE_SHA: 5b0df3689c7e0256c2b31a74c52e9798e197e8bc206e8df34ff301f320e3ab0d
+      SAMPLES_SHA: cc365fe999740e61b1bca45816fedd5b6adaa876
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: 16371431702
+          run-id: 48479857731
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/compact-artifact
+      - name: Verify and extract the unchanged archive
+        run: |
+          mkdir -p out "$RUNNER_TEMP/compact"
+          archive="$RUNNER_TEMP/compact-artifact/cadence-compact-linux-amd64.tar.xz"
+          printf '%s  %s\n' "$COMPACT_ARCHIVE_SHA" "$archive" | sha256sum -c | tee out/archive-check.txt
+          tar -xf "$archive" -C "$RUNNER_TEMP/compact"
+          (
+            cd "$RUNNER_TEMP/compact"
+            for binary in cadence-server-real cadence-history cadence-worker; do
+              test cadence-server-real -ef "$binary"
+              printf '%s  %s\n' "$COMPACT_ELF_SHA" "$binary" | sha256sum -c
+            done
+            file cadence-server-real
+            readelf -lW cadence-server-real
+          ) | tee out/executables.txt
+      - name: Build the SQLite schema tool, CLI, and two existing SDK drivers
+        run: |
+          cd go
+          go build -p 2 -o ../out/cadence-sql-tool ./cmd/tools/sql
+          go build -p 2 -o ../out/cadence-cli ./cmd/tools/cli
+          cd ../evals/e2e/frontend-gate
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark
+          git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+          cd "$RUNNER_TEMP/samples"
+          git checkout -q "$SAMPLES_SHA"
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/signalcounter" ./cmd/samples/recipes/signalcounter
+          cd "$GITHUB_WORKSPACE"
+          sha256sum out/{cadence-sql-tool,cadence-cli,cadence-benchmark,signalcounter} > out/tools.sha256
+          git -C go rev-parse HEAD > out/go-source.txt
+          git -C "$RUNNER_TEMP/samples" rev-parse HEAD > out/samples-source.txt
+      - name: Run SQLite recovery using the standalone launch names directly on Ubuntu
+        run: |
+          status=0
+          bash evals/e2e/gates/run-compact-sqlite-restart.sh "$RUNNER_TEMP/compact" "$RUNNER_TEMP/cadence-db" || status=$?
+          echo "$status" > out/restart.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-sqlite-restart-evidence
+          path: |
+            out/*.txt
+            out/*.sha256
+            out/*.log
+            out/*.json
+            out/*.exit
+          retention-days: 3
