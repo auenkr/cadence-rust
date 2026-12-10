@@ -96,9 +96,9 @@ on:
         options: [mysql, postgres, cassandra, sql-compare, sqlite-compare]
         default: mysql
       trace_decision:
-        description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
+        description: Decision tracing, MySQL statement capture, or a two-CPU SQL comparison
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql]
+        options: ['false', 'true', sql-digest-on, low-end-sql, matching-role-ab]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
@@ -357,14 +357,20 @@ jobs:
         env:
           MYSQL_ARGS: ${{ inputs.mysql_args }}
           SQL_BACKENDS: ${{ inputs.database }}
+          MATCHING_ROLE_AB: ${{ inputs.trace_decision == 'matching-role-ab' }}
         run: |
           test "$MYSQL_ARGS" = none
+          if [[ "$MATCHING_ROLE_AB" == true ]]; then
+            test "$SQL_BACKENDS" = sqlite-compare
+            test -s out/control-binary.sha256
+          fi
           if [[ "$SQL_BACKENDS" == sqlite-compare ]]; then
             findmnt -n -T "${TMPDIR:-/tmp}" -o TARGET,SOURCE,FSTYPE | tee out/sqlite-filesystem.txt
             test "$(findmnt -n -T "${TMPDIR:-/tmp}" -o FSTYPE)" != tmpfs
           fi
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ inputs.trace_decision == 'matching-role-ab' && '--matching-role-ab' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
             --output-dir out/sql-preflight
@@ -393,6 +399,7 @@ jobs:
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ inputs.trace_decision == 'matching-role-ab' && '--matching-role-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit

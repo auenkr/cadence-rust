@@ -159,7 +159,7 @@ persistence:
     return {**env, "COMPOSE_FILE": os.pathsep.join(map(str, (compose, limits)))}
 
 
-def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_files="rust"):
+def check_sqlite(out, identities, tag, data, cpus, run, *, image_files, before=False):
     for name in ("cadence.db", "cadence_visibility.db"):
         with closing(sqlite3.connect(f"file:{data / name}?mode=ro", uri=True)) as conn:
             journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
@@ -168,18 +168,22 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
             raise RuntimeError(f"{tag}: unexpected SQLite journal or schema for {name}")
         (out / f"{tag}-{name}.json").write_text(json.dumps({"journal_mode": journal, "schema": schema}) + "\n")
     cgroups = {}
-    expected_image = (out.parent / f"{image_files}-image.txt").read_text().split()[0]
-    expected_hashes = {line.split()[0] for line in (out.parent / f"{image_files}-binary.sha256").read_text().splitlines()}
     for role in SERVICES:
+        manifest = image_files[role]
+        expected_image = (out.parent / f"{manifest}-image.txt").read_text().split()[0]
         state = inspect(identities[role]["container_id"])
         if state["Image"] != expected_image:
             raise RuntimeError(f"{tag} {role} wrong Rust image ID")
         cgroups[role] = check_low_end_cgroup(state, role, "sqlite", cpus)
         if before:
+            binary = BINARIES[role]
+            hashes = (out.parent / f"{manifest}-binary.sha256").read_text().splitlines()
+            expected_hashes = {digest for digest, path in map(str.split, hashes)
+                               if Path(path).name == binary}
             identity = f"runtime-{tag}-{role}"
             run(["docker", "exec", state["Id"], "sh", "-ec",
                  'grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"; sha256sum "$1"', "check",
-                 f"/usr/local/bin/{BINARIES[role]}"], identity)
+                 f"/usr/local/bin/{binary}"], identity)
             if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
                 raise RuntimeError(f"{tag} {role} wrong Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
