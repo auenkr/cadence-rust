@@ -14,12 +14,14 @@ Each benchmark job alternates split, isolated, shared, shared, isolated, split. 
 | [48639288879](https://github.com/auenkr/cadence-rust/actions/runs/48639288879) | `694646f73` | Immutable release binary inputs | In progress |
 | [48639997676](https://github.com/auenkr/cadence-rust/actions/runs/48639997676) | `0c69642e3` | Hosted formatting | Passed, patch applied at `00e8758a1` |
 | [48640072582](https://github.com/auenkr/cadence-rust/actions/runs/48640072582) | `f1f173259` | Runner preflight and feature-enabled Clippy | Failed only on an unused import |
-| [48640102996](https://github.com/auenkr/cadence-rust/actions/runs/48640102996) | `f1f173259`, Rust `694646f73` | Normal mixed MySQL SDK gate with pinned Go History and Worker and two History hosts | In progress |
+| [48640102996](https://github.com/auenkr/cadence-rust/actions/runs/48640102996) | `f1f173259`, Rust `694646f73` | Normal mixed MySQL SDK gate with pinned Go History and Worker and two History hosts | Passed all 312 checks |
 
 | [48641149134](https://github.com/auenkr/cadence-rust/actions/runs/48641149134) | `f6076c625` | Retried runner preflight and feature-enabled Clippy | Passed, exit 0 |
 | [48641593787](https://github.com/auenkr/cadence-rust/actions/runs/48641593787) | `00cdba7f6` | Early SDK smoke with unoptimized binaries | In progress |
 
 The feature-enabled Clippy log archive SHA-256 is `031b77dfdb0df7034d5dfd9dfa7f5f4abb561eda6aec91fe16da4b25ff283177`. The retry removed the unused import and retains the release probe's executable logic. [Runner and Clippy logs](https://github.com/auenkr/cadence-rust/actions/runs/48641149134/artifacts/16452713932)
+
+The normal mixed gate used the debug Rust server SHA-256 `9427fd4b589167198249dbdb2ea402da2838d59b0e0b7633c6742e3131c2d161` at `694646f738ce168c4f660e59ce9cad4d211eec83`, with original Go source `1942827eba428917911824b8b701d0ff9861fb73`. The SDK completed 1,113 workflows during Go History churn and passed the Frontend restart workflow check. The archive SHA-256 is `422abd28e487d6d0bea397cba4a846d2aeab16ba5aeb216fa3ac2a411326786c`. This gate ran the normal launch path, and a separate SQLite gate covers the shared runtime with a live Go History peer. [Mixed SDK artifact](https://github.com/auenkr/cadence-rust/actions/runs/48640102996/artifacts/16453568420) · [Retained mixed gate evidence](shared-runtime-scheduling-20261210/normal-mixed/)
 
 The following commands replay each workload on the immutable release artifact.
 
