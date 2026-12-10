@@ -17,6 +17,7 @@ PROJECT = "cadence-fm-benchmark"
 EVENTS = []
 sys.path.insert(0, str(ROOT / "evals/benchmark/paired"))
 from compare import compare, markdown
+import low_end_runtime
 from render_report import render_html
 import three_arm_report
 
@@ -125,9 +126,11 @@ def main():
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
+    parser.add_argument("--low-end-runtime", action="store_true",
+                        help="compare --control-image with cadence-rust:ci using all four roles on two CPUs")
     args = parser.parse_args()
     capture_sql_digest = args.database == "mysql" and args.sql_digest
-    three = bool(args.control_image)
+    three = bool(args.control_image) and not args.low_end_runtime
     global COMPOSE
     db_service = args.database
     if db_service == "postgres":
@@ -139,6 +142,17 @@ def main():
     rust_services = {x for x in args.rust_services.split(",") if x}
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
+    limits = None
+    if args.low_end_runtime:
+        if (args.database != "mysql" or rust_services != set(low_end_runtime.SERVICES)
+                or not args.control_image or args.sql_digest or os.environ.get("PROFILE", "0") != "0"
+                or any(os.environ.get(key) not in (None, "", "0", "false") for key in (
+                    "BENCH_DYNAMIC_CONFIG_EXTRA", "BENCH_HEAP_PROFILE", "BENCH_TRACE_DECISION",
+                    "BENCH_MEM_REPORT", "BENCH_SQL_SLOW_MS"))):
+            parser.error("--low-end-runtime requires a control image, all four Rust services, stock MySQL and no other diagnostics")
+        if args.requests < 1000 or args.warmup < 100 or args.repetitions < 2:
+            parser.error("--low-end-runtime requires at least 1000 requests, 100 warmups and two pairs")
+        limits = low_end_runtime.envelope()
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
@@ -161,6 +175,9 @@ def main():
               if os.environ.get("BENCH_TRACE_DECISION") == "true" else "")
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
+    if limits:
+        override.write_text("services:\n" + "".join(
+            low_end_runtime.compose_limit(name, limits) for name in low_end_runtime.MEMORY_MIB))
     def dyn_files(extra, tag):
         # Diagnostic: dynamic config for an arm; extra top-level keys replace base keys.
         base = subprocess.check_output(["docker", "run", "--rm", "--entrypoint", "cat", "cadence-go:ci",
@@ -205,7 +222,7 @@ def main():
         f"driver_tree={subprocess.check_output(['git','rev-parse','HEAD:evals/e2e/frontend-gate/benchmark'], cwd=ROOT, text=True).strip()}\n"
         f"go_image={subprocess.check_output(['docker','image','inspect','cadence-go:ci','--format','{{.Id}}'], text=True).strip()}\n"
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
-        + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
+        + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if args.control_image else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
     if three:
         images["control"] = args.control_image
@@ -216,6 +233,12 @@ def main():
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
+    if limits:
+        service_images = {
+            "baseline": dict.fromkeys(low_end_runtime.SERVICES, args.control_image),
+            "compact": service_images["rust"],
+        }
+        image_pair = low_end_runtime.ImagePair(OUT, service_images)
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -231,7 +254,7 @@ def main():
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
-        "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
+        "cpu_memory_limits": limits or "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
     }, indent=2) + "\n")
     try:
         for rep in range(args.repetitions):
@@ -239,6 +262,8 @@ def main():
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
+            elif limits:
+                order = low_end_runtime.arm_order(rep)
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
@@ -248,12 +273,15 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
+                compose = ["docker", "compose", "-p", PROJECT, "config"]
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
-                    subprocess.check_output(["docker", "compose", "-p", PROJECT,
-                        "config"], cwd=ROOT, env=arm_env, text=True))
+                    subprocess.check_output(compose, cwd=ROOT, env=arm_env, text=True))
+                if limits:
+                    resolved = json.loads(subprocess.check_output(
+                        compose + ["--format", "json"], cwd=ROOT, env=arm_env, text=True))
+                    image_pair.check_compose(arm, resolved)
                 run(["docker", "compose", "-p", PROJECT, "up", "-d"],
                     f"up-{rep:02d}-{arm}", env=arm_env, timeout=600)
                 ready = False
@@ -286,6 +314,13 @@ def main():
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
+                if limits:
+                    runtime_ids = {service: identities[service]["container_id"] for service in expected}
+                    runtime_ids[db_service] = database
+                    before = low_end_runtime.inspect_runtime(runtime_ids, limits)
+                    image_pair.check_runtime(arm, before, identities[db_service])
+                    (OUT / f"low-end-before-{rep:02d}-{arm}.json").write_text(json.dumps(before, indent=2) + "\n")
+                    containers.append(before["runtime"][db_service]["container"])
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
                     if run(cli + ["register", "--rd", "1"], f"domain-{rep:02d}-{arm}-{attempt}", env=arm_env, timeout=30, check=False) == 0:
@@ -304,6 +339,14 @@ def main():
                     collector_command = [sys.executable, str(ROOT / "evals/benchmark/paired/collect_resources.py"),
                         "--start-event", start_marker, "--end-event", end_marker, "--ready-event", ready_marker,
                         "--event-timeout", "1800", "--interval", "0.05", "--output", str(resources), "--extra-output", str(OUT / f"cgroup-extra-{rep:02d}-{arm}-c{conc}.json"), "--containers", *containers]
+                    sdk_command = [str(ROOT / "out/cadence-benchmark")]
+                    if limits:
+                        affinity = ["taskset", "-c", limits["driver_cpus"]]
+                        collector_command = affinity + collector_command
+                        for state in before["runtime"].values():
+                            collector_command.extend(("--process-pid", state["container"], str(state["process"]["pid"])))
+                        driver_time = OUT / f"driver-{rep:02d}-{arm}-c{conc}.time"
+                        sdk_command = affinity + ["/usr/bin/time", "-f", "%U %S %M", "-o", str(driver_time)] + sdk_command
                     collector_log = OUT / f"collector-{rep:02d}-{arm}-c{conc}.log"
                     collector_started = time.time()
                     collector_stream = collector_log.open("w")
@@ -321,7 +364,7 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        run(sdk_command + ["-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -354,6 +397,9 @@ def main():
                             "exit_code": monitor.returncode, "log": str(collector_log.relative_to(ROOT)),
                             "started_unix": collector_started, "elapsed_seconds": time.time() - collector_started})
                         persist_events()
+                if limits:
+                    after = low_end_runtime.inspect_runtime(runtime_ids, limits, after=True)
+                    (OUT / f"low-end-after-{rep:02d}-{arm}.json").write_text(json.dumps(after, indent=2) + "\n")
                 if os.environ.get("BENCH_HEAP_PROFILE") == "1" and arm in ("rust", "control"):
                     hd = OUT / f"heap-{rep:02d}-{arm}"
                     hd.mkdir(exist_ok=True)
@@ -365,7 +411,9 @@ def main():
                 (OUT / f"slow-sql-count-{rep:02d}-{arm}.txt").write_text(f"{slow}\n")
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
-        if three:
+        if limits:
+            low_end_runtime.write_report(OUT, args.repetitions, concurrency, image_pair)
+        elif three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
         else:
             write_summary(args.repetitions, concurrency)

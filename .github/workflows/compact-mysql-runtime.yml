@@ -1,0 +1,153 @@
+name: Compact Cadence MySQL runtime
+
+on:
+  push:
+    branches: [t3/compact-mysql-runtime-qualification]
+    paths:
+      - .github/workflows/compact-mysql-runtime.yml
+      - evals/benchmark/paired/**
+      - evals/e2e/frontend-gate/benchmark/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: compact-mysql-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mysql-pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CANDIDATE_SHA: 5609836e6d2b11c6fdf6a1c39e01b572160e96ee
+      COMPACT_ELF_SHA: f72d88dae520f5ca1e9994a5e94e4f7e01383d86fe1256eb435acba3428a1c6f
+      COMPACT_ARCHIVE_SHA: 5b0df3689c7e0256c2b31a74c52e9798e197e8bc206e8df34ff301f320e3ab0d
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the common SDK driver and CLI
+        working-directory: evals/e2e/frontend-gate
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p out
+          python3 -m unittest discover -s evals/benchmark/paired > out/python-tests.log 2>&1
+          python3 -m py_compile evals/e2e/frontend-gate/benchmark/paired-run.py
+          cd evals/e2e/frontend-gate
+          go build -trimpath -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark
+          cd "$GITHUB_WORKSPACE/go"
+          go build -p 2 -ldflags='-s -w' -o ../out/cadence-cli ./cmd/tools/cli
+          cd ..
+          sha256sum out/cadence-benchmark out/cadence-cli > out/drivers.sha256
+          { uname -a; lscpu; go version; docker version; } > out/runner.txt
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: 16371431702
+          run-id: 48479857731
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/compact-artifact
+      - name: Verify the existing compact archive
+        run: |
+          archive="$RUNNER_TEMP/compact-artifact/cadence-compact-linux-amd64.tar.xz"
+          printf '%s  %s\n' "$COMPACT_ARCHIVE_SHA" "$archive" | sha256sum -c
+          mkdir "$RUNNER_TEMP/compact"
+          tar -xf "$archive" -C "$RUNNER_TEMP/compact"
+          (
+            cd "$RUNNER_TEMP/compact"
+            for binary in cadence-server-real cadence-history cadence-worker; do
+              printf '%s  %s\n' "$COMPACT_ELF_SHA" "$binary" | sha256sum -c
+              test cadence-server-real -ef "$binary"
+              file "$binary"
+            done
+            readelf -lW cadence-server-real
+          ) | tee out/compact-archive-verification.txt
+      - name: Invoke the three archive launch names directly on Ubuntu
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/compact"
+          status=0
+          for binary in cadence-server-real cadence-history cadence-worker; do
+            env -i PATH=/usr/bin:/bin "./$binary" --help > "$GITHUB_WORKSPACE/out/standalone-$binary-help.txt" 2>&1 || status=$?
+          done
+          echo "$status" > "$GITHUB_WORKSPACE/out/standalone-help.exit"
+          exit "$status"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: compact-source
+          submodules: recursive
+      - name: Build a same-source, DynamoDB-free split control
+        run: |
+          git -C compact-source rev-parse HEAD | tee out/build-source.txt
+          test "$(cat out/build-source.txt)" = "$CANDIDATE_SHA"
+          sha256sum compact-source/rust/Cargo.lock >> out/build-source.txt
+          docker pull "$TOOLS_IMAGE"
+          docker tag "$TOOLS_IMAGE" cadence-go:ci
+          docker build --platform linux/amd64 --target final -f compact-source/rust/Dockerfile \
+            --build-arg GO_IMAGE="$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            --build-arg DISTRIBUTION_STRIP=1 --build-arg RUST_EXTRA_FEATURES= \
+            -t cadence-rust-control:ci compact-source 2>&1 | tee out/control-image-build.log
+          docker build --platform linux/amd64 --target runtime-base -f compact-source/rust/Dockerfile \
+            --build-arg GO_IMAGE="$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            -t cadence-pair-runtime:ci compact-source 2>&1 | tee out/runtime-image-build.log
+      - name: Package the verified compact ELF on the same runtime base
+        run: |
+          docker build --platform linux/amd64 -t cadence-rust:ci -f - "$RUNNER_TEMP/compact" <<'DOCKERFILE'
+          FROM cadence-pair-runtime:ci
+          COPY --chown=cadence:cadence cadence-server-real /usr/local/bin/cadence-server-real
+          RUN cd /usr/local/bin && ln cadence-server-real cadence-history && ln cadence-server-real cadence-worker \
+              && sha256sum cadence-server-real cadence-history cadence-worker > /etc/cadence/cadence-server.sha256
+          USER cadence
+          DOCKERFILE
+          python3 - <<'PY'
+          import json
+          import subprocess
+          tags = ["cadence-pair-runtime:ci", "cadence-rust-control:ci", "cadence-rust:ci"]
+          base, control, compact = json.loads(subprocess.check_output(["docker", "image", "inspect", *tags]))
+          layers = base["RootFS"]["Layers"]
+          assert all(image["RootFS"]["Layers"][:len(layers)] == layers for image in (control, compact))
+          keys = ("Env", "Entrypoint", "Cmd", "User", "WorkingDir")
+          assert all(control["Config"][key] == compact["Config"][key] for key in keys)
+          PY
+          for arm in baseline compact; do
+            image=cadence-rust-control:ci
+            if [ "$arm" = compact ]; then image=cadence-rust:ci; fi
+            docker image inspect "$image" --format '{{.Id}} {{.Size}}' > "out/$arm-image.txt"
+            docker run --rm --entrypoint sh "$image" -ec '
+              cd /usr/local/bin
+              sha256sum cadence-server-real cadence-history cadence-worker
+            ' > "out/$arm-binary.sha256"
+          done
+          test "$(cut -d' ' -f1 out/compact-binary.sha256 | sort -u)" = "$COMPACT_ELF_SHA"
+      - name: Run the alternating two-CPU durable MySQL benchmark
+        run: |
+          status=0
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --low-end-runtime \
+            --control-image cadence-rust-control:ci --rust-services frontend,matching,history,worker \
+            --concurrency 128 --requests 6000 --warmup 200 --repetitions 3 --shape echo \
+            > out/paired-runner.log 2>&1 || status=$?
+          echo "$status" > out/paired-runner.exit
+          cat out/paired-runner.log
+          if [ -f out/paired-benchmark/low-end-report.md ]; then
+            cat out/paired-benchmark/low-end-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-mysql-runtime-evidence
+          path: out/
+          retention-days: 3
