@@ -378,7 +378,8 @@ impl CachedQueueReaderBase {
             self.metrics.inc_counter(metric::CACHED_QUEUE_HITS_COUNTER);
             "hit"
         } else {
-            self.metrics.inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
+            self.metrics
+                .inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
             "miss"
         };
         if !defer || self.logger.debug_on() {
