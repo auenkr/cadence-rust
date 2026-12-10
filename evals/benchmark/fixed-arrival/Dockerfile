@@ -5,7 +5,8 @@ ARG GO_IMAGE=cadence-go:ci
 ARG BIN_STAGE=builder
 
 FROM rust:1-alpine AS builder
-RUN apk add --no-cache musl-dev gcc g++ make cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers
+# Vendored librdkafka runs its configure script with Bash and links zlib.
+RUN apk add --no-cache bash musl-dev gcc g++ make cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers zlib-dev zlib-static
 WORKDIR /src
 COPY go/idls go/idls
 COPY go/proto go/proto

@@ -8,7 +8,7 @@ Local checks covered 37 paired-tool and 15 fixed-arrival Python tests, the Match
 
 | Hosted check | Head SHA | Inputs | Conclusion |
 | --- | --- | --- | --- |
-| [Fixed-arrival SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48462850934) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `service=matching, source_ref=a43681e9bdd025dc644827884647b971f8d69809, fresh_build=true, duration=6, warmup=2, rate=5` | Running |
+| [Fixed-arrival SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48462850934) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `service=matching, source_ref=a43681e9bdd025dc644827884647b971f8d69809, fresh_build=true, duration=6, warmup=2, rate=5` | Failed during the Rust image build. The Python preflight, Go driver build, and Go image build passed. Vendored librdkafka needed Bash in the Alpine builder. |
 | [MySQL mixed Matching and SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48462850651) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `fresh=true`; default restart, failure recovery, and idle checks | Success. Locked npm installation, Node probe checks, SDK workflows, restart, failure recovery, and idle checks passed. |
 | [Fresh Rust workspace](https://github.com/auenkr/cadence-rust/actions/runs/48462851953) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `clean_target=true`; full-workspace clippy and tests | Format and clippy passed. Workspace tests running. |
 
