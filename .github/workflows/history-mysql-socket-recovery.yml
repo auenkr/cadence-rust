@@ -1,0 +1,102 @@
+name: History MySQL socket recovery
+
+on:
+  push:
+    branches: [t3/qualify-history-mysql-socket]
+    paths:
+      - .github/workflows/history-mysql-socket-recovery.yml
+      - tests/gates/run-frontend-mysql-lane.sh
+      - tests/gates/run-history-mysql-socket.py
+      - tests/go-sdk/mixed_matching.go
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: history-mysql-socket-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-history-socket-${{ github.run_id }}-${{ github.run_attempt }}
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CADENCE_MYSQL_IMAGE: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+      CADENCE_GATE_MYSQL_SOCKET_DIR: ${{ runner.temp }}/history-mysql-socket
+      CADENCE_GATE_SCRIPT: run-history-mysql-socket.py
+      RUST_LOG: warn,cadence_history::launcher=info
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Record source and runner and check harness syntax
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git rev-parse HEAD:rust > out/rust-tree.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          printf '%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          printf '%s\n' "$CADENCE_MYSQL_IMAGE" > out/mysql-image.txt
+          lscpu > out/runner-lscpu.txt
+          rustc -vV > out/rustc.txt
+          python3 -m py_compile tests/gates/run-history-mysql-socket.py
+          bash -n tests/gates/run-frontend-mysql-lane.sh
+          command -v strace || (sudo apt-get update -qq && sudo apt-get install -y -qq strace)
+      - name: Build standalone History in a fresh target and build Go peers and SDK
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          result=0
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-history > out/rust-build.log 2>&1 || result=$?
+          echo "$result" > out/rust-build.exit
+          if (( result != 0 )); then tail -n 80 out/rust-build.log; exit "$result"; fi
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/socket-go-server" ./cmd/server)
+          (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/socket-go-sdk" .)
+          (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" "$RUNNER_TEMP"/socket-go-{server,sdk} | tee out/binaries.sha256
+      - name: Recover original SDK runs across History and MySQL restarts and TCP fallback
+        run: |
+          result=0
+          tests/gates/run-frontend-mysql-lane.sh out/gate \
+            --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
+            --go-server "$RUNNER_TEMP/socket-go-server" --sdk "$RUNNER_TEMP/socket-go-sdk" \
+            > out/gate.log 2>&1 || result=$?
+          echo "$result" > out/gate.exit
+          tail -n 80 out/gate.log
+          cat out/gate/run/results.json || true
+          mkdir -p out/logs
+          for log in out/gate/run/*.log out/gate/mysql-container.log; do
+            [ -f "$log" ] && tail -n 120 "$log" > "out/logs/$(basename "$log")"
+          done
+          if [ -f out/gate/run/mysql-reconnect.strace ]; then
+            awk -v socket="$CADENCE_GATE_MYSQL_SOCKET_DIR/mysql.sock" 'index($0, socket) && ++n <= 200' \
+              out/gate/run/mysql-reconnect.strace > out/logs/mysql-socket-connect.strace
+          fi
+          exit "$result"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-mysql-socket-recovery
+          retention-days: 3
+          path: |
+            out/*.txt
+            out/*.exit
+            out/*.sha256
+            out/*.log
+            out/logs/
+            out/gate/mysql-*-cleanup.txt
+            out/gate/run/results.json
+            out/gate/run/sessions-*.tsv
+            out/gate/run/history-*.yaml
+            out/gate/run/config/development_mysql.yaml
+            out/gate/run/sdk-*.exit

@@ -129,7 +129,15 @@ func remaining(ctx context.Context) time.Duration {
 // The domain is provisioned by the mixed-service harness. Every worker poll and
 // task append crosses original Go Frontend/History and Rust Matching RPCs.
 func runMixedMatchingSDK(ctx context.Context, rpc workflowserviceclient.Interface, domain string) {
-	if workflowID := os.Getenv("CADENCE_HISTORY_DYNAMODB_SEED"); workflowID != "" {
+	workflowID := os.Getenv("CADENCE_HISTORY_RESTART_SEED")
+	if workflowID == "" {
+		workflowID = os.Getenv("CADENCE_HISTORY_DYNAMODB_SEED")
+	}
+	if workflowID != "" {
+		runTimeout := 5 * time.Minute
+		if os.Getenv("CADENCE_HISTORY_RESTART_SEED") != "" {
+			runTimeout = 15 * time.Minute
+		}
 		domains := client.NewDomainClient(rpc, nil)
 		if err := domains.Register(ctx, &shared.RegisterDomainRequest{
 			Name: &domain, WorkflowExecutionRetentionPeriodInDays: ptr(int32(1)),
@@ -137,7 +145,7 @@ func runMixedMatchingSDK(ctx context.Context, rpc workflowserviceclient.Interfac
 			panic(err)
 		}
 		run, err := client.NewClient(rpc, domain, nil).ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-			ID: workflowID, TaskList: workflowID, ExecutionStartToCloseTimeout: 5 * time.Minute,
+			ID: workflowID, TaskList: workflowID, ExecutionStartToCloseTimeout: runTimeout,
 			DecisionTaskStartToCloseTimeout: time.Minute,
 		}, EchoWorkflow, "restart-proof")
 		if err != nil {
@@ -211,7 +219,11 @@ func runMixedMatchingSDK(ctx context.Context, rpc workflowserviceclient.Interfac
 			panic(err)
 		}
 		require(result == "restart-proof", "restart SDK workflow result changed")
-		if runID := os.Getenv("CADENCE_HISTORY_DYNAMODB_EXPECT_RUN"); runID != "" {
+		runID := os.Getenv("CADENCE_HISTORY_RESTART_EXPECT_RUN")
+		if runID == "" {
+			runID = os.Getenv("CADENCE_HISTORY_DYNAMODB_EXPECT_RUN")
+		}
+		if runID != "" {
 			var completed, activities int
 			request := &shared.GetWorkflowExecutionHistoryRequest{
 				Domain: &domain, Execution: &shared.WorkflowExecution{WorkflowId: &workflowID, RunId: &runID},

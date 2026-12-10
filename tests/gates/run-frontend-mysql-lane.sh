@@ -15,6 +15,9 @@ RUN_ID="mysql-lane-$(date -u +%Y%m%dT%H%M%S)-$$"
 CONTAINER="cadence-rust-gate-$RUN_ID"
 mkdir -p "$ARTIFACTS"
 STARTED=0
+MYSQL_ARGS=()
+MYSQL_COMMAND=()
+DATA_VOLUME=""
 KAFKA_CONTAINER=""
 KAFKA_JAAS_FILE=""
 KAFKA_TLS_DIR=""
@@ -45,14 +48,31 @@ cleanup() {
     docker logs "$CONTAINER" > "$ARTIFACTS/mysql-container.log" 2>&1 || true
     docker rm --force "$CONTAINER" > "$ARTIFACTS/mysql-container-cleanup.txt" 2>&1 || true
   fi
+  if [[ -n "$DATA_VOLUME" ]]; then
+    docker volume rm "$DATA_VOLUME" > "$ARTIFACTS/mysql-volume-cleanup.txt" 2>&1 || true
+  fi
   exit "$status"
 }
 trap cleanup EXIT INT TERM
 uptime; free -h
+if [[ -n "${CADENCE_GATE_MYSQL_SOCKET_DIR:-}" ]]; then
+  # MySQL owns the separate socket directory. The runner group can traverse
+  # it but only MySQL can create, replace or remove files in it.
+  mysql_uid=$(docker run --rm --memory 128m --memory-swap 128m --cpus 0.5 --pids-limit 64 \
+    --entrypoint id "$IMAGE" -u mysql) || exit 3
+  sudo install -d -m 2750 -o "$mysql_uid" -g "$(id -g)" "$CADENCE_GATE_MYSQL_SOCKET_DIR" || exit 3
+  DATA_VOLUME="${CONTAINER}-data"
+  docker volume create "$DATA_VOLUME" >/dev/null || exit 3
+  MYSQL_ARGS=(
+    --mount "type=bind,source=$CADENCE_GATE_MYSQL_SOCKET_DIR,target=/cadence-mysql-server"
+    --mount "type=volume,source=$DATA_VOLUME,target=/var/lib/mysql"
+  )
+  MYSQL_COMMAND=(--socket=/cadence-mysql-server/mysql.sock)
+fi
 docker run --detach --name "$CONTAINER" --label "cadence-rust-gate-run=$RUN_ID" \
   --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
   --publish "127.0.0.1:${PORT}:3306" --env MYSQL_ROOT_PASSWORD="$PASSWORD" \
-  "$IMAGE" > "$ARTIFACTS/mysql-container-id.txt" || exit 3
+  "${MYSQL_ARGS[@]}" "$IMAGE" "${MYSQL_COMMAND[@]}" > "$ARTIFACTS/mysql-container-id.txt" || exit 3
 STARTED=1
 for attempt in $(seq 1 60); do
   docker exec "$CONTAINER" mysql -uroot -p"$PASSWORD" -h127.0.0.1 -e 'SELECT 1' >/dev/null 2>&1 && break
