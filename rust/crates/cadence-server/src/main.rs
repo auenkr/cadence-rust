@@ -99,7 +99,10 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
     }
 
     if std::env::var_os("CADENCE_COLOCATED_HISTORY").as_deref() == Some("1".as_ref()) {
+        #[cfg(feature = "colocated-history")]
         return run_colocated_history().await;
+        #[cfg(not(feature = "colocated-history"))]
+        anyhow::bail!("CADENCE_COLOCATED_HISTORY requires a build with the colocated-history feature");
     }
     cadence_matching::launcher::run_frontend_with_hook(
         "cadence-server",
@@ -109,6 +112,7 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
     .await
 }
 
+#[cfg(feature = "colocated-history")]
 async fn run_colocated_history() -> anyhow::Result<()> {
     use cadence_service_core::cli::{Cli, Command};
 
@@ -180,6 +184,7 @@ async fn run_colocated_history() -> anyhow::Result<()> {
     }
 }
 
+#[cfg(feature = "colocated-history")]
 async fn startup_signal() -> anyhow::Result<()> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {

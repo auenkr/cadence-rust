@@ -5,7 +5,7 @@ on:
       shape:
         description: Workload cells to run on the immutable binary set
         type: choice
-        options: [all, echo, activities, profile, mixed]
+        options: [all, echo, activities, profile, mixed, metadata]
         default: all
       build_profile:
         description: Use workspace release optimizations or the thin-LTO diagnostic fallback
@@ -60,7 +60,7 @@ jobs:
           test ! -e "$CARGO_TARGET_DIR"
           for package in cadence-server cadence-worker; do
             features=()
-            if [ "$package" = cadence-server ]; then features=(--features jemalloc-default); fi
+            if [ "$package" = cadence-server ]; then features=(--features jemalloc-default,colocated-history); fi
             status=0
             cargo build --locked --manifest-path rust/Cargo.toml --release -p "$package" "${features[@]}" > "out/$package.log" 2>&1 || status=$?
             echo "$status" > "out/$package.exit"
@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: ${{ fromJSON(inputs.shape == 'all' && '["echo","activities","profile"]' || format('["{0}"]', inputs.shape)) }}
+        shape: ${{ fromJSON(inputs.shape == 'all' && '["echo","activities","mixed","metadata"]' || format('["{0}"]', inputs.shape)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
