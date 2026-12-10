@@ -1038,3 +1038,21 @@ profiling replay.
 [Echo evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16442816094) ·
 [Activity evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16440928976) ·
 [Mixed gate evidence](https://github.com/auenkr/cadence-rust/actions/runs/48614410600/artifacts/16439227230)
+
+The final mixed-ownership replay used the measured release binaries. Rust
+held seven of 16 History shards initially, held all 16 after Go History
+was killed, and returned to seven after Go restarted. Each phase
+completed 800 SDK echoes without errors, and the original SQLite inodes,
+WAL modes, and schema versions matched at both ends. The profile found
+the largest sampled reduction in HTTP/2 frames. The original benchmark
+workflow was cancelled after its echo, activity, and recovery jobs passed
+when the separate profile replay superseded its profiling job.
+
+The audit found a remaining contract difference. Typed calls bypass
+Hyper's 16 KiB HTTP/2 header-list limit. The archived prototype also
+couples three role lifetimes and requires a local History bootstrap seed.
+The follow-up tests whether conservative typed-route eligibility and
+wire fallback preserve remote admission and status behavior at the
+metadata boundary while retaining the measured CPU reduction.
+[Completed experiment and profile](https://github.com/auenkr/cadence-rust/blob/33985424d/memory/evidence/frontend-history-colocation-20261210.md) ·
+[Verified ownership replay](https://github.com/auenkr/cadence-rust/actions/runs/48623868290/artifacts/16444157153)
