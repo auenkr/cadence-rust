@@ -16,8 +16,6 @@ Local checks covered 37 paired-tool and 15 fixed-arrival Python tests, the Match
 
 The successful `sdk-matching-benchmark` artifact has `ci.exit=0` and `report.exit=0`. Its manifest records source SHA `a43681e9bdd025dc644827884647b971f8d69809`, Go server SHA256 `849af752b1ec11f2b2989a7082eaa65a3c03852495fdf45254ab7ad404f9313e`, and Rust server SHA256 `a780a3b6dbd0b408ad9074f0ca98d0af5e18dea8e3c952253b20331ed7bbcf5b`. The report identifies this single short pair as pipeline evidence.
 
-The successful `sdk-matching-benchmark` artifact has `ci.exit=0` and `report.exit=0`. Its manifest records source SHA `a43681e9bdd025dc644827884647b971f8d69809`, Go server SHA256 `849af752b1ec11f2b2989a7082eaa65a3c03852495fdf45254ab7ad404f9313e`, and Rust server SHA256 `a780a3b6dbd0b408ad9074f0ca98d0af5e18dea8e3c952253b20331ed7bbcf5b`. The report identifies this single short pair as pipeline evidence.
-
 The mixed gate recorded Rust Matching binary SHA256 `1c5d037d706486c1f04d1425823b0e18fc6dfa5e6a42c4f67b369b2f61bcb7ff` and reported `GATE SUMMARY failed: []`. The `matching-mixed-gate` artifact contains the hash and gate logs.
 
 The workspace and mixed gate exercise the same evaluation paths as the benchmark retry. The watcher-path correction is in `d22212e6b08968cd8aff3533db625eea0e821b4a` and affects the local artifact watcher only.
