@@ -12,6 +12,7 @@ path = "src/main.rs"
 default = ["mongodb"]
 mongodb = ["cadence-persistence/mongodb", "cadence-service-core/mongodb"]
 dynamodb = ["cadence-persistence/dynamodb"]
+sqlite-only-startup = ["cadence-service-core/sqlite-only-startup"]
 
 [dependencies]
 cadence-service-core = { path = "../cadence-service-core", default-features = false }

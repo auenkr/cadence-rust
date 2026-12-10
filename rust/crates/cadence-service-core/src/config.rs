@@ -1047,6 +1047,44 @@ impl PersistenceConfig {
         Ok(Some(config))
     }
 
+    pub fn validate_sqlite_only_startup(&self) -> anyhow::Result<()> {
+        #[cfg(feature = "sqlite-only-startup")]
+        {
+            anyhow::ensure!(
+                self.matching_queue_dynamodb.is_none() && self.history_execution_dynamodb.is_none(),
+                "SQLite-only package does not support DynamoDB persistence overrides"
+            );
+            anyhow::ensure!(
+                self.advanced_visibility_store.is_empty(),
+                "SQLite-only package does not support advancedVisibilityStore"
+            );
+            for (role, name) in [
+                ("defaultStore", &self.default_store),
+                ("visibilityStore", &self.visibility_store),
+            ] {
+                if let Some(store) = self.datastores.get(name) {
+                    let backend = store
+                        .sql
+                        .as_ref()
+                        .map(|sql| sql.plugin_name.as_str())
+                        .or_else(|| store.nosql.as_ref().map(|nosql| nosql.plugin_name.as_str()))
+                        .or_else(|| store.cassandra.as_ref().map(|_| "cassandra"))
+                        .unwrap_or("non-SQLite");
+                    anyhow::ensure!(
+                        backend == "sqlite"
+                            && store.nosql.is_none()
+                            && store.sharded_nosql.is_none()
+                            && store.cassandra.is_none()
+                            && store.elasticsearch.is_none()
+                            && store.pinot.is_none(),
+                        "SQLite-only package does not support persistence.{role} {name:?} backend {backend:?}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
         #[cfg(not(feature = "mongodb"))]
         for (role, name) in [
@@ -1708,6 +1746,7 @@ impl Config {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
+        self.persistence.validate_sqlite_only_startup()?;
         self.persistence.validate_mongodb_roles()?;
         self.persistence.dynamodb_default_config()?;
         if self.dynamic_config.client == "configstore" {

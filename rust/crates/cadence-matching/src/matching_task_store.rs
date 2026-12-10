@@ -22,6 +22,7 @@ const GO_DEFAULT_TIME_FORMAT: &str = "2006-01-02T15:04:05.000000000Z07:00";
 fn configured_default_datastore(
     persistence: &crate::config::PersistenceConfig,
 ) -> anyhow::Result<(&str, &crate::config::DatastoreConfig)> {
+    persistence.validate_sqlite_only_startup()?;
     persistence.validate_mongodb_roles()?;
     let configured_name = persistence.default_store.as_str();
     if configured_name.is_empty() {
@@ -230,7 +231,11 @@ pub async fn open_configured_semaphore_stores(
     persistence: &crate::config::PersistenceConfig,
 ) -> anyhow::Result<ConfiguredSemaphoreStores> {
     let (name, datastore) = configured_default_datastore(persistence)?;
-    if let Some(nosql) = datastore.nosql.as_ref() {
+    if let Some(nosql) = datastore
+        .nosql
+        .as_ref()
+        .filter(|_| !cfg!(feature = "sqlite-only-startup"))
+    {
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
         }
@@ -505,7 +510,11 @@ fn open_default_store(
             anyhow::bail!("DynamoDB defaultStore requires the dynamodb build feature");
         }
     }
-    if let Some(nosql) = datastore.nosql.as_ref() {
+    if let Some(nosql) = datastore
+        .nosql
+        .as_ref()
+        .filter(|_| !cfg!(feature = "sqlite-only-startup"))
+    {
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
         }
@@ -666,7 +675,7 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
-        "mysql" => {
+        "mysql" if !cfg!(feature = "sqlite-only-startup") => {
             validate_sql_shards(sql)?;
             if !sql.use_multiple_databases && sql.database_name.is_empty() {
                 anyhow::bail!("Matching MySQL SQL persistence databaseName cannot be empty");
@@ -763,7 +772,7 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
-        "postgres" => {
+        "postgres" if !cfg!(feature = "sqlite-only-startup") => {
             validate_sql_shards(sql)?;
             if !sql.use_multiple_databases && sql.database_name.is_empty() {
                 anyhow::bail!("Matching PostgreSQL SQL persistence databaseName cannot be empty");
@@ -867,7 +876,9 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
-        cadence_persistence::cloudsql_mysql::PLUGIN_NAME => {
+        cadence_persistence::cloudsql_mysql::PLUGIN_NAME
+            if !cfg!(feature = "sqlite-only-startup") =>
+        {
             // Go validates connector options and the DSN user before dialing.
             cadence_persistence::cloudsql_mysql::validate(&sql.user, &sql.connect_attributes)
                 .map_err(|e| anyhow::anyhow!(e))?;

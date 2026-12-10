@@ -1,13 +1,13 @@
-name: Compact Cadence MongoDB-free RELR qualification
+name: Compact Cadence SQLite-only startup measurement
 
 on:
   push:
-    branches: [t3/compact-mysql-runtime]
+    branches: [t3/compact-sqlite-only]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/Dockerfile
+      - rust/crates/**
       - evals/e2e/gates/run-compact-sqlite-restart.sh
-      - evals/e2e/gates/run-release-image-smoke.sh
 
 permissions:
   contents: read
@@ -45,12 +45,13 @@ jobs:
           {
             git rev-parse HEAD
             sha256sum rust/Cargo.lock
-            echo 'Container build op: compact, COMPACT_LLD_RELR=1, panic=unwind'
+            echo 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only-startup, panic=unwind'
           } > out/source.txt
           status=0
           docker build --no-cache --progress=plain --target compact --platform linux/amd64 -f rust/Dockerfile \
             --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
-            --build-arg COMPACT_LLD_RELR=1 -t cadence-compact-relr-base:ci . 2>&1 |
+            --build-arg COMPACT_LLD_RELR=1 --build-arg COMPACT_FEATURES=sqlite-only-startup \
+            -t cadence-compact-relr-base:ci . 2>&1 |
             tee out/build.log || status=$?
           echo "$status" > out/build.exit
           test "$status" = 0
@@ -118,15 +119,6 @@ jobs:
           name: cadence-compact-relr-linux-amd64
           path: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
           retention-days: 3
-      - name: Qualify the exact image with the existing TChannel SDK on MySQL
-        env:
-          COMPACT_ELF_SHA: ${{ steps.measure.outputs.elf_sha }}
-        run: |
-          status=0
-          bash evals/e2e/gates/run-release-image-smoke.sh cadence-compact-relr:ci --mysql-only 2>&1 |
-            tee out/mysql-smoke.log || status=$?
-          echo "$status" > out/mysql-smoke.exit
-          exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -171,6 +163,26 @@ jobs:
             file cadence-server-real
             readelf -lW -dW cadence-server-real
           ) | tee out/executables.txt
+      - name: Reject other backends through each native launch path
+        run: |
+          for role in frontend matching history worker; do
+            case "$role" in
+              frontend|matching) name=cadence-server-real ;;
+              history) name=cadence-history ;;
+              worker) name=cadence-worker ;;
+            esac
+            for backend in cassandra mysql postgres; do
+              zone="$backend"
+              if [[ "$backend" == cassandra ]]; then zone=""; fi
+              log="out/unsupported-$role-$backend.log"
+              status=0
+              timeout 10 "$RUNNER_TEMP/compact/$name" --root "$GITHUB_WORKSPACE/go" \
+                --env development --zone "$zone" start --services "$role" > "$log" 2>&1 || status=$?
+              cat "$log"
+              test "$status" = 1
+              grep -E "SQLite-only package .*backend \"$backend\"" "$log"
+            done
+          done
       - name: Build the SQLite schema tool, CLI and existing SDK drivers
         run: |
           cd go

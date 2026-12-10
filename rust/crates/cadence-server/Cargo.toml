@@ -16,6 +16,7 @@ jemalloc-default = ["dep:tikv-jemallocator"]
 system-allocator = []
 combined-history = ["dep:cadence-history", "jemalloc-default", "cadence-history/jemalloc-default"]
 compact-roles = ["combined-history", "dep:cadence-worker"]
+sqlite-only-startup = ["compact-roles", "cadence-matching/sqlite-only-startup"]
 system-heap-profile = ["dep:backtrace", "system-allocator"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jemalloc-ctl"]
 

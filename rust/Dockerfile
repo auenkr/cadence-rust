@@ -90,6 +90,7 @@ COPY go/proto go/proto
 COPY rust rust
 WORKDIR /src/rust
 ARG COMPACT_LLD_RELR=0
+ARG COMPACT_FEATURES=compact-roles
 RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then apk add --no-cache lld && ld.lld --version; fi
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
@@ -98,7 +99,7 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
 RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
         export RUSTFLAGS="$RUSTFLAGS -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe,--pack-dyn-relocs=relr"; \
     fi; \
-    cargo build --locked --release -p cadence-server --no-default-features --features compact-roles
+    cargo build --locked --release -p cadence-server --no-default-features --features "$COMPACT_FEATURES"
 
 # Go image: source of the Go tool binaries and schema/config files only.
 FROM ${GO_IMAGE} AS go
