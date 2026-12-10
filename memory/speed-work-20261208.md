@@ -536,7 +536,15 @@ against the original MySQL control on the same host is needed to measure
 the end-to-end throughput ratio.
 [SQLite crash recovery](https://github.com/auenkr/cadence-rust/actions/runs/48486352703) ·
 [v0.5.0 data upgrade](https://github.com/auenkr/cadence-rust/actions/runs/48486356857) ·
-[SQLite adapter A/B](https://github.com/auenkr/cadence-rust/actions/runs/48486433728)
+[SQLite adapter A/B](https://github.com/auenkr/cadence-rust/actions/runs/48500730417)
+
+The first adapter benchmark stopped before measurement because the
+Compose fixture hardcoded the candidate image. Commit `0cb921fc3` fixed
+per-service image selection and verified the source revision of reused
+control binaries. The candidate Rust tree stayed the same.
+[First attempt](https://github.com/auenkr/cadence-rust/actions/runs/48486433728) ·
+[History CPU profile retry](https://github.com/auenkr/cadence-rust/actions/runs/48500735788) ·
+[Activity-heavy retry](https://github.com/auenkr/cadence-rust/actions/runs/48500740942)
 
 The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
