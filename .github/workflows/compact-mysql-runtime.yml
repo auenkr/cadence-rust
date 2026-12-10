@@ -149,5 +149,10 @@ jobs:
         if: always()
         with:
           name: compact-mysql-runtime-evidence
-          path: out/
+          path: |
+            out/*.txt
+            out/*.sha256
+            out/*.log
+            out/*.exit
+            out/paired-benchmark/
           retention-days: 3
