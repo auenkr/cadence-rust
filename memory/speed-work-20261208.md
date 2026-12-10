@@ -395,8 +395,26 @@ before attributing a size improvement to compiler or linker settings.
 Validate retained features and measure performance on a matching control.
 [Published image digests and executable hashes](release-v0.5.1-20261209.md)
 
-The low-end throughput and binary-size experiments are independent.
-The equal-budget [PostgreSQL/MySQL comparison](https://github.com/auenkr/cadence-rust/actions/runs/48450900247)
-continues separately. The earlier MySQL CPU ceiling is conditional on
-the measured workload and existing quotas.
-[Write-path audit and CPU bounds](evidence/history-mysql-durable-write-bound.md)
+The two-CPU MySQL control sustained a median 38.99 workflows/s and used
+1,286.5 MiB peak stack memory. One Tokio worker reduced CPU per completion
+2.7–5.3% across three pairs. Throughput and p99 went in both directions,
+so the setting remains opt-in. The [idle-pool follow-up](https://github.com/auenkr/cadence-rust/actions/runs/48469815865)
+tests `maxIdleConns: 20` in the same two-CPU envelope.
+[Two-CPU evidence](evidence/low-end-mysql-runtime-20261210.md)
+
+At the equal per-container quotas, the durable PostgreSQL comparison
+completed 2.51× and 2.59× as many workflows per second as MySQL. Its database
+CPU per 1,000 completions fell from 25.8–26.0 seconds to 9.4–9.5 seconds.
+The [two-CPU SQL comparison](https://github.com/auenkr/cadence-rust/actions/runs/48471464676)
+uses the relocated harness and is running. The experimental History
+prepared-statement cache passed [focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48470472322).
+Its [throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48470303829)
+and [PostgreSQL fault gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198)
+are running. [Backend comparison and caveats](evidence/sql-backend-capacity-20261210.md)
+
+Full-feature release packaging on master strips the distribution
+executables after linking. The tested control and stripped build used
+483.2 and 339.3 MiB of raw binaries, a 29.8% reduction. All packaged
+SDK smoke checks passed. The [ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
+compares equally stripped builds and is running.
+[Size and checksum evidence](evidence/release-footprint-20261210.md)
