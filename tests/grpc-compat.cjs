@@ -1,24 +1,18 @@
-// Wire compatibility check using cadence-web's upstream Node gRPC client.
-// Prerequisites: npm ci && npm run install-idl in cadence-web; Rust server running.
+// Wire compatibility check using Node gRPC and the pinned Go IDLs.
+// Prerequisites: npm ci --prefix tests; Rust server running.
 // Run: node tests/grpc-compat.cjs [host:port]
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { createRequire } = require('node:module');
-const webRequire = createRequire(path.resolve(__dirname, '../cadence-web/package.json'));
-const grpc = webRequire('@grpc/grpc-js');
-const loader = webRequire('@grpc/proto-loader');
-const protobuf = webRequire('protobufjs');
-const idl = path.resolve(__dirname, '../cadence-web/node_modules/cadence-idl/proto');
-const files = ['domain', 'meta', 'workflow', 'worker', 'visibility', 'schedule'].map(
+const grpc = require('@grpc/grpc-js');
+const loader = require('@grpc/proto-loader');
+const protobuf = require('protobufjs');
+const idl = path.resolve(__dirname, '../go/idls/proto');
+const files = ['domain', 'meta', 'workflow', 'worker', 'visibility', 'schedule', 'semaphore'].map(
   name => path.join(idl, `uber/cadence/api/v1/service_${name}.proto`)
 );
-// The web client's pinned IDL predates the semaphore service; load it from
-// the repo's pinned Go IDL instead (same package, newer revision).
-const goIdl = path.resolve(__dirname, '../go/idls/proto');
-files.push(path.join(goIdl, 'uber/cadence/api/v1/service_semaphore.proto'));
 const api = grpc.loadPackageDefinition(loader.loadSync(files, {
-  includeDirs: [idl, goIdl], enums: String, longs: String, bytes: Buffer,
+  includeDirs: [idl], enums: String, longs: String, bytes: Buffer,
   defaults: true, oneofs: true,
 })).uber.cadence.api.v1;
 const peer = process.argv[2] || '127.0.0.1:7833';

@@ -40,7 +40,6 @@ See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-ru
 - `Benchmark/` — fixed-arrival service benchmark drivers and report tools.
 - `scripts/` — Go overlay application and compatibility/oracle helpers.
 - `memory/` — migration notes, progress, and reproducible validation evidence.
-- `cadence-web/` — pinned Cadence Web submodule, including its upstream Node gRPC client and IDL inputs.
 
 ## Getting started
 
@@ -85,11 +84,6 @@ services:
       - DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml
     depends_on:
       cassandra: { condition: service_healthy }
-  cadence-web:
-    image: ubercadence/web:latest
-    environment: ["CADENCE_GRPC_PEERS=cadence:7833"]
-    ports: ["8088:8088"]
-    depends_on: [cadence]
 ```
 
 MySQL and PostgreSQL work the same way as with the Go image (`DB=mysql`/`postgres`, `MYSQL_SEEDS`/`POSTGRES_SEEDS`, user and password variables). Pin a build with `auenkr/server:<short-sha>-auto-setup`; update with `docker compose pull && docker compose up -d`.

@@ -1,8 +1,7 @@
 # Compatibility checks
 
-The server is Rust. Go and Node below are SDK/client compatibility drivers.
-The cadence-web source submodule provides the unmodified upstream Node gRPC
-client and pinned web IDL, so the gRPC check crosses language and client stacks.
+The server is Rust. Go and Node below are SDK and client compatibility drivers.
+The Node gRPC probes load their protocol definitions from the pinned Go IDLs.
 
 Run the Rust server from the repository root, preferably in tmux session
 `cadence-rust`:
@@ -17,14 +16,11 @@ come from the frontend RPC config; CLI flags can override the ports.
 
 ## gRPC wire and workflow compatibility
 
-Prepare cadence-web once:
+With Node.js 22.13 or newer, install the probe dependencies from the repository root:
 
 ```sh
-git submodule update --init cadence-web go/idls
-cd cadence-web
-npm ci
-npm run install-idl
-npm run generate:idl
+git submodule update --init --recursive go
+npm ci --prefix tests
 ```
 
 From the repository root:

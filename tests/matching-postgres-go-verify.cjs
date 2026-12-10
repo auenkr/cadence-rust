@@ -2,10 +2,8 @@
 // workflow history after the Rust Matching process has exited.
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { createRequire } = require('node:module');
-const webRequire = createRequire(path.resolve(__dirname, '../cadence-web/package.json'));
-const grpc = webRequire('@grpc/grpc-js');
-const loader = webRequire('@grpc/proto-loader');
+const grpc = require('@grpc/grpc-js');
+const loader = require('@grpc/proto-loader');
 const root = path.resolve(__dirname, '../go/idls/proto');
 const files = ['domain', 'workflow'].map(name => path.join(root, `uber/cadence/api/v1/service_${name}.proto`));
 const api = grpc.loadPackageDefinition(loader.loadSync(files, {

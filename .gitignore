@@ -25,3 +25,4 @@ cadence_visibility.db*
 .DS_Store
 __pycache__/
 *.pyc
+node_modules/

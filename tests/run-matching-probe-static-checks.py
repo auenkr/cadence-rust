@@ -12,8 +12,6 @@ Run from the repository root:
     python3 tests/run-matching-probe-static-checks.py
 """
 
-import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,14 +29,9 @@ SELF_CHECKS = [
 
 
 def eslint_binary():
-    """Return the ESLint entry point of the web workspace, if it is present."""
-    for candidate in (
-        Path('/home/ubuntu/github/auenkr/cadence-rust/cadence-web/node_modules/.bin/eslint'),
-        ROOT / 'cadence-web/node_modules/.bin/eslint',
-    ):
-        if candidate.is_file():
-            return candidate
-    return None
+    """Return the ESLint entry point installed with the compatibility probes."""
+    candidate = Path(__file__).resolve().parent / 'node_modules/.bin/eslint'
+    return candidate if candidate.is_file() else None
 
 
 def run(command, **kwargs):
@@ -60,9 +53,8 @@ def main():
     else:
         for probe in PROBES:
             result = run([
-                str(eslint), '--no-eslintrc', '--no-ignore', '--env', 'node,es2022',
-                '--parser-options', 'ecmaVersion:2022,sourceType:script',
-                '--rule', json.dumps({'no-undef': 'error', 'no-unused-vars': ['error', {'args': 'none'}]}),
+                str(eslint), '--no-ignore',
+                '--config', str(Path(__file__).with_name('eslint.config.cjs').resolve()),
                 str(ROOT / probe),
             ])
             if result.returncode:

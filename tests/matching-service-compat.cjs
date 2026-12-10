@@ -6,14 +6,12 @@ const fs = require('node:fs');
 const http2 = require('node:http2');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const { createRequire } = require('node:module');
 const tls = require('node:tls');
 const { createTaskObserver } = require('./matching-task-observer.cjs');
 const { runProbeScenarios } = require('./matching-probe-scenarios.cjs');
 const { captureProcessEvidence } = require('./matching-process-evidence.cjs');
-const webRequire = createRequire(path.resolve(__dirname, '../cadence-web/package.json'));
-const grpc = webRequire('@grpc/grpc-js');
-const loader = webRequire('@grpc/proto-loader');
+const grpc = require('@grpc/grpc-js');
+const loader = require('@grpc/proto-loader');
 const root = path.resolve(__dirname, '../go/idls/proto');
 const files = ['domain', 'workflow', 'worker'].map(name => path.join(root, `uber/cadence/api/v1/service_${name}.proto`));
 const internalRoot = path.resolve(__dirname, '../go/proto/internal');
@@ -351,7 +349,7 @@ async function sdAssertExecutorStopped(label, previousIds) {
 // Real shard-distributor only: after Rust Matching is SIGKILLed the real leader loop must
 // drop the dead executor once its heartbeat TTL lapses and release its shard assignments.
 const realShardDistributor = process.env.CADENCE_MATCHING_SHARD_DISTRIBUTOR_REAL === '1';
-async function sdAssertExecutorExpired(label, previousIds, killedAt) {
+async function sdAssertExecutorExpired(label, previousIds, killedAt, work) {
   if (!shardManagerControl || !realShardDistributor) return;
   const deadline = Date.now() + 90000;
   for (;;) {
@@ -1748,7 +1746,7 @@ async function run() {
     rust = startRust('after-restart');
     await waitForRustReady('after-restart');
     if (sdBeforeKill) {
-      await sdAssertExecutorExpired('after-sigkill', sdKilledIds, sdKilledAt);
+      await sdAssertExecutorExpired('after-sigkill', sdKilledIds, sdKilledAt, work);
       await sdAssertHeartbeat('after-sigkill-restart', { excludeIds: [] });
       await sdReassign('after-sigkill-restart', restartTaskList);
     }
