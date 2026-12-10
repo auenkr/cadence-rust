@@ -894,6 +894,16 @@ impl TransferActiveTaskExecutor {
             result = self.base.push_decision(task, &info).await;
         }
         if result.is_ok() {
+            #[cfg(feature = "transfer-fault-injection")]
+            crate::transfer_fault_injection::checkpoint(
+                "dispatch",
+                self.base.shard.get_shard_id(),
+                task.get_task_id(),
+                task.schedule_id,
+                task.workflow_id(),
+                task.run_id(),
+            )
+            .await;
             self.record_schedule_to_start(
                 &domain_name,
                 &task_list,

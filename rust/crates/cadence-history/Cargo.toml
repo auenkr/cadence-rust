@@ -9,6 +9,7 @@ default = []
 dynamodb = ["cadence-matching/dynamodb", "cadence-persistence/dynamodb"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling"]
 jemalloc-default = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl"]
+transfer-fault-injection = []
 
 [[bin]]
 name = "cadence-history"

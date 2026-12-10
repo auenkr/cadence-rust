@@ -1,7 +1,7 @@
-name: Durable transfer cache page benchmark
+name: Durable transfer cache page faults
 on:
   push:
-    branches: [t3/durable-transfer-cache-pages]
+    branches: [t3/durable-transfer-cache-faults]
     paths: [".github/workflows/transfer-handoff.yml", "evals/benchmark/transfer-handoff/**", "rust/**"]
   workflow_dispatch:
     inputs:
@@ -54,11 +54,11 @@ jobs:
           lscpu > out/lscpu.txt
       - uses: docker/setup-buildx-action@v3.10.0
         if: steps.baseline.outputs.candidate == 'true'
-      - name: Build the branch History executable in a fresh release target
+      - name: Build the standalone fault-injection History executable in a fresh target
         if: steps.baseline.outputs.candidate == 'true'
         run: |
           status=0
-          docker buildx build -f rust/Dockerfile --no-cache --target binaries \
+          docker buildx build -f evals/benchmark/transfer-handoff/Dockerfile.faults --no-cache \
             --output "type=local,dest=$RUNNER_TEMP/candidate" . > out/candidate-build.log 2>&1 || status=$?
           echo "$status" > out/candidate-build.exit
           tail -50 out/candidate-build.log
@@ -69,7 +69,7 @@ jobs:
           bundle="$RUNNER_TEMP/bundle"
           candidate="$RUNNER_TEMP/candidate"
           docker tag cadence-rust:ci cadence-rust:transfer-stock
-          docker buildx build --builder default --load -t cadence-rust:ci -f - "$candidate/src/rust/target/release" <<'DOCKER'
+          docker buildx build --builder default --load -t cadence-rust:ci -f - "$candidate" <<'DOCKER'
           FROM cadence-rust:transfer-stock
           COPY --chown=cadence:cadence cadence-history /usr/local/bin/cadence-history
           DOCKER
@@ -78,20 +78,16 @@ jobs:
           diff -u <(grep -v '/cadence-history$' out/image-binaries.sha256) <(grep -v '/cadence-history$' "$bundle/image-binaries.sha256")
           cp "$bundle/image-binaries.sha256" out/candidate-image-binaries.sha256
           cp "$candidate/rustc-vV.txt" out/candidate-rustc-vV.txt
-      - name: Measure both SDK workloads and count transfer and RPC work
-        env:
-          CANDIDATE: ${{ steps.baseline.outputs.candidate }}
+      - name: Exercise exact transfer boundaries, durable row recovery, and ownership fencing
         run: |
-          args=()
-          if [[ "$CANDIDATE" == true ]]; then args+=(--pair); fi
           status=0
-          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" "${args[@]}" > out/runner.log 2>&1 || status=$?
+          python3 -u evals/benchmark/transfer-handoff/recover.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" > out/runner.log 2>&1 || status=$?
           echo "$status" > out/runner.exit
           tail -70 out/runner.log
           exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: transfer-handoff-evidence
+          name: transfer-handoff-faults
           path: out/
           retention-days: 3
