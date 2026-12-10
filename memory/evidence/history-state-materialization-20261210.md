@@ -44,9 +44,9 @@ The follow-up bench sets `service=history`. All three peers retain the control i
 | [48617893761](https://github.com/auenkr/cadence-rust/actions/runs/48617893761) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History crate Clippy and tests | Formatting failed before Clippy |
 | [48617897272](https://github.com/auenkr/cadence-rust/actions/runs/48617897272) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | Hosted formatting patch for the buffered extraction test | Success, patch applied at `1a2be2388` |
 | [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate format, Clippy and tests after formatting | Success |
-| [48619797183](https://github.com/auenkr/cadence-rust/actions/runs/48619797183) | `ffffd2c6eafcbe411f9ada922d929516f0fc05e1` | History-only echo and activities on one runner, exact running executable checks | Superseded by the version owning the append blob |
-| [48621643044](https://github.com/auenkr/cadence-rust/actions/runs/48621643044) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History-only echo and activities, including the append ownership change, fresh release candidate build | Pending |
-| [48621643325](https://github.com/auenkr/cadence-rust/actions/runs/48621643325) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History crate format, Clippy and tests including the append ownership change | Pending |
+| [48619797183](https://github.com/auenkr/cadence-rust/actions/runs/48619797183) | `ffffd2c6eafcbe411f9ada922d929516f0fc05e1` | History-only echo and activities on one runner, exact running executable checks | Cancelled during release build, superseded by the append ownership candidate |
+| [48621643044](https://github.com/auenkr/cadence-rust/actions/runs/48621643044) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History-only echo and activities, including the append ownership change, fresh release candidate build | In progress |
+| [48621643325](https://github.com/auenkr/cadence-rust/actions/runs/48621643325) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History crate format, Clippy and tests including the append ownership change | Success, 1,003 passed and 1 ignored. [Verified logs](https://github.com/auenkr/cadence-rust/actions/runs/48621643325/artifacts/16444890862) |
 | [48616096659](https://github.com/auenkr/cadence-rust/actions/runs/48616096659) | `b2e415beb200dc5ac5b8ade340afbd0c07235657` | Persistence crate Clippy and tests, clone-only pilot | Success |
 | [48615389341](https://github.com/auenkr/cadence-rust/actions/runs/48615389341) | `1989b2719e8d7aab841329997488353c4aff01b6` | Workspace formatting on Ubuntu | Success, empty format patch |
 
@@ -62,6 +62,8 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/history-state-materiali
 ```
 
 The combined job reuses the pinned control build and disables build-cache export for its candidate. It runs two pairs of 1,600 ten-activity workflows with 80 warmups per cell after the echo pairs, using the same two binaries and runner. In the fresh control path, replace the `+run:...` suffix with a new qualifying control build if the original artifact has expired.
+
+Compare History CPU per success within each alternating pair, then check full and middle-half throughput, p95 and p99, and total sampled cgroup memory. The prior echo profile already puts the target in perspective. Its control used 6.66 History CPU-ms and 11.14 total stack CPU-ms per workflow. Even removing every History CPU sample would leave 4.48 CPU-ms in the three peer processes, about 8.7 times the target budget. That older SQLite adapter profile ranks where to investigate. The live History-only pair measures the current tree's improvement.
 
 ## SQLite generation-check follow-up
 
