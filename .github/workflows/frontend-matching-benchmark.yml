@@ -98,7 +98,7 @@ on:
       trace_decision:
         description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql]
+        options: ['false', 'true', sql-digest-on, low-end-sql, sqlite-timer-pair]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
@@ -215,12 +215,14 @@ jobs:
         env:
           FRESH_BUILD: ${{ inputs.fresh_build }}
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
+          RELEASE_LTO: ${{ inputs.trace_decision == 'sqlite-timer-pair' && 'thin' || 'fat' }}
+          RELEASE_CODEGEN_UNITS: ${{ inputs.trace_decision == 'sqlite-timer-pair' && '16' || '1' }}
         run: |
           cache_args=(--no-cache)
           if [[ "$FRESH_BUILD" != true ]]; then
             cache_args=(--cache-from type=gha,scope=rust-image-fat-ctrl --cache-to type=gha,mode=max,scope=rust-image-fat-ctrl)
           fi
-          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --output type=local,dest=/tmp/ctrlbin/bin \
+          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg RELEASE_LTO="$RELEASE_LTO" --build-arg RELEASE_CODEGEN_UNITS="$RELEASE_CODEGEN_UNITS" --output type=local,dest=/tmp/ctrlbin/bin \
             "${cache_args[@]}" /tmp/control 2>&1 | tail -80
           test "${PIPESTATUS[0]}" = 0
           tar -C /tmp/ctrlbin -czf /tmp/ctrlbin/bin.tgz -C /tmp/ctrlbin/bin .
@@ -292,6 +294,8 @@ jobs:
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
+          RELEASE_LTO: ${{ inputs.trace_decision == 'sqlite-timer-pair' && 'thin' || 'fat' }}
+          RELEASE_CODEGEN_UNITS: ${{ inputs.trace_decision == 'sqlite-timer-pair' && '16' || '1' }}
         run: |
           # Benchmarks keep fat LTO / codegen-units=1. The dependency layer (cargo-chef) and the build are
           # restored from the GHA layer cache unless a fresh build was requested.
@@ -301,8 +305,8 @@ jobs:
             cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
           fi
           rm -rf /tmp/rustbin
-          { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
-          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
+          { echo "RUST IMAGE PROFILE: lto=$RELEASE_LTO codegen_units=$RELEASE_CODEGEN_UNITS (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
+          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg RELEASE_LTO="$RELEASE_LTO" --build-arg RELEASE_CODEGEN_UNITS="$RELEASE_CODEGEN_UNITS" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
             "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
@@ -364,7 +368,7 @@ jobs:
             test "$(findmnt -n -T "${TMPDIR:-/tmp}" -o FSTYPE)" != tmpfs
           fi
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
-            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ (inputs.trace_decision == 'low-end-sql' || inputs.trace_decision == 'sqlite-timer-pair') && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
             --output-dir out/sql-preflight
@@ -392,10 +396,24 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
-            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ (inputs.trace_decision == 'low-end-sql' || inputs.trace_decision == 'sqlite-timer-pair') && '--low-end-sql' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - name: Run two activity workload pairs on the same runner and images
+        if: ${{ inputs.trace_decision == 'sqlite-timer-pair' }}
+        env:
+          MYSQL_ARGS: none
+        run: |
+          set +e
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
+            --database sqlite-compare --low-end-sql --rust-services all \
+            --control-image cadence-rust-control:ci --output-dir out/paired-activities \
+            --shape activities --requests 1600 --warmup 80 --repetitions 2 --concurrency 128 \
+            2>&1 | tee out/paired-activities-runner.log
+          status=${PIPESTATUS[0]}
+          echo "$status" > out/paired-activities-runner.exit
           exit "$status"
       - name: jeprof heap profile text
         if: ${{ always() && inputs.heap_profile == '1' }}
