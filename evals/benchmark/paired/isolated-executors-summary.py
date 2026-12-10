@@ -64,6 +64,13 @@ def summarize(folder):
     for name, cell in cells.items():
         sdk = read(folder / name / "sdk.json")
         resources = read(folder / name / "resources.json")
+        target_rate = sdk["target_rate"]
+        if target_rate:
+            starts = sorted(sample["start_unix_nano"] for sample in read(folder / name / "sdk-samples.json"))
+            slips = sorted((start - starts[0]) / 1e6 - index * 1000 / target_rate
+                           for index, start in enumerate(starts))
+            cell["relative_start_schedule_slip_p99_ms"] = slips[len(slips) * 99 // 100]
+            cell["relative_start_schedule_slip_max_ms"] = slips[-1]
         cell["elapsed_seconds"] = sdk["elapsed_seconds"]
         cell["stack_cpu_fraction_of_two_cpus"] = cell["stack_cpu_seconds"] / (2 * sdk["elapsed_seconds"])
         cell["stack_user_cpu_ms_per_success"] = resources["stack_cpu"]["user_usec"] / (1000 * cell["successful"])
