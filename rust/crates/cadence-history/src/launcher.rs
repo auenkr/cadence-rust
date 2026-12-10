@@ -557,20 +557,26 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         })
     };
 
-    let local = if ready.is_some()
-        && std::env::var_os("CADENCE_LOCAL_HISTORY").as_deref() == Some("1".as_ref())
-        && !cfg.authorization.oauth_authorizer.enable
-        && !rpc.tls.enabled
-    {
+    let grpc_registration = ready.is_some().then(|| {
+        service.grpc_registration().expect("History gRPC started")
+    });
+    let mut grpc_lifecycle = grpc_registration.as_ref().map(|(_, lifecycle)| lifecycle.clone());
+    let local = if let Some((handler, lifecycle)) = grpc_registration.filter(|_| {
+        std::env::var_os("CADENCE_LOCAL_HISTORY").as_deref() == Some("1".as_ref())
+            && !cfg.authorization.oauth_authorizer.enable
+            && !rpc.tls.enabled
+    }) {
         let advertised: SocketAddr = provider.local_identity().parse()?;
         let registry = registry.clone();
-        let handler = service.grpc_handler().expect("History gRPC started");
         Some(cadence_service_core::local_history::LocalHistory::register(
             advertised.to_string(),
             SocketAddr::new(advertised.ip(), grpc_addr.port()).to_string(),
             Arc::new(handler),
             max_message_size,
             move |workflow_id| {
+                if lifecycle.has_changed().is_err() {
+                    return false;
+                }
                 let shard = registry.shard_id_for_workflow(workflow_id);
                 let membership = &registry.env().membership;
                 membership
@@ -600,11 +606,18 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
     if let Some(ready) = ready {
         let _ = ready.send(());
     }
-    tokio::select! {
-        r = colocated_stop(&mut stop) => r?,
-        _ = service.wait_stopped() => {}
-        _ = report_calls => {}
-    }
+    let grpc_stopped = async {
+        match &mut grpc_lifecycle {
+            Some(lifecycle) => { let _ = lifecycle.changed().await; }
+            None => std::future::pending::<()>().await,
+        }
+    };
+    let unexpected_exit = tokio::select! {
+        r = colocated_stop(&mut stop) => { r?; false },
+        _ = service.wait_stopped() => true,
+        _ = grpc_stopped => true,
+        _ = report_calls => unreachable!("the counter reporter never completes"),
+    };
     drop(local);
     tracing::info!("History shutdown: stopping service");
     service.stop().await;
@@ -630,6 +643,7 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         .await
         .map_err(|e| anyhow::anyhow!("stopping History Ringpop membership: {e}"))?;
     tracing::info!("History shutdown complete");
+    anyhow::ensure!(!unexpected_exit || stop.is_none(), "co-located History listener stopped");
     Ok(())
 }
 

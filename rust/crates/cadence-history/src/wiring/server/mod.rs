@@ -77,6 +77,7 @@ pub struct RunningServer {
     grace: Duration,
     stop: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
+    pub(crate) grpc_lifecycle: watch::Receiver<()>,
 }
 
 impl HistoryServer {
@@ -108,13 +109,12 @@ impl HistoryServer {
         let (stop, rx) = watch::channel(false);
         handler.start();
         let t1 = tokio::spawn(tchannel::serve(thrift, state.clone(), rx.clone()));
-        let t2 = tokio::spawn(grpc::serve(
-            grpc_listener,
-            state.clone(),
-            rx,
-            cfg.grpc_tls.clone(),
-            cfg.grpc_tls_custom.clone(),
-        ));
+        let (grpc_lifetime, grpc_lifecycle) = watch::channel(());
+        let grpc_state = state.clone();
+        let t2 = tokio::spawn(async move {
+            let _lifetime = grpc_lifetime;
+            grpc::serve(grpc_listener, grpc_state, rx, cfg.grpc_tls, cfg.grpc_tls_custom).await;
+        });
         Ok(RunningServer {
             thrift_addr,
             grpc_addr,
@@ -122,6 +122,7 @@ impl HistoryServer {
             grace: cfg.shutdown_grace,
             stop,
             tasks: vec![t1, t2],
+            grpc_lifecycle,
         })
     }
 }
@@ -145,8 +146,8 @@ impl RunningServer {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support;
-#[cfg(test)]
 mod local_history_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

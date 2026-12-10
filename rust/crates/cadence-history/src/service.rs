@@ -205,11 +205,16 @@ impl Service {
         Ok(())
     }
 
-    pub(crate) fn grpc_handler(&self) -> Option<crate::wiring::server::grpc::GrpcHistory> {
+    pub(crate) fn grpc_registration(
+        &self,
+    ) -> Option<(crate::wiring::server::grpc::GrpcHistory, tokio::sync::watch::Receiver<()>)> {
         self.server.lock().unwrap().as_ref().map(|running| {
-            crate::wiring::server::grpc::GrpcHistory {
-                state: running.state.clone(),
-            }
+            (
+                crate::wiring::server::grpc::GrpcHistory {
+                    state: running.state.clone(),
+                },
+                running.grpc_lifecycle.clone(),
+            )
         })
     }
 

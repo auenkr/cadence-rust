@@ -146,7 +146,13 @@ pub(crate) fn shutdown_trace(stage: &str) {
     }
 }
 
-async fn shutdown_signal() -> anyhow::Result<()> {
+async fn shutdown_signal(
+    supervised: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<()> {
+    if let Some(stop) = supervised {
+        let _ = stop.wait_for(|stop| *stop).await;
+        return Ok(());
+    }
     #[cfg(unix)]
     {
         let mut terminate =
@@ -537,7 +543,7 @@ pub async fn run(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, false, None, Cli::parse_as(bin_name)).await
+    run_with_lifecycle(bin_name, only, false, None, Cli::parse_as(bin_name), None).await
 }
 
 /// Run the shared launcher with Go Frontend's readiness and request-drain
@@ -546,7 +552,7 @@ pub async fn run_frontend(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, None, Cli::parse_as(bin_name)).await
+    run_with_lifecycle(bin_name, only, true, None, Cli::parse_as(bin_name), None).await
 }
 
 /// Inputs the Frontend gets when it builds its production WorkflowService.
@@ -569,16 +575,15 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_frontend_with_cli(bin_name, only, factory, Cli::parse_as(bin_name)).await
+    run_with_lifecycle(bin_name, only, true, Some(factory), Cli::parse_as(bin_name), None).await
 }
 
-pub async fn run_frontend_with_cli(
-    bin_name: &'static str,
-    only: Option<&'static [service::ServiceName]>,
+pub async fn run_supervised_frontend(
     factory: FrontendHookFactory,
     cli: Cli,
+    stop: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, Some(factory), cli).await
+    run_with_lifecycle("cadence-server", None, true, Some(factory), cli, Some(stop)).await
 }
 
 async fn abort_and_join_frontend_tchannel(
@@ -636,6 +641,7 @@ async fn run_with_lifecycle(
     frontend_lifecycle: bool,
     mut frontend_hook: Option<FrontendHookFactory>,
     cli: Cli,
+    mut supervised_shutdown: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<()> {
     crate::grpc_tls::install_tls_crypto_provider();
     let (config, env, zone, root) = (cli.config, cli.env, cli.zone, cli.root);
@@ -2401,7 +2407,7 @@ async fn run_with_lifecycle(
                 eprintln!("Matching startup: starting Ringpop membership");
                 let start_result = tokio::select! {
                     result = lifecycle.start() => result.map_err(anyhow::Error::new),
-                    signal = shutdown_signal() => { shutdown_during_start = signal.is_ok(); Err(signal.err().unwrap_or_else(|| anyhow::anyhow!("shutdown requested during Matching Ringpop bootstrap"))) },
+                    signal = shutdown_signal(&mut supervised_shutdown) => { shutdown_during_start = signal.is_ok(); Err(signal.err().unwrap_or_else(|| anyhow::anyhow!("shutdown requested during Matching Ringpop bootstrap"))) },
                     result = async { match matching_tchannel_done.as_mut() { Some(listener_done) => listener_done.await, None => std::future::pending().await } } => Err(anyhow::anyhow!("shared Matching TChannel/Ringpop listener stopped during Ringpop bootstrap: {result:?}")),
                 };
                 if let Err(start_error) = start_result {
@@ -2742,7 +2748,7 @@ async fn run_with_lifecycle(
                     };
                     (Some(result), None)
                 },
-                signal = shutdown_signal() => (None, Some(signal)),
+                signal = shutdown_signal(&mut supervised_shutdown) => (None, Some(signal)),
                 fatal = fatal_writer_rx.recv() => {
                     let fatal = fatal
                         .map(|cause| FatalExit::from_cause(&cause))

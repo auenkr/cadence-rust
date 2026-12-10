@@ -69,10 +69,16 @@ where
 {
     // Native Matching preserves arbitrary Go strings. Only valid UTF-8 can
     // be handed directly to History's public protobuf API.
-    if let Some((timeout, payload)) = local.eligible_timeout(request.metadata()).and_then(|timeout| {
-        let payload = request.get_ref().clone().try_into().ok()?;
-        local.accepts_body(&payload, client_limit).then_some((timeout, payload))
-    }) {
+    if let Some((timeout, payload)) =
+        local
+            .eligible_timeout(request.metadata())
+            .and_then(|timeout| {
+                let payload = request.get_ref().clone().try_into().ok()?;
+                local
+                    .accepts_body(&payload, client_limit)
+                    .then_some((timeout, payload))
+            })
+    {
         let (metadata, extensions, _) = request.into_parts();
         return local
             .call(

@@ -102,7 +102,9 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
         #[cfg(feature = "colocated-history")]
         return run_colocated_history().await;
         #[cfg(not(feature = "colocated-history"))]
-        anyhow::bail!("CADENCE_COLOCATED_HISTORY requires a build with the colocated-history feature");
+        anyhow::bail!(
+            "CADENCE_COLOCATED_HISTORY requires a build with the colocated-history feature"
+        );
     }
     cadence_matching::launcher::run_frontend_with_hook(
         "cadence-server",
@@ -153,7 +155,8 @@ async fn run_colocated_history() -> anyhow::Result<()> {
             stop: stop_rx,
         },
     );
-    tokio::pin!(history);
+    let signal = shutdown_signal();
+    tokio::pin!(history, signal);
     tokio::select! {
         exit = &mut history => return exit.and_then(|_| Err(anyhow::anyhow!("co-located History exited during startup"))),
         startup = started => {
@@ -161,31 +164,43 @@ async fn run_colocated_history() -> anyhow::Result<()> {
                 return history.await;
             }
         }
-        signal = startup_signal() => {
-            signal?;
+        result = &mut signal => {
+            result?;
             let _ = stop.send(true);
             return history.await;
         }
     }
 
-    let frontend = cadence_matching::launcher::run_frontend_with_cli(
-        "cadence-server",
-        None,
+    let (frontend_stop, frontend_stop_rx) = tokio::sync::watch::channel(false);
+    let frontend = cadence_matching::launcher::run_supervised_frontend(
         Box::new(cadence_frontend::workflow_backend::build_workflow_api),
         frontend_cli,
+        frontend_stop_rx,
     );
+    tokio::pin!(frontend);
+    let drain_on_signal = async {
+        let result = signal.await;
+        let _ = frontend_stop.send(true);
+        result?;
+        std::future::pending::<anyhow::Result<()>>().await
+    };
     tokio::select! {
-        exit = &mut history => exit.and_then(|_| Err(anyhow::anyhow!("co-located History stopped before Frontend and Matching"))),
-        result = frontend => {
+        exit = &mut history => {
+            let _ = frontend_stop.send(true);
+            let drain = frontend.await;
+            exit.and(drain).and_then(|_| Err(anyhow::anyhow!("co-located History stopped before Frontend and Matching")))
+        }
+        result = &mut frontend => {
             let _ = stop.send(true);
             let cleanup = history.await;
             result.and(cleanup)
         }
+        result = drain_on_signal => result,
     }
 }
 
 #[cfg(feature = "colocated-history")]
-async fn startup_signal() -> anyhow::Result<()> {
+async fn shutdown_signal() -> anyhow::Result<()> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         result = tokio::signal::ctrl_c() => result?,

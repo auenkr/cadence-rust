@@ -200,7 +200,10 @@ fn eligible_timeout(metadata: &MetadataMap) -> Option<Option<Duration>> {
         match key.as_str() {
             "grpc-timeout" => {
                 let (digits, unit) = text.split_at(text.len().checked_sub(1)?);
-                if digits.is_empty() || digits.len() > 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                if digits.is_empty()
+                    || digits.len() > 8
+                    || !digits.bytes().all(|b| b.is_ascii_digit())
+                {
                     return None;
                 }
                 let n = digits.parse::<u64>().ok()?;
