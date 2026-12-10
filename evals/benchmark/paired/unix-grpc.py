@@ -176,7 +176,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, directory, mode):
                        for port in stable), (link, initial, final)
 
 
-def report(directory):
+def report(directory, count="4"):
     out = Path(directory)
     rows = []
     for cell in sorted(out.glob("[1-4]-*")):
@@ -201,7 +201,7 @@ def report(directory):
             "peak_memory_mib": resources["peak_sampled_memory_bytes"] / 2**20,
             "io_full_seconds": delta["io_full_stall_usec"] / 1e6,
         })
-    assert len(rows) == 4
+    assert len(rows) == int(count)
     write_json(out / "summary.json", rows)
     print("| Cell | Completed | Full/s | Middle/s | p95 ms | p99 ms | Stack CPU-ms/flow | System CPU-ms/flow | Host TCP outbound segments/flow | Peak MiB | I/O full s |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")

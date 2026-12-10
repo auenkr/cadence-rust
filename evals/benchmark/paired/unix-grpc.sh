@@ -47,7 +47,15 @@ case "$order" in
     reverse) modes=(unix tcp tcp unix) ;;
     *) exit 2 ;;
 esac
-printf 'shape=%s\norder=%s\nrequests=%s\nwarmup=%s\n' "$shape" "$order" "$requests" "$warmup" > "$out/design.txt"
+concurrency=128
+if [[ "${BENCH_SMOKE:-false}" == true ]]; then
+    modes=(tcp unix)
+    requests=80
+    warmup=40
+    concurrency=16
+fi
+printf 'shape=%s\norder=%s\nrequests=%s\nwarmup=%s\nconcurrency=%s\n' \
+    "$shape" "$order" "$requests" "$warmup" "$concurrency" > "$out/design.txt"
 
 create_schema() {
     cp -r "$root/go/config" "$work/config"
@@ -156,7 +164,7 @@ for mode in "${modes[@]}"; do
     check_databases > "$cell/db-before.txt"
     prefix=$cell/measurement
     taskset -c "$driver_cpus" "$binaries/sdk" -endpoint 127.0.0.1:7933 -domain benchmark -payload-bytes 1024 \
-        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency 128 \
+        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
         -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
         -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
     sdk_pid=$!
@@ -179,4 +187,4 @@ for mode in "${modes[@]}"; do
     rm -rf "$work"
 done
 
-python3 "$root/evals/benchmark/paired/unix-grpc.py" report "$out" | tee "$out/report.md"
+python3 "$root/evals/benchmark/paired/unix-grpc.py" report "$out" "${#modes[@]}" | tee "$out/report.md"
