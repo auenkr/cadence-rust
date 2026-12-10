@@ -31,4 +31,25 @@ The gate covers controlled MySQL shutdown and restart with retained data on one 
 | Run | Head SHA | Outcome |
 | --- | --- | --- |
 | [48448648228](https://github.com/auenkr/cadence-rust/actions/runs/48448648228) | `c1de85a7cb192cffe58a03779f41444ba24b3fd3` | Workflow validation failed before runner allocation. Job-level paths now use the workspace context. |
-| [48448732158](https://github.com/auenkr/cadence-rust/actions/runs/48448732158) | `f5631dff527bef4f1c204c884b7b6c7115abc813` | In progress on standard hosted Ubuntu. |
+| [48448732158](https://github.com/auenkr/cadence-rust/actions/runs/48448732158) | `f5631dff527bef4f1c204c884b7b6c7115abc813` | Passed. Rust build and gate both exited 0. [30 KB artifact](https://github.com/auenkr/cadence-rust/actions/runs/48448732158/artifacts/16356875223) |
+
+The standard `ubuntu-latest` runner used Ubuntu 26.04 image `20261129.15.1` on four AMD EPYC 9V74 vCPUs, rustc 1.100.1, Go server source `1942827eba428917911824b8b701d0ff9861fb73` and Go SDK `v1.4.0-rc.3`. MySQL 8.0.46 ran as image ID `sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b`. The same container and named data volume survived the database fault. The gate removed both during teardown.
+
+| Hosted executable | SHA256 |
+| --- | --- |
+| Standalone Rust History | `09beca7c050d837f5a498ca2fd1b49348630243c79cddd67450bd98b3f3c6f58` |
+| Go Frontend, Matching and Worker | `66a1cedb2e587e9ef6effe55e70fbf447d5719435d37f70bc9432c6dd779c909` |
+| Go SDK driver | `beb7bcb8d5ff0f8bbd9e2011406f21b412c44cd6269b53e74e8f7c2885336af0` |
+
+All five workflows passed. The SDK read their original run histories and found one successful workflow completion and one activity completion per run. The carried run `b6f1b39a-501d-4807-8610-28da8e8565ab` started before the first kill and completed after TCP fallback. Both explicit SIGTERM stops logged `History shutdown complete` and returned exit code zero. During MySQL downtime, strace recorded `ENOENT` from History thread 20862 against its configured Unix socket and a successful connect by the same thread after restart, with History PID 20856 alive throughout. The socket inode changed from 9558360 to 9558357 while the directory kept inode 9558274. Directory and socket ownership stayed `999:1001`, with modes `2750` and `0777` respectively. The directory controls which local processes can reach the socket.
+
+| After fault | History default transport | Live History default sessions / surviving prepared executions | History visibility TCP sessions / surviving prepared executions | Go peer TCP sessions |
+| --- | --- | ---: | ---: | ---: |
+| History SIGKILL | Unix | 7 / 116 | 1 / 3 | 29 |
+| History SIGTERM | Unix | 7 / 128 | 1 / 4 | 29 |
+| MySQL stop/start | Unix | 2 / 40 | 1 / 1 | 5 |
+| History restart with TCP config | TCP | 8 / 175 | 1 / 3 | 22 |
+
+The artifact verification checked the rendered config diff, exact run IDs and SDK exit codes, session account plugins and transport, the failed and successful connects, distinct mounts, and teardown. The committed [results JSON](history-mysql-unix-socket-recovery.json) matches the artifact byte for byte with SHA256 `5d5c8de9d0c1311d8e820985dd778f455282caff4a9db0983307582520039d0c`.
+
+The opt-in is qualified for this co-located configuration and recovery scope. The earlier same-run A/B already isolated the transport benefit across reversed pairs on the identical Rust source tree. The separate recovery runner validates operational behavior, so the throughput experiment was left at its existing scope. A release or deployment rollout would retain its existing durability and security settings and evaluate the configured connection budget and workload-specific tail latency.
