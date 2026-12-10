@@ -23,6 +23,8 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48649823129](https://github.com/auenkr/cadence-rust/actions/runs/48649823129) | `bb9810fef` | Saturation replication with stack CPU and I/O wait accounting | Success |
 | [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Success |
 | [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Success |
+| [48651983971](https://github.com/auenkr/cadence-rust/actions/runs/48651983971) | `426e8debb` | Direct split allocator override | Failed the startup log matcher. The expected setting was present in the actual jemalloc banner. |
+| [48652490136](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) | `1e6805c25` | Corrected allocator override check | Running |
 
 ## Lifecycle and process scope
 
@@ -51,3 +53,17 @@ The exact measured isolated ELF completed 2,400 SDK echoes with a separately man
 
 
 On the two 80 echo starts/s repeat runners, all cells sustained 79.999–80.000 starts/s. Isolated changed p99 by −4.57%, −4.10%, +4.88%, and −2.84%, and reduced CPU per completion by 1.44–3.86%. This shows a small CPU benefit at the lower offered load on these AMD runners. It does not repeat the 120/s tail regression at 80/s. [80/s fixed-rate replay](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) · [Retained cells](isolated-executor-qualification-20261211/fixed-echo.json)
+
+
+## Replay
+
+The workflow runs the probes on the public repository's standard Ubuntu runners. The artifact is short-lived. The exact release inputs are pinned to source `694646f738ce168c4f660e59ce9cad4d211eec83`, Rust 1.100.1 with LLVM 23.1.5, and the Go, SDK and schema sources in that checkout. The release manifests retain all executable hashes. The archived workflow at that source supplies the reference build commands.
+
+```sh
+branch=t3/isolated-executor-performance-qualification
+for cohort in placement fixed-echo diagnostic allocator recovery mixed stock; do
+  gh workflow run 448757436 --ref "$branch" -f "cohort=$cohort"
+done
+```
+
+The stock replay can take `-f stock_artifact_run_id=48649059456` to reuse its standalone History build within the artifact retention window. The currently recorded stock workflow dispatch at `8e6463910` used 120/s for echo. Stock replays on the later harness use 80/s. Download the successful per-job artifacts under distinct directory names and pass those directories to [the paired reduction](../../evals/benchmark/paired/isolated-executors-summary.py). The reducer preserves each live executable hash and SQLite file identity, records each adjacent comparison, and computes percentages as candidate divided by baseline minus one.
