@@ -1,0 +1,283 @@
+{
+  "target_echo_per_second": 3899,
+  "budget_cpu_ms": 0.5129520389843549,
+  "paired": [
+    {
+      "shape": "echo",
+      "pair": 1,
+      "wp_s_ratio": 1.2829838780454912,
+      "middle_half_wp_s_ratio": 1.27307069553022,
+      "stack_cpu_ms_ratio": 0.8609329597238679,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.1615306264041,
+      "p99_ratio": 0.6073498604721498,
+      "tmpfs_cpu_budget_multiple": 14.290601478416667,
+      "tmpfs_peer_cpu_without_history_ms": 3.765144666666666,
+      "target_sdk_cores_at_tmpfs_cost": 5.770519999999999
+    },
+    {
+      "shape": "echo",
+      "pair": 2,
+      "wp_s_ratio": 1.311767955686753,
+      "middle_half_wp_s_ratio": 1.3105104245524586,
+      "stack_cpu_ms_ratio": 0.8533098316822827,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.1719072754951394,
+      "p99_ratio": 0.7572598402012771,
+      "tmpfs_cpu_budget_multiple": 14.112486060750001,
+      "tmpfs_peer_cpu_without_history_ms": 3.709137833333333,
+      "target_sdk_cores_at_tmpfs_cost": 5.874493333333333
+    },
+    {
+      "shape": "activities",
+      "pair": 1,
+      "wp_s_ratio": 1.2945272937123926,
+      "middle_half_wp_s_ratio": 1.311614900214571,
+      "stack_cpu_ms_ratio": 0.8525692519273794,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.1729252465290392,
+      "p99_ratio": 0.7862963234696968,
+      "tmpfs_cpu_budget_multiple": 65.40094222666667,
+      "tmpfs_peer_cpu_without_history_ms": 19.784861111111113,
+      "target_sdk_cores_at_tmpfs_cost": 30.043961111111113
+    },
+    {
+      "shape": "activities",
+      "pair": 2,
+      "wp_s_ratio": 1.2927400389402959,
+      "middle_half_wp_s_ratio": 1.343836240625772,
+      "stack_cpu_ms_ratio": 0.8559318910072121,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.168317258074421,
+      "p99_ratio": 0.7749637656028877,
+      "tmpfs_cpu_budget_multiple": 65.5383473188889,
+      "tmpfs_peer_cpu_without_history_ms": 19.840416666666663,
+      "target_sdk_cores_at_tmpfs_cost": 30.152266666666666
+    }
+  ],
+  "diagnostic_cpu": {
+    "echo-1-ext4": {
+      "frontend": {
+        "samples": 1682,
+        "period_ns": 17340205596,
+        "leaf_kernel_ns": 5845360626,
+        "leaf_unresolved_ns": 103092780,
+        "inclusive_tchannel_ns": 1567010256,
+        "leaf_tchannel_ns": 412371120,
+        "inclusive_scheduler_mutex_ns": 1917525708,
+        "inclusive_http2_rpc_ns": 1927834986,
+        "leaf_http2_rpc_ns": 1206185526,
+        "leaf_scheduler_mutex_ns": 432989676,
+        "inclusive_sqlite_vm_btree_pager_ns": 793814406,
+        "inclusive_sqlite_without_sync_ns": 793814406,
+        "leaf_sqlite_vm_btree_pager_ns": 154639170,
+        "represented_fraction_of_cgroup_cpu": 0.9645794706435054
+      },
+      "matching": {
+        "samples": 1032,
+        "period_ns": 10639174896,
+        "leaf_kernel_ns": 4494845208,
+        "leaf_unresolved_ns": 61855668,
+        "inclusive_http2_rpc_ns": 2577319500,
+        "leaf_http2_rpc_ns": 1587628812,
+        "inclusive_scheduler_mutex_ns": 1793814372,
+        "leaf_scheduler_mutex_ns": 484536066,
+        "inclusive_sqlite_vm_btree_pager_ns": 72164946,
+        "inclusive_sqlite_without_sync_ns": 72164946,
+        "inclusive_tchannel_ns": 10309278,
+        "leaf_sqlite_vm_btree_pager_ns": 30927834,
+        "inclusive_sqlite_sync_ns": 20618556,
+        "represented_fraction_of_cgroup_cpu": 0.943161336889493
+      },
+      "history": {
+        "samples": 195,
+        "period_ns": 2010309210,
+        "leaf_kernel_ns": 855670074,
+        "leaf_unresolved_ns": 0,
+        "inclusive_scheduler_mutex_ns": 391752564,
+        "inclusive_http2_rpc_ns": 195876282,
+        "leaf_http2_rpc_ns": 103092780,
+        "inclusive_sqlite_vm_btree_pager_ns": 154639170,
+        "inclusive_sqlite_without_sync_ns": 154639170,
+        "leaf_sqlite_vm_btree_pager_ns": 61855668,
+        "leaf_scheduler_mutex_ns": 41237112,
+        "inclusive_sqlite_sync_ns": 123711336,
+        "leaf_sqlite_sync_ns": 10309278,
+        "represented_fraction_of_cgroup_cpu": 0.058376412274096255
+      },
+      "worker": {
+        "samples": 9,
+        "period_ns": 92783502,
+        "leaf_kernel_ns": 51546390,
+        "leaf_unresolved_ns": 0,
+        "inclusive_scheduler_mutex_ns": 20618556,
+        "leaf_scheduler_mutex_ns": 10309278,
+        "inclusive_tchannel_ns": 10309278,
+        "represented_fraction_of_cgroup_cpu": 0.6985447057760645
+      }
+    },
+    "echo-1-tmpfs": {
+      "frontend": {
+        "samples": 1440,
+        "period_ns": 14845360320,
+        "leaf_kernel_ns": 4608247266,
+        "leaf_unresolved_ns": 72164946,
+        "inclusive_tchannel_ns": 1268041194,
+        "inclusive_http2_rpc_ns": 1721649426,
+        "inclusive_scheduler_mutex_ns": 1453608198,
+        "leaf_scheduler_mutex_ns": 268041228,
+        "leaf_tchannel_ns": 319587618,
+        "leaf_http2_rpc_ns": 1113402024,
+        "inclusive_sqlite_vm_btree_pager_ns": 711340182,
+        "leaf_sqlite_vm_btree_pager_ns": 175257726,
+        "inclusive_sqlite_without_sync_ns": 711340182,
+        "represented_fraction_of_cgroup_cpu": 0.9744121011365984
+      },
+      "matching": {
+        "samples": 965,
+        "period_ns": 9948453270,
+        "leaf_kernel_ns": 4608247266,
+        "leaf_unresolved_ns": 61855668,
+        "inclusive_http2_rpc_ns": 1989690654,
+        "inclusive_scheduler_mutex_ns": 1628865924,
+        "leaf_scheduler_mutex_ns": 360824730,
+        "leaf_http2_rpc_ns": 1226804082,
+        "inclusive_sqlite_vm_btree_pager_ns": 154639170,
+        "inclusive_sqlite_without_sync_ns": 154639170,
+        "inclusive_tchannel_ns": 10309278,
+        "leaf_tchannel_ns": 10309278,
+        "leaf_sqlite_vm_btree_pager_ns": 82474224,
+        "represented_fraction_of_cgroup_cpu": 0.9463945627219914
+      },
+      "history": {
+        "samples": 2413,
+        "period_ns": 24876287814,
+        "leaf_kernel_ns": 8154638898,
+        "leaf_unresolved_ns": 92783502,
+        "inclusive_http2_rpc_ns": 2958762786,
+        "leaf_http2_rpc_ns": 1690721592,
+        "inclusive_sqlite_vm_btree_pager_ns": 2237113326,
+        "leaf_sqlite_vm_btree_pager_ns": 979381410,
+        "inclusive_sqlite_without_sync_ns": 2226804048,
+        "inclusive_scheduler_mutex_ns": 4340206038,
+        "leaf_scheduler_mutex_ns": 608247402,
+        "inclusive_sqlite_sync_ns": 51546390,
+        "leaf_sqlite_sync_ns": 51546390,
+        "inclusive_tchannel_ns": 10309278,
+        "represented_fraction_of_cgroup_cpu": 0.9281198177778183
+      },
+      "worker": {
+        "samples": 6,
+        "period_ns": 61855668,
+        "leaf_kernel_ns": 30927834,
+        "leaf_unresolved_ns": 0,
+        "inclusive_tchannel_ns": 20618556,
+        "leaf_tchannel_ns": 20618556,
+        "inclusive_scheduler_mutex_ns": 10309278,
+        "represented_fraction_of_cgroup_cpu": 0.6475948322794087
+      }
+    }
+  },
+  "diagnostic_syscalls": {
+    "echo-1-ext4": {
+      "worker": {
+        "futex_wait": {
+          "calls_per_completion": 0.015666666666666666,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 20.755084718,
+          "off_cpu_ms_per_completion": 20.75501173616667,
+          "on_cpu_ms_per_completion": 7.298183333333333e-05
+        }
+      },
+      "matching": {
+        "futex_wait": {
+          "calls_per_completion": 10.404,
+          "nonzero_returns": 863,
+          "elapsed_ms_per_completion": 60.9427880235,
+          "off_cpu_ms_per_completion": 60.90776821683333,
+          "on_cpu_ms_per_completion": 0.03501980666666667
+        },
+        "sync": {
+          "calls_per_completion": 0.25416666666666665,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 0.055059481333333334,
+          "off_cpu_ms_per_completion": 0.04921270133333333,
+          "on_cpu_ms_per_completion": 0.005846779999999999
+        }
+      },
+      "frontend": {
+        "futex_wait": {
+          "calls_per_completion": 12.46,
+          "nonzero_returns": 1203,
+          "elapsed_ms_per_completion": 33.127953126,
+          "off_cpu_ms_per_completion": 33.076483364333335,
+          "on_cpu_ms_per_completion": 0.05146976166666666
+        }
+      },
+      "history": {
+        "futex_wait": {
+          "calls_per_completion": 41.3885,
+          "nonzero_returns": 2092,
+          "elapsed_ms_per_completion": 325.74743160983337,
+          "off_cpu_ms_per_completion": 325.58736415166663,
+          "on_cpu_ms_per_completion": 0.16006745816666668
+        },
+        "sync": {
+          "calls_per_completion": 14.383333333333333,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 2.8570403925,
+          "off_cpu_ms_per_completion": 2.5450005363333332,
+          "on_cpu_ms_per_completion": 0.3120398561666667
+        }
+      }
+    },
+    "echo-1-tmpfs": {
+      "worker": {
+        "futex_wait": {
+          "calls_per_completion": 0.0125,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 16.86369311433333,
+          "off_cpu_ms_per_completion": 16.863632828,
+          "on_cpu_ms_per_completion": 6.028633333333333e-05
+        }
+      },
+      "frontend": {
+        "futex_wait": {
+          "calls_per_completion": 10.422166666666667,
+          "nonzero_returns": 901,
+          "elapsed_ms_per_completion": 26.433178465999998,
+          "off_cpu_ms_per_completion": 26.390277153833335,
+          "on_cpu_ms_per_completion": 0.04290131216666667
+        }
+      },
+      "matching": {
+        "futex_wait": {
+          "calls_per_completion": 11.594166666666666,
+          "nonzero_returns": 574,
+          "elapsed_ms_per_completion": 75.62927408816667,
+          "off_cpu_ms_per_completion": 75.59037876299999,
+          "on_cpu_ms_per_completion": 0.03889532516666667
+        },
+        "sync": {
+          "calls_per_completion": 0.671,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 0.00047903383333333335,
+          "off_cpu_ms_per_completion": 0.0,
+          "on_cpu_ms_per_completion": 0.00047903383333333335
+        }
+      },
+      "history": {
+        "futex_wait": {
+          "calls_per_completion": 31.735666666666667,
+          "nonzero_returns": 1263,
+          "elapsed_ms_per_completion": 261.59982920699997,
+          "off_cpu_ms_per_completion": 261.3773300236667,
+          "on_cpu_ms_per_completion": 0.22249918333333332
+        },
+        "sync": {
+          "calls_per_completion": 14.338,
+          "nonzero_returns": 0,
+          "elapsed_ms_per_completion": 0.008754289833333335,
+          "off_cpu_ms_per_completion": 1.3705e-05,
+          "on_cpu_ms_per_completion": 0.008740584833333332
+        }
+      }
+    }
+  }
+}
