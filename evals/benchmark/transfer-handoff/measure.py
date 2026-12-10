@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Measure transfer counters during the pinned two-CPU SQLite SDK workload."""
 import argparse
+from collections import Counter
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
-from urllib.request import urlopen
 
 MEDIA_PIN = "b1a99c65a7d29914e82874ee1e85133b7677628b"
 ROOT = Path(__file__).resolve().parents[3]
-PORT = 9090
 
 
 def load_media(out):
@@ -29,38 +29,39 @@ def load_media(out):
     return media
 
 
-def scrape(media, cell, phase):
+def collect_counts(media, cell, requests):
+    def timestamp(name):
+        ns = (cell.out / name).stat().st_mtime_ns
+        return f"{ns // 10**9}.{ns % 10**9:09d}"
+
+    counts = Counter()
     for role in ("history", "matching"):
         container = media.output(*cell.compose, "ps", "-q", role)
-        address = media.output(
-            "docker", "inspect", "--format",
-            "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container)
-        with urlopen(f"http://{address}:{PORT}/metrics", timeout=10) as response:
-            (cell.out / f"{phase}-{role}.prom").write_bytes(response.read())
+        lines = subprocess.check_output(
+            ["docker", "logs", "--since", timestamp("ready"), "--until", timestamp("end"), container],
+            stderr=subprocess.STDOUT, text=True)
+        for line in lines.splitlines():
+            stage = re.search(r"DTRACE .*?stage=(\w+)|HOPTRACE .*?boundary=(\w+)", line)
+            if stage:
+                counts[f"{role}.{stage[1] or stage[2]}"] += 1
+            if role == "history" and "cached-immediate-queue-reader" in line:
+                if "cache hit " in line:
+                    counts["history.transfer_cache_hit"] += 1
+                if "cache miss " in line:
+                    counts["history.transfer_cache_miss"] += 1
+            if role == "history" and "component=transfer-queue-v2" in line:
+                if "processing new tasks " in line:
+                    counts["history.transfer_range_advance"] += 1
+                if "merge slice to virtual queue " in line:
+                    counts["history.transfer_merge_attempt"] += 1
+                if "got tasks from virtual queue counter=" in line:
+                    counts["history.transfer_loaded"] += int(line.split("counter=", 1)[1].split()[0])
 
-
-def measure(media, cell, shape, identities, groups, requests):
-    snapshot = media.extra_snapshot
-    observations = 0
-
-    def with_counters(groups):
-        nonlocal observations
-        if observations == 0:
-            scrape(media, cell, "before")
-        result = snapshot(groups)
-        if observations == 1:
-            scrape(media, cell, "after")
-        observations += 1
-        return result
-
-    media.extra_snapshot = with_counters
-    try:
-        result = media.benchmark(cell, shape, identities, groups, False, requests, 128)
-        if observations != 2:
-            raise RuntimeError(f"expected two CPU snapshots, observed {observations}")
-        return result
-    finally:
-        media.extra_snapshot = snapshot
+    for key in ("history.transfer_range_advance", "history.transfer_cache_hit",
+                "history.d_add_decision_sent", "history.transfer_loaded"):
+        if not counts[key]:
+            raise RuntimeError(f"missing required transfer trace {key}")
+    return {"counts": dict(counts), "per_workflow": {key: n / requests for key, n in counts.items()}}
 
 
 def main():
@@ -80,23 +81,32 @@ def main():
         if mount["fstype"] != "ext4":
             raise RuntimeError(f"ext4 unavailable: {mount}")
         media.save(args.out / "conditions.json", {"mount": mount, "cpus": cpus})
-        for shape, requests in (("echo", 6000), ("activities", 1800)):
-            out = args.out / shape
+        cells = (("echo", 6000, False), ("activities", 1800, False),
+                 ("echo", 1000, True), ("activities", 350, True))
+        for shape, requests, trace in cells:
+            out = args.out / f"{shape}-{'trace' if trace else 'stock'}"
             out.mkdir()
-            data = Path(work) / shape
+            data = Path(work) / out.name
             data.mkdir()
             cell = media.Cell(out, data, args.bundle, cpus[:2], cpus[2:], None)
             try:
                 cell.setup()
                 path = out / "compose.json"
                 compose = json.loads(path.read_text())
-                for role in ("history", "matching"):
-                    compose["services"][role]["environment"]["PROMETHEUS_ENDPOINT"] = f"0.0.0.0:{PORT}"
+                if trace:
+                    for role in ("history", "matching"):
+                        compose["services"][role]["environment"]["CADENCE_TRACE_DECISION"] = "1"
+                    compose["services"]["history"]["environment"]["RUST_LOG"] = (
+                        "warn,decision_trace=info,cadence_history::wiring::assembly::queue_v2_wiring=debug")
                 media.save(path, compose)
                 identities, groups = cell.launch("initial")
                 cell.register()
                 original = cell.databases("initial")
-                summary.append(measure(media, cell, shape, identities, groups, requests))
+                result = media.benchmark(cell, shape, identities, groups, False, requests, 128)
+                if trace:
+                    result.update(collect_counts(media, cell, requests))
+                    media.save(out / "counts.json", result["counts"])
+                summary.append(result)
                 cell.verify("measured")
                 cell.recovery(identities, original, 1 if shape == "echo" else 10)
                 media.save(args.out / "summary.json", summary)
