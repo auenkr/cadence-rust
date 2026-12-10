@@ -37,15 +37,27 @@ The follow-up bench sets `service=history`. All three peers retain the control i
 | [48614694145](https://github.com/auenkr/cadence-rust/actions/runs/48614694145) | `00ac9d2e480fe633b44b9b68851e33f2d3a5bc48` | Stock History profile, durable SQLite c128 echo, one 6,000-workflow A/A pair | Pending |
 | [48614694300](https://github.com/auenkr/cadence-rust/actions/runs/48614694300) | `00ac9d2e480fe633b44b9b68851e33f2d3a5bc48` | Stock History profile, durable SQLite c128 ten-activity workload, one 1,600-workflow A/A pair | Pending |
 | [48615389216](https://github.com/auenkr/cadence-rust/actions/runs/48615389216) | `1989b2719e8d7aab841329997488353c4aff01b6` | Candidate A/B, echo, 2 × 6,000 completions per arm, 200 warmup per cell | Pending |
-| [48615389010](https://github.com/auenkr/cadence-rust/actions/runs/48615389010) | `1989b2719e8d7aab841329997488353c4aff01b6` | Candidate A/B, ten activities, 2 × 1,600 completions per arm, 80 warmup per cell | Pending |
-| [48617892534](https://github.com/auenkr/cadence-rust/actions/runs/48617892534) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History-only echo, intended exact live hash | Superseded by the combined two-shape run |
+| [48615389010](https://github.com/auenkr/cadence-rust/actions/runs/48615389010) | `1989b2719e8d7aab841329997488353c4aff01b6` | Candidate pilot A/B, ten activities | Cancelled during duplicate control build, superseded by the combined run |
+| [48617892534](https://github.com/auenkr/cadence-rust/actions/runs/48617892534) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History-only echo, intended exact live hash | Cancelled during control build, superseded by the combined two-shape run |
 | [48617893761](https://github.com/auenkr/cadence-rust/actions/runs/48617893761) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History crate Clippy and tests | Formatting failed before Clippy |
 | [48617897272](https://github.com/auenkr/cadence-rust/actions/runs/48617897272) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | Hosted formatting patch for the buffered extraction test | Success, patch applied at `1a2be2388` |
-| [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate Clippy and tests after formatting | Pending |
+| [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate format, Clippy and tests after formatting | Success |
+| [48619797183](https://github.com/auenkr/cadence-rust/actions/runs/48619797183) | `ffffd2c6eafcbe411f9ada922d929516f0fc05e1` | History-only echo and activities on one runner, exact running executable checks | Pending |
 | [48616096659](https://github.com/auenkr/cadence-rust/actions/runs/48616096659) | `b2e415beb200dc5ac5b8ade340afbd0c07235657` | Persistence crate Clippy and tests, clone-only pilot | Success |
 | [48615389341](https://github.com/auenkr/cadence-rust/actions/runs/48615389341) | `1989b2719e8d7aab841329997488353c4aff01b6` | Workspace formatting on Ubuntu | Success, empty format patch |
 
 Dispatch `frontend-matching-benchmark.yml` in the public repo with `database=sqlite-compare`, `trace_decision=low-end-sql`, `rust_services=all`, `mysql_args=none`, `concurrency=128`, and the pinned baseline as `control_ref`. Set `profile=history` for stock attribution and `profile=0` for throughput. The harness pins all server roles to the same two CPUs, puts the SDK driver and collector on the other CPUs, and alternates arm order with fresh disk-backed WAL files. Both initial candidate runs pin the built images and hash the executables at their container paths. The follow-up harness hashes `/proc/<pid>/exe` at both sides of the measurement window.
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/history-state-materialization \
+  -f database=sqlite-compare -f service=history -f rust_services=all \
+  -f control_ref=bb2d5c49caebc2828e37eb9ad77b74f5e62e8370+run:48615389216 \
+  -f trace_decision=low-end-history-pair -f mysql_args=none -f profile=0 \
+  -f concurrency=128 -f repetitions=2 -f shape=echo -f requests=6000 -f warmup=200 \
+  -f fresh_build=true
+```
+
+The combined job reuses the pinned control build and disables build-cache export for its candidate. It runs two pairs of 1,600 ten-activity workflows with 80 warmups per cell after the echo pairs, using the same two binaries and runner. In the fresh control path, replace the `+run:...` suffix with a new qualifying control build if the original artifact has expired.
 
 ## SQLite generation-check follow-up
 
