@@ -53,6 +53,15 @@ a controlled handler for post-cancellation commit timing.
 | [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Passed fresh Clippy and workspace tests with the multiplexed-connection differential |
 | [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Independent thin-LTO paired replay and expanded durable metadata gate |
 
+The fat-LTO release archive contains the same Rust server, Worker and
+Go SDK executables for all four jobs. Its source is
+`7f5c5ec4d7f8e185fc2ffbfd081cea79355adfb3`. The later Rust changes on the
+experiment branch add tests. The replayed durable gate runs on the same
+release archive and uses the expanded metadata and graceful-stop checks.
+[Binary manifest](guarded-release-binaries.sha256) ·
+[Immutable archive, ZIP SHA-256 `d0912962841f420f0748a5212d54439c24f9c1a4d829df21e3765d60e618e6a7`](https://github.com/auenkr/cadence-rust/actions/runs/48628783055/artifacts/16451375375) ·
+[Durable replay 48636367578](https://github.com/auenkr/cadence-rust/actions/runs/48636367578)
+
 The first successful reproduction used the same archived binary for
 both arms. The 17,000-byte `cadence-client-name` reached the public
 TChannel API. With the wire History link, the SDK returned
