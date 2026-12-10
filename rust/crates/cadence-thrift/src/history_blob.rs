@@ -52,7 +52,7 @@ mod tests {
     use super::*;
     use crate::{value::write_struct, ToThrift};
     use cadence_api::enums::EventType;
-    use cadence_api::service_types::{
+    use cadence_api::tasks::{
         ActivityTaskCompletedEventAttributes, DecisionTaskTimedOutEventAttributes,
     };
 

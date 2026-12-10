@@ -3,8 +3,9 @@
 use std::{fs, hint::black_box, time::Instant};
 
 use cadence_api::enums::{EncodingType, EventType};
-use cadence_api::service_types::{
-    ActivityTaskCompletedEventAttributes, DecisionTaskCompletedEventAttributes, HistoryEvent,
+use cadence_api::service_types::HistoryEvent;
+use cadence_api::tasks::{
+    ActivityTaskCompletedEventAttributes, DecisionTaskCompletedEventAttributes,
     WorkflowExecutionCompletedEventAttributes,
 };
 use cadence_api::types::DataBlob;

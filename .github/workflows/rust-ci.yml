@@ -126,7 +126,7 @@ jobs:
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           printf '%s\n' "$cpu" > "$EVIDENCE/measurement-cpu.txt"
           status=0
-          cargo bench --locked -p cadence-thrift --bench history_blob --no-run --message-format=json \
+          cargo bench --locked -p cadence-thrift --bench history_blob --no-run --message-format=json-render-diagnostics \
             > "$RUNNER_TEMP/history-blob-build.jsonl" 2> "$EVIDENCE/build.log" || status=$?
           echo "$status" > "$EVIDENCE/build.exit"
           cat "$EVIDENCE/build.log"
