@@ -1,0 +1,831 @@
+{
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 6000,
+    "warmup": 200,
+    "repetitions": 3,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "low_end_treatment": "history-mysql-idle-20",
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "baseline": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      },
+      "tuned": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": {
+      "server_cpus": "0,1",
+      "driver_cpus": "2,3",
+      "memory_cap_mib": {
+        "frontend": 192,
+        "matching": 192,
+        "history": 384,
+        "worker": 128,
+        "mysql": 1024
+      },
+      "aggregate_memory_cap_mib": 1920,
+      "cpu_quota": {
+        "frontend": 2.0,
+        "matching": 2.0,
+        "history": 2.0,
+        "worker": 2.0,
+        "mysql": 1.5
+      },
+      "swap_cap_bytes": 0
+    }
+  },
+  "sources": "head=89f0ed80e39558e3fdcac47079913eac059f216a\ngo_tree=1942827eba428917911824b8b701d0ff9861fb73\nrust_tree=639998614d0c00c0b3943555dcbc35955f6fccd5\ndriver_tree=c563ec5d06dc0add8d60367addd0b55cbc23ce74\ngo_image=sha256:fdb045bb47c1a5a04006e8e1da13c42df4a7c4482de8cf5b55e8bf36de3a8f08\nrust_image=sha256:e6b6b19d013956e67e60fc410fa732c20cde49d2e70d8565dc890e746ed94878\n",
+  "rust_binary_sha256": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  target/release/cadence-server\n240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  target/release/cadence-history\n9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  target/release/cadence-worker\n240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  /usr/local/bin/cadence-history\na00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real\n",
+  "driver_sha256": "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7  ../../out/cadence-benchmark\n99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli\n",
+  "cells": [
+    {
+      "pair": 1,
+      "arm": "baseline",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 78.911117901,
+      "workflows_per_second": 76.03491319851096,
+      "middle_half_workflows_per_second": 74.21370467096284,
+      "latency_ms": {
+        "p50": 1905.1666329999998,
+        "p95": 2317.23546,
+        "p99": 2671.721301
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.5430425000000003,
+        "matching": 1.8157871666666667,
+        "history": 7.8437971666666675,
+        "worker": 0.03367966666666667,
+        "mysql": 12.585611333333333
+      },
+      "total_cpu_ms_per_success": 24.821917833333334,
+      "peak_total_sampled_cgroup_memory_bytes": 1351880704,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32468992,
+        "matching": 31125504,
+        "history": 153780224,
+        "worker": 67067904,
+        "mysql": 1073750016
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 66977792,
+            "pid": 28899,
+            "rss_bytes": 59793408,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 65785856,
+            "pid": 28899,
+            "rss_bytes": 57655296,
+            "threads": 14
+          },
+          "peak_sampled_rss_bytes": 67076096,
+          "peak_sampled_threads": 14
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57372672,
+            "pid": 28890,
+            "rss_bytes": 55373824,
+            "threads": 34
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 55181312,
+            "pid": 28890,
+            "rss_bytes": 54571008,
+            "threads": 36
+          },
+          "peak_sampled_rss_bytes": 57516032,
+          "peak_sampled_threads": 36
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 176607232,
+            "pid": 28603,
+            "rss_bytes": 173744128,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 99717120,
+            "pid": 28603,
+            "rss_bytes": 99594240,
+            "threads": 76
+          },
+          "peak_sampled_rss_bytes": 176742400,
+          "peak_sampled_threads": 76
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 84164608,
+            "pid": 28898,
+            "rss_bytes": 83861504,
+            "threads": 7
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 84164608,
+            "pid": 28898,
+            "rss_bytes": 83484672,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 83881984,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 638902272,
+            "pid": 28276,
+            "rss_bytes": 638902272,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 514097152,
+            "pid": 28276,
+            "rss_bytes": 514097152,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 638902272,
+          "peak_sampled_threads": 116
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 10.610000000000001,
+        "peak_rss_bytes": 38793216
+      }
+    },
+    {
+      "pair": 1,
+      "arm": "tuned",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 61.164758249,
+      "workflows_per_second": 98.09570366605831,
+      "middle_half_workflows_per_second": 97.94348668901647,
+      "latency_ms": {
+        "p50": 1060.48542,
+        "p95": 1893.125713,
+        "p99": 1937.39931
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.529944,
+        "matching": 1.8154918333333334,
+        "history": 5.186871666666667,
+        "worker": 0.029557166666666666,
+        "mysql": 9.3219915
+      },
+      "total_cpu_ms_per_success": 18.883856166666668,
+      "peak_total_sampled_cgroup_memory_bytes": 1351217152,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 33185792,
+        "matching": 35934208,
+        "history": 149368832,
+        "worker": 67022848,
+        "mysql": 1073745920
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 69025792,
+            "pid": 32457,
+            "rss_bytes": 60846080,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 67272704,
+            "pid": 32457,
+            "rss_bytes": 60567552,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 69160960,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 61370368,
+            "pid": 32450,
+            "rss_bytes": 59756544,
+            "threads": 49
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57925632,
+            "pid": 32450,
+            "rss_bytes": 57925632,
+            "threads": 51
+          },
+          "peak_sampled_rss_bytes": 61513728,
+          "peak_sampled_threads": 51
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 177180672,
+            "pid": 32166,
+            "rss_bytes": 176590848,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83013632,
+            "pid": 32166,
+            "rss_bytes": 83013632,
+            "threads": 52
+          },
+          "peak_sampled_rss_bytes": 177385472,
+          "peak_sampled_threads": 76
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83636224,
+            "pid": 32463,
+            "rss_bytes": 83636224,
+            "threads": 8
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83402752,
+            "pid": 32463,
+            "rss_bytes": 83226624,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 83648512,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 634957824,
+            "pid": 31842,
+            "rss_bytes": 634957824,
+            "threads": 82
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 506748928,
+            "pid": 31842,
+            "rss_bytes": 506748928,
+            "threads": 81
+          },
+          "peak_sampled_rss_bytes": 634957824,
+          "peak_sampled_threads": 118
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 10.51,
+        "peak_rss_bytes": 39882752
+      }
+    },
+    {
+      "pair": 2,
+      "arm": "tuned",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 60.700284152,
+      "workflows_per_second": 98.8463247548456,
+      "middle_half_workflows_per_second": 99.94039981633595,
+      "latency_ms": {
+        "p50": 1633.899034,
+        "p95": 1841.70163,
+        "p99": 1890.3498490000002
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.506203333333333,
+        "matching": 1.7791726666666667,
+        "history": 5.089813333333333,
+        "worker": 0.026836333333333334,
+        "mysql": 9.2701975
+      },
+      "total_cpu_ms_per_success": 18.672223166666665,
+      "peak_total_sampled_cgroup_memory_bytes": 1355997184,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 31944704,
+        "matching": 37781504,
+        "history": 150458368,
+        "worker": 66809856,
+        "mysql": 1073745920
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 68141056,
+            "pid": 35341,
+            "rss_bytes": 61345792,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 66248704,
+            "pid": 35341,
+            "rss_bytes": 60260352,
+            "threads": 13
+          },
+          "peak_sampled_rss_bytes": 68067328,
+          "peak_sampled_threads": 14
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 63647744,
+            "pid": 35356,
+            "rss_bytes": 62013440,
+            "threads": 54
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 59674624,
+            "pid": 35356,
+            "rss_bytes": 59547648,
+            "threads": 56
+          },
+          "peak_sampled_rss_bytes": 63934464,
+          "peak_sampled_threads": 56
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 178831360,
+            "pid": 35057,
+            "rss_bytes": 178008064,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 98164736,
+            "pid": 35057,
+            "rss_bytes": 98164736,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 179179520,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 84021248,
+            "pid": 35343,
+            "rss_bytes": 83972096,
+            "threads": 8
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83828736,
+            "pid": 35343,
+            "rss_bytes": 83628032,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 83972096,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 635441152,
+            "pid": 34736,
+            "rss_bytes": 635088896,
+            "threads": 82
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 512352256,
+            "pid": 34736,
+            "rss_bytes": 512352256,
+            "threads": 82
+          },
+          "peak_sampled_rss_bytes": 635277312,
+          "peak_sampled_threads": 113
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 10.37,
+        "peak_rss_bytes": 39018496
+      }
+    },
+    {
+      "pair": 2,
+      "arm": "baseline",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 79.207573517,
+      "workflows_per_second": 75.75033211580764,
+      "middle_half_workflows_per_second": 74.70465478498997,
+      "latency_ms": {
+        "p50": 2081.786519,
+        "p95": 2465.626719,
+        "p99": 2570.854309
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.5801781666666668,
+        "matching": 1.88571,
+        "history": 7.828820166666667,
+        "worker": 0.0368255,
+        "mysql": 12.6875975
+      },
+      "total_cpu_ms_per_success": 25.019131333333334,
+      "peak_total_sampled_cgroup_memory_bytes": 1351081984,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32370688,
+        "matching": 31821824,
+        "history": 152272896,
+        "worker": 66842624,
+        "mysql": 1073745920
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 68022272,
+            "pid": 38978,
+            "rss_bytes": 62259200,
+            "threads": 13
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 66752512,
+            "pid": 38978,
+            "rss_bytes": 57962496,
+            "threads": 14
+          },
+          "peak_sampled_rss_bytes": 68194304,
+          "peak_sampled_threads": 14
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57663488,
+            "pid": 38971,
+            "rss_bytes": 56180736,
+            "threads": 37
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 55521280,
+            "pid": 38971,
+            "rss_bytes": 55132160,
+            "threads": 39
+          },
+          "peak_sampled_rss_bytes": 57909248,
+          "peak_sampled_threads": 39
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 176627712,
+            "pid": 38685,
+            "rss_bytes": 174358528,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 98807808,
+            "pid": 38685,
+            "rss_bytes": 98807808,
+            "threads": 76
+          },
+          "peak_sampled_rss_bytes": 176934912,
+          "peak_sampled_threads": 76
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 84148224,
+            "pid": 38979,
+            "rss_bytes": 84013056,
+            "threads": 8
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83857408,
+            "pid": 38979,
+            "rss_bytes": 83763200,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 84021248,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 632692736,
+            "pid": 38346,
+            "rss_bytes": 632692736,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 511852544,
+            "pid": 38346,
+            "rss_bytes": 511852544,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 632692736,
+          "peak_sampled_threads": 119
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 10.94,
+        "peak_rss_bytes": 39219200
+      }
+    },
+    {
+      "pair": 3,
+      "arm": "baseline",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 80.656773168,
+      "workflows_per_second": 74.38928888839378,
+      "middle_half_workflows_per_second": 72.92573057229521,
+      "latency_ms": {
+        "p50": 1977.618839,
+        "p95": 2344.558806,
+        "p99": 2513.2213970000003
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.6398598333333334,
+        "matching": 1.9237801666666667,
+        "history": 8.076767666666667,
+        "worker": 0.03829783333333333,
+        "mysql": 12.834335833333332
+      },
+      "total_cpu_ms_per_success": 25.513041333333334,
+      "peak_total_sampled_cgroup_memory_bytes": 1353646080,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32149504,
+        "matching": 37523456,
+        "history": 150523904,
+        "worker": 66838528,
+        "mysql": 1073762304
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 68272128,
+            "pid": 42262,
+            "rss_bytes": 61370368,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 66994176,
+            "pid": 42262,
+            "rss_bytes": 60657664,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 68444160,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 64036864,
+            "pid": 42260,
+            "rss_bytes": 59088896,
+            "threads": 45
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 58810368,
+            "pid": 42260,
+            "rss_bytes": 58261504,
+            "threads": 47
+          },
+          "peak_sampled_rss_bytes": 64307200,
+          "peak_sampled_threads": 47
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 173674496,
+            "pid": 41977,
+            "rss_bytes": 173506560,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 97738752,
+            "pid": 41977,
+            "rss_bytes": 97239040,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 173854720,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 84140032,
+            "pid": 42263,
+            "rss_bytes": 84004864,
+            "threads": 8
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83828736,
+            "pid": 42263,
+            "rss_bytes": 83755008,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 84021248,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 637038592,
+            "pid": 41655,
+            "rss_bytes": 637038592,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 513187840,
+            "pid": 41655,
+            "rss_bytes": 513187840,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 637038592,
+          "peak_sampled_threads": 119
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 11.27,
+        "peak_rss_bytes": 38371328
+      }
+    },
+    {
+      "pair": 3,
+      "arm": "tuned",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 63.047005891,
+      "workflows_per_second": 95.167088669892,
+      "middle_half_workflows_per_second": 94.85978235628038,
+      "latency_ms": {
+        "p50": 1693.9544680000001,
+        "p95": 1878.063832,
+        "p99": 1924.87465
+      },
+      "cpu_ms_per_success": {
+        "frontend": 2.592658166666667,
+        "matching": 1.8558543333333333,
+        "history": 5.4076325,
+        "worker": 0.030229500000000003,
+        "mysql": 9.519463833333333
+      },
+      "total_cpu_ms_per_success": 19.40583833333333,
+      "peak_total_sampled_cgroup_memory_bytes": 1354170368,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32825344,
+        "matching": 37228544,
+        "history": 149749760,
+        "worker": 66613248,
+        "mysql": 1073745920
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 68526080,
+            "pid": 45641,
+            "rss_bytes": 62627840,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 67620864,
+            "pid": 45641,
+            "rss_bytes": 60141568,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 68706304,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 61575168,
+            "pid": 45643,
+            "rss_bytes": 60174336,
+            "threads": 54
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 58343424,
+            "pid": 45643,
+            "rss_bytes": 57823232,
+            "threads": 56
+          },
+          "peak_sampled_rss_bytes": 61681664,
+          "peak_sampled_threads": 56
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 177385472,
+            "pid": 45353,
+            "rss_bytes": 175865856,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 72380416,
+            "pid": 45353,
+            "rss_bytes": 72110080,
+            "threads": 32
+          },
+          "peak_sampled_rss_bytes": 177618944,
+          "peak_sampled_threads": 76
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83562496,
+            "pid": 45633,
+            "rss_bytes": 83345408,
+            "threads": 7
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83562496,
+            "pid": 45633,
+            "rss_bytes": 83079168,
+            "threads": 9
+          },
+          "peak_sampled_rss_bytes": 83353600,
+          "peak_sampled_threads": 9
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 633372672,
+            "pid": 45012,
+            "rss_bytes": 633372672,
+            "threads": 82
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 502583296,
+            "pid": 45012,
+            "rss_bytes": 502583296,
+            "threads": 74
+          },
+          "peak_sampled_rss_bytes": 633372672,
+          "peak_sampled_threads": 119
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 11.0,
+        "peak_rss_bytes": 38526976
+      }
+    }
+  ]
+}

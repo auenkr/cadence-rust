@@ -398,8 +398,11 @@ Validate retained features and measure performance on a matching control.
 The two-CPU MySQL control sustained a median 38.99 workflows/s and used
 1,286.5 MiB peak stack memory. One Tokio worker reduced CPU per completion
 2.7–5.3% across three pairs. Throughput and p99 went in both directions,
-so the setting remains opt-in. The [idle-pool follow-up](https://github.com/auenkr/cadence-rust/actions/runs/48469815865)
-tests `maxIdleConns: 20` in the same two-CPU envelope.
+so the setting remains opt-in. The idle-pool follow-up tested
+`maxIdleConns: 20` in the same two-CPU envelope. Across three same-runner
+pairs, throughput rose 27.9–30.5% and CPU per completion fell 23.9–25.4%.
+The stock control reached 74.39–76.03 workflows/s on that Intel runner.
+[Idle-pool results](evidence/low-end-history-pool-20261210.md)
 [Two-CPU evidence](evidence/low-end-mysql-runtime-20261210.md)
 
 At the equal per-container quotas, the durable PostgreSQL comparison
@@ -408,9 +411,12 @@ CPU per 1,000 completions fell from 25.8–26.0 seconds to 9.4–9.5 seconds.
 The [two-CPU SQL comparison](https://github.com/auenkr/cadence-rust/actions/runs/48471464676)
 uses the relocated harness and is running. The experimental History
 prepared-statement cache passed [focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48470472322).
-Its [throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48470303829)
-and [PostgreSQL fault gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198)
-are running. [Backend comparison and caveats](evidence/sql-backend-capacity-20261210.md)
+Its [PostgreSQL fault gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198)
+passed all 52 checks at `68941059e` with 2,700 successful SDK workflows,
+zero failed and zero in flight. The Rust History SHA-256 was
+`47c819fb99d401d56607b6c3e74a033c65ce1e2097a6828fd494534a67ea9cbf`.
+The [throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48470303829)
+is running. [Backend comparison and caveats](evidence/sql-backend-capacity-20261210.md)
 
 Full-feature release packaging on master strips the distribution
 executables after linking. The tested control and stripped build used
@@ -446,3 +452,9 @@ SDK smoke passed. The [assembled image comparison](https://github.com/auenkr/cad
 reduced total compressed layers from 273.4 MB to 227.4 MB (16.8%) with the
 same Rust executables. The release workflow enables the qualified Docker
 build flag for future packages.
+
+Frontend and Matching passed the packaged MySQL and DynamoDB Local SDK
+smoke in one process using History as the bootstrap seed on a single
+host. The stock seed list blocked startup when both roles shared a
+process. A paired two-CPU capacity run is measuring the working
+configuration. [Startup and capacity evidence](evidence/frontend-matching-colocation-20261210.md)
