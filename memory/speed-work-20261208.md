@@ -582,14 +582,22 @@ The mixed gate's Rust Frontend log recorded a Tokio worker stack
 overflow. Commit `a275680da86c3e8ec73f91e2a37fe5bdf0065749` runs the
 local handler on a separate cancellable Tokio task. The corrected
 candidate is under hosted validation.
-The mixed retry passed the SDK probes and reported three dynamic-config
-assertion failures involving database versioning and search-attribute
-persistence. Compatibility remains open pending a matched control.
+Both mixed arms passed the SDK and restart checks with the same debug
+binary and reproduced the same three ConfigStore assertions. The
+SQLite benchmark completed 24,000 workflows with zero errors and the
+same running binary hashes. Direct Matching polls lifted throughput by
+15.72% and 8.45% across the reverse-order pairs. CPU per success fell
+6.27% and 5.25%, and p99 fell 11.55% and 26.86%. The benchmark job
+failed its recovery phase because the fixture killed the SDK worker's
+shell wrapper. The corrected repeat uses the same Rust tree.
 [First workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
 [Stack overflow logs](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117) ·
 [Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48504876065) ·
-[Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48504881470)
+[Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48504881470) ·
+[Mixed network control](https://github.com/auenkr/cadence-rust/actions/runs/48507051075) ·
+[Repeat and corrected recovery](https://github.com/auenkr/cadence-rust/actions/runs/48510420510) ·
+[Per-cell data and binary hashes](evidence/frontend-matching-local-poll-20261210.md)
 
 The compiler-policy build compared two compact packages at Rust source
 `da97f8500a0b45c76318eed2692212b047e9e460` and workflow head
