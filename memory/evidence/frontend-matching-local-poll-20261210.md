@@ -49,9 +49,10 @@ gh workflow run frontend-mixed-gate.yml --ref t3/co-located-matching-dispatch \
   -f fresh=true -f kafka=false -f outbound_transport=local-grpc
 ```
 
-The qualifying runs below are at
-`a275680da86c3e8ec73f91e2a37fe5bdf0065749`. Conclusions and binary hashes
-are pending.
+The benchmark, workspace and enabled mixed runs use
+`a275680da86c3e8ec73f91e2a37fe5bdf0065749`. The mixed network
+control uses harness commit `c4e2c05334dd810d3607b4ab324268ca5d7af2e3`
+with the same Rust sources.
 
 - [Paired SQLite SDK benchmark and crash/recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247)
 - [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48504876065) passed. Clippy and tests both exited 0. The 59 workspace suites reported 4,092 passed, 45 ignored and zero failed. The separate Worker SQL queue check also passed. [CI logs](https://github.com/auenkr/cadence-rust/actions/runs/48504876065/artifacts/16384778752)
@@ -82,3 +83,10 @@ assertions after a seeded MySQL row failed:
 The same mixed gate with `outbound_transport=colocated-grpc` uses the
 same layout and leaves Frontend polls on the network to test attribution.
 [Revised mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48504881470/artifacts/16383946685)
+
+The network-only control also passed 297 of 300 checks, completed the
+SDK driver with zero failures, and confirmed no local poll dispatch.
+It failed the same three MySQL ConfigStore assertions with the same
+server SHA256 and the same database version rows. The transport experiment
+reproduced the existing mixed co-location control result. Both full mixed
+runs remain red on the ConfigStore checks. [Network control artifact](https://github.com/auenkr/cadence-rust/actions/runs/48507051075/artifacts/16385103591)
