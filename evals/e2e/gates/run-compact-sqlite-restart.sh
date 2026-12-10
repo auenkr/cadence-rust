@@ -5,6 +5,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 binaries=$1
 work=$2
+samples=$3
 out="$root/out"
 domain=cadence-samples
 pids=()
@@ -55,8 +56,13 @@ start_cluster() {
     done
 }
 
+sdk() (
+    cd "$samples"
+    exec "$out/signalcounter" "$@"
+)
+
 start_sdk() {
-    "$out/signalcounter" -m worker > "$out/$1-sdk-worker.log" 2>&1 &
+    (cd "$samples" && exec "$out/signalcounter" -m worker) > "$out/$1-sdk-worker.log" 2>&1 &
     sdk_pid=$!
 }
 
@@ -78,7 +84,7 @@ done > "$out/domain-registration.log" 2>&1
 cli domain describe > "$out/domain.txt"
 
 start_sdk initial
-"$out/signalcounter" -m trigger > "$out/sdk-trigger.log" 2>&1
+sdk -m trigger > "$out/sdk-trigger.log" 2>&1
 [[ $(cat "$out/sdk-trigger.log") =~ signal_counter_[0-9a-f-]+ ]]
 workflow_id=${BASH_REMATCH[0]}
 run_id=$(sed -nE 's/.*"RunID"[[:space:]]*:[[:space:]]*"([[:xdigit:]-]+)".*/\1/p' "$out/sdk-trigger.log")
@@ -95,7 +101,7 @@ kill "$sdk_pid"
 wait "$sdk_pid" || true
 sdk_pid=
 
-"$out/signalcounter" -m signal -w "$workflow_id" -sig 3 > "$out/sdk-signal.log" 2>&1
+sdk -m signal -w "$workflow_id" -sig 3 > "$out/sdk-signal.log" 2>&1
 cli workflow show -w "$workflow_id" -r "$run_id" > "$out/history-before.txt"
 grep -qi WorkflowExecutionSignaled "$out/history-before.txt"
 before=$(grep -ci DecisionTaskCompleted "$out/history-before.txt")

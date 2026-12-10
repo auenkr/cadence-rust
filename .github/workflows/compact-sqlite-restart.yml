@@ -76,7 +76,8 @@ jobs:
       - name: Run SQLite recovery using the standalone launch names directly on Ubuntu
         run: |
           status=0
-          bash evals/e2e/gates/run-compact-sqlite-restart.sh "$RUNNER_TEMP/compact" "$RUNNER_TEMP/cadence-db" || status=$?
+          bash evals/e2e/gates/run-compact-sqlite-restart.sh "$RUNNER_TEMP/compact" \
+            "$RUNNER_TEMP/cadence-db" "$RUNNER_TEMP/samples" || status=$?
           echo "$status" > out/restart.exit
           exit "$status"
       - uses: actions/upload-artifact@v5
