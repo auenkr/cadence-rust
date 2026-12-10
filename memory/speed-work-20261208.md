@@ -676,3 +676,16 @@ the candidate. Its Rust tree matches the pinned master control.
 [Profile and release results](evidence/frontend-throughput-profile-20261210.md) ·
 [Profile artifact](https://github.com/auenkr/cadence-rust/actions/runs/48507262660/artifacts/16390552720) ·
 [Release A/B artifact](https://github.com/auenkr/cadence-rust/actions/runs/48508200100/artifacts/16392163942)
+
+The streaming History encoder produced byte-identical ThriftRW batches
+with 39–44% lower isolated encoding CPU. The named encoder accounted for
+0.35% of the stock History CPU profile, and `sqlite3_step` accounted for
+about 19% of inclusive sample weight. Echo throughput improved by
+0.20–0.89% across two pairs, and the ten-activity workload lost
+0.92–1.17%. All 30,400 workflows succeeded. Fresh workspace CI, SQLite
+crash recovery and v0.5.0 reopen, mixed SDK recovery, and the Go/Rust
+History swap passed. The service-level throughput benefit remains
+unconfirmed, so the implementation remains on its experiment branch.
+[Codec and workflow results](evidence/history-codec-hotpath-20261210.md) ·
+[Echo benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) ·
+[Activity benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48510961387)

@@ -1,0 +1,214 @@
+[
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 31.99687633,
+    "full_workflows_per_second": 187.51830454069827,
+    "middle_half_workflows_per_second": 184.9330008989627,
+    "latency_ms": {
+      "p50": 606.350976,
+      "p95": 1115.4006350000002,
+      "p99": 1185.6616609999999
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.588467833333333,
+      "matching": 1.4730094999999999,
+      "history": 4.886065333333334,
+      "worker": 0.013161666666666667,
+      "sdk": 1.5601543333333332
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 320,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 321,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 321,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 138,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 375738368,
+    "process_rss_high_water_bytes": {
+      "frontend": 68083712,
+      "matching": 57114624,
+      "history": 184672256,
+      "worker": 89251840
+    }
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 31.93149305,
+    "full_workflows_per_second": 187.9022691048266,
+    "middle_half_workflows_per_second": 183.8267403873302,
+    "latency_ms": {
+      "p50": 595.5147109999999,
+      "p95": 1080.773449,
+      "p99": 1126.316689
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.5904421666666666,
+      "matching": 1.472555333333333,
+      "history": 4.833689000000001,
+      "worker": 0.013566333333333333,
+      "sdk": 1.5904601666666667
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 320,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 321,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 320,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 145,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 388243456,
+    "process_rss_high_water_bytes": {
+      "frontend": 67842048,
+      "matching": 60088320,
+      "history": 190902272,
+      "worker": 89272320
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 31.865069636,
+    "full_workflows_per_second": 188.2939553730464,
+    "middle_half_workflows_per_second": 184.7407245008177,
+    "latency_ms": {
+      "p50": 669.391776,
+      "p95": 1274.239467,
+      "p99": 1328.5126300000002
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.5833601666666666,
+      "matching": 1.4661751666666665,
+      "history": 4.912899833333333,
+      "worker": 0.013051333333333335,
+      "sdk": 1.5975679999999999
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 319,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 319,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 319,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 146,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 382136320,
+    "process_rss_high_water_bytes": {
+      "frontend": 67645440,
+      "matching": 58740736,
+      "history": 189132800,
+      "worker": 89243648
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 32.148281788,
+    "full_workflows_per_second": 186.6351688580639,
+    "middle_half_workflows_per_second": 183.35878072976524,
+    "latency_ms": {
+      "p50": 626.906698,
+      "p95": 1165.680212,
+      "p99": 1201.6965440000001
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.5912118333333334,
+      "matching": 1.4770785,
+      "history": 4.941718666666667,
+      "worker": 0.013817833333333333,
+      "sdk": 1.601078166666667
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 322,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 322,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 322,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 142,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 381579264,
+    "process_rss_high_water_bytes": {
+      "frontend": 67760128,
+      "matching": 58023936,
+      "history": 186146816,
+      "worker": 88207360
+    }
+  }
+]
