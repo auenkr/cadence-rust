@@ -6,10 +6,10 @@ The investigation starts from master `872ce1c29a1957a4f62b9d3a4657f054aefa6d05`.
 
 | Experiment | Head | Run | State |
 | --- | --- | --- | --- |
-| Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
-| Stock, same-byte A/A arm, and syscall observer | `19709a211dadfac13e7d7f01b837162e182bb6a9` | [48520199669](https://github.com/auenkr/cadence-rust/actions/runs/48520199669) | Queued |
+| Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
+| Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | In progress |
 | Initial direct VFS sync probe | `59b5bad5a64b54ca89c80739f94ca6e63739ba66` | [48517948698](https://github.com/auenkr/cadence-rust/actions/runs/48517948698) | Recorded POSIX lock calls. Direct VFS probe missed sync calls. |
-| Superseded kernel observer revisions | `1283de878`, `4445867ae` | [48519945804](https://github.com/auenkr/cadence-rust/actions/runs/48519945804), [48520097994](https://github.com/auenkr/cadence-rust/actions/runs/48520097994) | Superseded before measured results |
+| Superseded kernel observer revisions | `1283de878`, `4445867ae`, `19709a211` | [48519945804](https://github.com/auenkr/cadence-rust/actions/runs/48519945804), [48520097994](https://github.com/auenkr/cadence-rust/actions/runs/48520097994), [48520199669](https://github.com/auenkr/cadence-rust/actions/runs/48520199669) | Superseded before measured results |
 | Earlier recorder dispatches | `07a3ed534`, `d2df43dce` | [48517131143](https://github.com/auenkr/cadence-rust/actions/runs/48517131143), [48517191017](https://github.com/auenkr/cadence-rust/actions/runs/48517191017) | Cancelled before measurements |
 
 Both experiments use the existing alternating SDK benchmark with `database=sqlite-compare`, `control_ref=f60a9e220+run:48486433728`, `rust_services=all`, `mysql_args=none`, `shape=echo`, `repetitions=2`, `concurrency=128`, `requests=6000`, and the default sticky setting and payload. The control artifact was produced with the same Rust, Go and Go-overlay trees as the starting master. The recorder uses `trace_decision=sqlite-contention` and `warmup=200`; the kernel observer uses `trace_decision=sqlite-kernel` and `warmup=0` to keep its observation window close to the SDK measurement window. Each comparison uses fresh, disk-backed workflow and visibility files, stock FULL WAL sync, the same SDK driver and two shared stack CPUs per cell.
