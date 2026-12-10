@@ -17,9 +17,9 @@ The benchmark borrows the durable SQLite control/candidate workflow and the SIGK
 | [48510688082](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Unprofiled echo c128, 2 × 6,000 per arm, 200 warmups per cell | Pending |
 | [48510961387](https://github.com/auenkr/cadence-rust/actions/runs/48510961387) | `2362c942596f342ff82728de2f6174580c4ac62a` | Unprofiled 10-activity SDK shape c128, 2 × 1,600 per arm, 80 warmups per cell | Pending |
 | [48510960673](https://github.com/auenkr/cadence-rust/actions/runs/48510960673) | `2362c942596f342ff82728de2f6174580c4ac62a` | Initial workspace validation, superseded by corrected test imports | Cancelled |
-| [48510961375](https://github.com/auenkr/cadence-rust/actions/runs/48510961375) | `2362c942596f342ff82728de2f6174580c4ac62a` | All Rust services SIGKILL and SQLite reopen on the same files | Pending |
-| [48510960846](https://github.com/auenkr/cadence-rust/actions/runs/48510960846) | `2362c942596f342ff82728de2f6174580c4ac62a` | Reopen the pinned v0.5.0 SQLite database and resume its SDK run | Pending |
-| [48510961663](https://github.com/auenkr/cadence-rust/actions/runs/48510961663) | `2362c942596f342ff82728de2f6174580c4ac62a` | Standalone Rust History with Go Frontend, Matching, and Worker, MySQL and History restart | Pending |
+| [48510961375](https://github.com/auenkr/cadence-rust/actions/runs/48510961375) | `2362c942596f342ff82728de2f6174580c4ac62a` | All Rust services SIGKILL and SQLite reopen on the same files | Success |
+| [48510960846](https://github.com/auenkr/cadence-rust/actions/runs/48510960846) | `2362c942596f342ff82728de2f6174580c4ac62a` | Reopen the pinned v0.5.0 SQLite database and resume its SDK run | Success |
+| [48510961663](https://github.com/auenkr/cadence-rust/actions/runs/48510961663) | `2362c942596f342ff82728de2f6174580c4ac62a` | Standalone Rust History with Go Frontend, Matching, and Worker, MySQL and History restart | Success |
 | [48510960820](https://github.com/auenkr/cadence-rust/actions/runs/48510960820) | `2362c942596f342ff82728de2f6174580c4ac62a` | Go → Rust → Go History with shared MySQL persistence and SDK runs | Pending |
 | [48511350527](https://github.com/auenkr/cadence-rust/actions/runs/48511350527) | `90d46b828f5420019934a3275cba14a891ea7396` | Initial codec measurement and hosted formatting | Formatting passed. Codec benchmark compilation failed. |
 | [48511737976](https://github.com/auenkr/cadence-rust/actions/runs/48511737976) | `f6d74a5db1363be1f2e37fe92e62d2e0ee2d3af5` | Codec CPU and formatting after correcting test and benchmark imports | Success |
@@ -37,6 +37,23 @@ The four pairs ran 50,000 batches per cell on one logical CPU on an AMD EPYC 9V7
 | 7-event activity-sized batch | 6,881 | 1.680–1.731 | 1.000–1.020 | 40.5–42.2% | 9.460–9.952 |
 
 The benchmark executable SHA256 is `aad827254439abbd2d59cdc2167bdcde52cb05e16231b68c718e5d3269c3b49f`. The artifact digest is `31fe5d566e360e0480323b3efe060e423150666f8c9c01d2ea2f2e665aab263b`. The elapsed wall-clock samples agree with the thread CPU measurements to within 2.1% across cells. A workflow with six appends of the echo-sized batch would save 1.8–2.2 µs under these measurements, about 0.04% of a 5.02 CPU-ms History budget. The six append count comes from the MySQL echo trace, so this is an order-of-magnitude comparison across experiments. [Append frequency](history-mysql-sql-20261209.md)
+
+## Persistence compatibility
+
+Both SQLite gates resumed the exact SDK run and advanced from one to two completed decisions. The workflow and visibility database file identities survived each restart. The crash gate killed four candidate processes and recovered run `148d24dc-4c10-4e6b-95dc-df2965516404`. The upgrade gate reopened the v0.5.0 database and recovered run `b70af858-2821-4668-b803-bfa5f42abed3`. The same Go SDK v1.4.0-rc.3 signal-counter driver ran in both gates. [SIGKILL artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510961375/artifacts/16387176598) · [Upgrade artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510960846/artifacts/16387107161)
+
+Rust History with Go Frontend, Matching, and Worker recovered the four seeded SDK workflows across SIGKILL, graceful History restart, MySQL restart, and TCP fallback. Each phase verified one activity and one workflow completion on its original run. The Go server source was `1942827eba428917911824b8b701d0ff9861fb73` and MySQL 8.0.46 retained durability settings `1/1/1`. [Mixed Go artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510961663/artifacts/16386337155)
+
+| Binary | SHA256 |
+| --- | --- |
+| SQLite gates Rust server | `cd47e6e04c2d9fad7b3d2c41f47fc06f10cfeec96df04b709da08e38a4d08ac8` |
+| SQLite gates Rust History | `3752de0b30433b0edc678352998dea5583430d4b8553009c5fb58a34f5170275` |
+| SQLite gates Rust Worker | `ad6ba359c6521cb098f58dea4d61c0d7ff22e14cd35f831b8072b73287275625` |
+| SQLite gates Go SDK signal-counter | `8edce2091c9fdf542117db3908a7f471577bc35d7c3d72bbf7453ed2eb12f273` |
+| v0.5.0 Rust History | `2b73ba69ce48a175abb8f17cd41cb5dda6b1307c00c7133f9e521bdd10730e2e` |
+| Mixed gate Rust History | `4b0abaa702b45dee6a7d3ec0a00c3402ca8aae38ab58118e83424484a83e169a` |
+| Mixed gate Go server | `66a1cedb2e587e9ef6effe55e70fbf447d5719435d37f70bc9432c6dd779c909` |
+| Mixed gate Go SDK driver | `38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51` |
 
 ## Reproduction
 
