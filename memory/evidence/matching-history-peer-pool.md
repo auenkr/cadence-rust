@@ -80,3 +80,18 @@ Full echo throughput was 107.64 → 108.15 and 120.60 → 106.02. Middle-half ra
 Values are stock → pool. Execution order was reversed in pairs 2 and 4. Median paired changes were +7.12% full and +6.82% middle-half throughput, −25.27% Matching CPU, −7.82% stack CPU, −45.99% Matching system CPU, −9.40% runner system CPU, −12.10% p95 and −9.80% p99. The first pair regressed at both tail percentiles. Runner I/O full pressure moved 1.39 → 1.50, 1.85 → 1.41, 1.31 → 1.33 and 1.46 → 1.28 seconds. Both throughput measures and stack CPU improved in every order, including both pairs where I/O full pressure increased.
 
 The best full echo rate was 198.61/s, 5.09% of 3,899/s. At the corresponding 7.874 stack CPU-ms per echo, saturating two CPUs would allow about 254 echoes/s before other bottlenecks. The target needs at most 0.513 CPU-ms per workflow on two CPUs. [Fresh workspace validation dispatched after echo replication](https://github.com/auenkr/cadence-rust/actions/runs/48669678502)
+
+## Recorder-free release ten activities
+
+[Run 48667344518](https://github.com/auenkr/cadence-rust/actions/runs/48667344518) passed all 12,000 measured workflows on one AMD EPYC 7763 runner. The [result ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48667344518/artifacts/16466408134) matched SHA-256 `73823ff3c6bd839f4d9734ea9cf25df6da97e0a3c22bfa71bf80ee1bbbee22b2`. Matching alone changed binaries. Both WAL stores and runtime hashes matched the echo cells. No role reported OOM or CPU quota throttling. [Release ten-activity evidence](matching-history-peer-pool/release-activities/)
+
+| Pair | Full workflows/s | Middle-half workflows/s | Matching CPU-ms/workflow | Stack CPU-ms/workflow | Workflow p95 / p99, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 26.28 → 28.92 | 26.74 → 28.59 | 16.281 → 10.119 | 64.667 → 56.669 | 6,285 / 6,755 → 5,953 / 6,452 |
+| 2 | 25.76 → 28.63 | 26.88 → 28.36 | 16.867 → 10.377 | 66.025 → 57.239 | 6,710 / 7,457 → 6,121 / 6,683 |
+| 3 | 26.33 → 28.76 | 27.31 → 28.54 | 16.441 → 10.080 | 65.276 → 56.758 | 6,832 / 7,598 → 6,114 / 6,693 |
+| 4 | 25.86 → 28.68 | 26.37 → 28.62 | 16.415 → 10.112 | 65.204 → 57.240 | 6,525 / 7,088 → 6,360 / 6,980 |
+
+Median paired changes were +10.47% full and +6.21% middle-half throughput, −38.44% Matching CPU, −12.71% stack CPU, −61.21% Matching system CPU, −19.46% runner system CPU, −7.03% p95 and −7.43% p99. Runner I/O full pressure increased from 1.30 → 1.36, 1.29 → 1.38, 1.28 → 1.39 and 1.30 → 1.37 seconds while both throughput measures and all tail percentiles improved in every pair.
+
+The recorder-free cells replicated gains in both execution orders and workloads. The wire run attributes the Matching savings to eliminating warm redials and reducing TCP segment traffic. It had no cluster CPU improvement under the observer, and its slower runner spent more of each measurement under I/O pressure. The release measurements establish the workflow-level change for this branch.

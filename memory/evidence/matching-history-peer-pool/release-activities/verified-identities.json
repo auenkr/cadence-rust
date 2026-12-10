@@ -1,0 +1,1386 @@
+[
+  {
+    "arm": "control",
+    "repetition": 1,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "f862f7fe18908b5981e6661648096294d3f132eb007e58ff64520f549e75d6fd",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "49496bf3f19e06921f169a3eafbe059d1288fcf456cce03361c5fe7a4cb1501d",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "history": {
+        "container_id": "70e5b3d50a77d0fe4770bc1141ab4bff6b83db8ba1b7bb3b1760b0fa23f000f8",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "4445165d824b138fd38aa80833ab30a8265f858d7f9f6cfe8086d10904c897f1",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 15769,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 15755,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 15563,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 15762,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 15769,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 15755,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 15563,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 15762,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "candidate",
+    "repetition": 1,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "66c702c85a10ca5fedbcde572dc7f4d9308f82f28e351fa983c833c60fb8a964",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "97460e169fdd448a15716df08595d20c6c9ed04202442d26d3c0a04cf1e91a26",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust:ci",
+        "image_id": "sha256:2d418a3ed5beeb95b852e494000accd6fead1417c8e63cc7f1eff3d731a71336",
+        "live_sha256": "f9c1feb8c929f751c77611dd85eee7f21f9dba57914c250207996b06d8dc3eae"
+      },
+      "history": {
+        "container_id": "6389a4173938b3bcd22ee17aedb75d0a2981745316fa3a45d7d26c64a12c334c",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "c9e8c5228569fb533676023a859c7b4af9848c9e29944c59b441ee81c824e3f1",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 18003,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 17995,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 17810,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 18004,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 18003,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 17995,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 17810,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 18004,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "candidate",
+    "repetition": 2,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "1048644c0b68aad3d1045c198fa9f488b7b8ad9a4083dd8ec9ca55d30c7987a7",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "14303d9f1037c6f619fba35fb92a2334112bec7eae48c57c48692afda0676823",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust:ci",
+        "image_id": "sha256:2d418a3ed5beeb95b852e494000accd6fead1417c8e63cc7f1eff3d731a71336",
+        "live_sha256": "f9c1feb8c929f751c77611dd85eee7f21f9dba57914c250207996b06d8dc3eae"
+      },
+      "history": {
+        "container_id": "c054a1b85c41fc79c0d391aa2541ceefcdc9e6b0a323ebc192cbbbe520978c8a",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "cbc90f7bfebba3379f8cf1d57ac0ccf5b583cf44759707707f05798fa62b5639",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 20224,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 20231,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 20030,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 20217,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 20224,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 20231,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 20030,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 20217,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "control",
+    "repetition": 2,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "9f341306cf3c9bc2b6a588a96cd313502b59ff2e1e70e775fd5bd6a26a3f03b2",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "7548c1422b3f5e7ba1db8d020d93652b30be7738f6fc7d8afb55c776be469b87",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "history": {
+        "container_id": "649f0bf5a95318f7ec8879181b069cc6fd7a9a5fd4c44d3d1524ef09513c16ce",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "196ec9a88e539894abd4e75fc6b2df059f883aa4f5f49a104fa1283517c7902e",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 22448,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 22441,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 22248,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 22435,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 22448,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 22441,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 22248,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 22435,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "control",
+    "repetition": 3,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "29658d5027e01e919c9e23492a6d31ab8d1ece98eff04bffdf20b8992ab6db81",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "ad915fa7b0068fe8d33060092ee32bacb044f281828368653671b38768f43f7f",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "history": {
+        "container_id": "a78a38101e9a321ccf619101e6441aad997f5110991fc443ea31ec9002659e88",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "e2208a7a561b3aecbe236caf2c2fe32154e8cfa17a732b920f8e15fba9d95206",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 24669,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 24671,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 24473,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 24661,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 24669,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 24671,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 24473,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 24661,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "candidate",
+    "repetition": 3,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "3f6df748868860c8831688725736bd1221709feb5eae0920c476404a99399f58",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "cb9426b8fb9533938d6c575d006336c2d104f65e6a76fd1b94628ec16165df3e",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust:ci",
+        "image_id": "sha256:2d418a3ed5beeb95b852e494000accd6fead1417c8e63cc7f1eff3d731a71336",
+        "live_sha256": "f9c1feb8c929f751c77611dd85eee7f21f9dba57914c250207996b06d8dc3eae"
+      },
+      "history": {
+        "container_id": "1ff47647ddd22d2805b1df606a940e7ec1d06fa4b33aadc66b77876f3ad1cdf0",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "82850b42360840d71e8aa10bb4469263d891a82213b763242bd78055608fa2b1",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 26979,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 26980,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 26784,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 26971,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 26979,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 26980,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 26784,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 26971,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "candidate",
+    "repetition": 4,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "04730a889a000e2c52155935a2412927068b8814a6dd17984848edd52eaed982",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "d59808b2772272b5548b3b68793caf0b6e0e68a98caa5fcbe9b5aae1467eb87b",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust:ci",
+        "image_id": "sha256:2d418a3ed5beeb95b852e494000accd6fead1417c8e63cc7f1eff3d731a71336",
+        "live_sha256": "f9c1feb8c929f751c77611dd85eee7f21f9dba57914c250207996b06d8dc3eae"
+      },
+      "history": {
+        "container_id": "a7b2472c5e78df6b2c00213ffdaedd525359e39c61bd04846afd5b76a094a6f0",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "c3da52d885a74459e7e6e656be90d0894cb39f845efa3fa4b76060425787e15e",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 29191,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 29200,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 29006,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 29193,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 29191,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 29200,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 29006,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 29193,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  },
+  {
+    "arm": "control",
+    "repetition": 4,
+    "shape": "activities",
+    "identities": {
+      "frontend": {
+        "container_id": "adbdd9654da08232b1de363618d301787a93b897b141a833b1723d2ba84ac12a",
+        "container_name": "cadence-fm-benchmark-frontend-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "matching": {
+        "container_id": "645e4bff016b39ebdf54bb452ed1c8c43bdc6955b5ad4053a83969a9c3e83675",
+        "container_name": "cadence-fm-benchmark-matching-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa"
+      },
+      "history": {
+        "container_id": "f399d8ceb95a17f81bfbd672cee18d7fe7d444a45487354638a250c53335e296",
+        "container_name": "cadence-fm-benchmark-history-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962"
+      },
+      "worker": {
+        "container_id": "9f96874cf99d474fb28c9b4747f1cb79156c614e3f78005e78e88b90b1b9c5fa",
+        "container_name": "cadence-fm-benchmark-worker-1",
+        "image": "cadence-rust-control:ci",
+        "image_id": "sha256:1bcc471d7e1c76d0627c02a81aa6c9cf9669ff19e1d3c31829cb3e5d9f95de62",
+        "live_sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+      }
+    },
+    "sqlite": {
+      "cadence.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      },
+      "cadence_visibility.db": {
+        "before": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        },
+        "after": {
+          "journal_mode": "wal",
+          "schema": "0.1"
+        }
+      }
+    },
+    "cgroups_before": {
+      "frontend": {
+        "pid": 31364,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 31361,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 31176,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 31355,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    },
+    "cgroups_after": {
+      "frontend": {
+        "pid": 31364,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "matching": {
+        "pid": 31361,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "history": {
+        "pid": 31176,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      },
+      "worker": {
+        "pid": 31355,
+        "cpu_quota": 2.0,
+        "cpuset": "0-1",
+        "memory_events": {
+          "low": "0",
+          "high": "0",
+          "max": "0",
+          "oom": "0",
+          "oom_kill": "0",
+          "oom_group_kill": "0",
+          "sock_throttled": "0"
+        }
+      }
+    }
+  }
+]
