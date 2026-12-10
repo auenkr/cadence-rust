@@ -439,15 +439,17 @@ container overlay checks function and does not measure registry transfer
 size. [Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48472227212)
 
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
-uses the same all-Rust image and SDK driver in both arms at `7a4f2b261`.
-It compares PostgreSQL with disk-backed SQLite in WAL mode. Both arms
-share two logical CPUs. The PostgreSQL arm has a 1,920 MiB combined cap,
-and SQLite uses an 896 MiB cap across the four Cadence services. The run
-starts with a schema and SDK preflight, then alternates backend order
-across two pairs of 6,000 measured c128 workflows. It captures the middle-half
-and full-window rates, tails, CPU per completion, and peak cgroup memory.
-The bundled SQLite build default and on-disk WAL mode are recorded
-independently. The run is in progress.
+passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
+arms. Two alternating pairs of 6,000 measured c128 workflows per arm
+completed with zero errors. Disk-backed SQLite in WAL mode completed
+184.85 and 185.75 workflows/s versus 107.26 and 104.07 for PostgreSQL
+(1.72× and 1.78×). Middle-half throughput was 182.93 and 183.02
+workflows/s with SQLite, versus 106.90 and 103.33 with PostgreSQL.
+Sampled stack memory peaked at 364–370 MiB with SQLite and 878–880 MiB
+with PostgreSQL. Both stacks shared two logical CPUs on an Intel Xeon
+6975P-C runner. The SQLite stack used an 896 MiB aggregate container cap,
+and the PostgreSQL stack used a 1,920 MiB cap.
+[Metrics and reproduction](evidence/low-end-sqlite-capacity-20261210.md)
 
 The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
