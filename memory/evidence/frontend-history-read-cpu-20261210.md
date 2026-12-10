@@ -52,3 +52,7 @@ Run 48525931617 succeeded at `8c239126bee2ee3b115ef630d554380f1f9d6495`. The run
 ### Mixed Go peers result
 
 Run 48525693648 passed all 299 steps on MySQL at candidate `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be`. The service inventory confirms Rust Frontend with Go History, Matching, and Worker. The raw-capable and decoded-history client steps passed, along with SDK signal and completion after the Frontend restart. The built and running Rust Frontend digests both read `67debe2fe35257406cdb223d69bfdd15320930448048bbd5018c5b4bc53502e5`. The downloaded artifact matched GitHub's digest `69b3780765081e8a38ad3a64b200806bdd18b3e2559483ab399e06375a7eddda`. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525693648/artifacts/16398156482)
+
+### Fresh workspace result
+
+Run 48525693656 succeeded at `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be`. Formatting passed. The job ran Clippy and then workspace tests in the uncached `cargo-target-final` runner directory, with both exit codes zero. Overall 4,092 tests passed, 45 were ignored and none failed across 59 summaries. All eight history-reader tests passed, including the two-page owned-byte check. The downloaded artifact matched GitHub's digest `37bb4b24c0aae4672aaa6c5072c47010e15679b2038b5bf3d174cb0d07fc4074`. [Workspace artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525693656/artifacts/16395338699)
