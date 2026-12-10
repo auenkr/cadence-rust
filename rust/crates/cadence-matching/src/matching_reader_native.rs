@@ -1010,7 +1010,9 @@ impl NativeTaskReader {
                     }
                 };
                 let pending = turn.scan_pending();
-                loop {
+                // An exhausted turn has no admission, expiry, or queue work.
+                // Retain the reader permit until the turn is dropped below.
+                while turn.has_unread_tasks() {
                     let admitted = crate::matching_blocking::run(move || {
                         let result = turn.next(now);
                         (turn, result)

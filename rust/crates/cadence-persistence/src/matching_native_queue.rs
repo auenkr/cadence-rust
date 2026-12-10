@@ -163,6 +163,11 @@ pub struct ReaderTurnBytes {
     expired: usize,
 }
 impl ReaderTurnBytes {
+    /// Whether this fetched batch still needs admission or expiry checks.
+    pub fn has_unread_tasks(&self) -> bool {
+        !self.tasks.is_empty()
+    }
+
     pub fn next(&mut self, mut clock: impl FnMut() -> i64) -> Result<Option<AllocatedTaskBytes>> {
         while let Some(task) = self.tasks.pop_front() {
             match self.queue.register_read(task, &mut clock)? {
