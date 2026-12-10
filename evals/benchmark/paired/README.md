@@ -91,7 +91,7 @@ run locally in tmux `cadence-rust`, through `work-safe`, nice/ionice and resourc
 guards specified by AGENTS.md.
 
 The initial five-pair run completed successfully; see
-[`memory/frontend-matching-benchmark-initial-results-41762497645.md`](../../memory/frontend-matching-benchmark-initial-results-41762497645.md).
+[`memory/frontend-matching-benchmark-initial-results-41762497645.md`](../../../memory/frontend-matching-benchmark-initial-results-41762497645.md).
 Its uncapped service configuration differs from the newer explicitly capped
 runner, so those runs must stay separate. Older resource estimates are excluded.
 

@@ -146,7 +146,7 @@ and a generated `development_cassandra.yaml`; Rust gets matching `cass-default` 
 `cass-visibility` stores. `system.enableDistributedSemaphore` is on for both. It runs
 the same SDK scenarios as the MySQL lane and implies `--matching-failure-recovery`
 (two Rust nodes, owner SIGKILL, SIGTERM drain; the probe reads task rows and the
-semaphore owner/token rows through the Go gocql helper in `tests/matching-cassandra-interop`).
+semaphore owner/token rows through the Go gocql helper in `go/tests/matching-cassandra-interop`).
 It is the only lane that sets `acceptanceEligible: true`.
 
 Run it through the wrapper, which owns the container lifecycle:

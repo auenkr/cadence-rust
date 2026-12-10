@@ -12,7 +12,7 @@ p.add_argument('run_id',type=int)
 p.add_argument('--service',choices=('history','frontend','matching'),required=True)
 a=p.parse_args()
 root=Path(__file__).resolve().parent
-repository=root.parent
+repository=root.parents[2]
 out=root/'evidence'/f'{a.service}-benchmark-{a.run_id}'
 out.mkdir(parents=True,exist_ok=True)
 
