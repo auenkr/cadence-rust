@@ -581,7 +581,7 @@ cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '
 
 
 def wait_history_owners(phase, port_names):
-    addresses = [f'127.0.0.1:{ports[name]}' for name in port_names]
+    addresses = {f'127.0.0.1:{ports[name]}' for name in port_names}
     deadline = time.monotonic() + 90
     snapshot = {}
     detail = ''
@@ -589,28 +589,31 @@ def wait_history_owners(phase, port_names):
     while time.monotonic() < deadline:
         try:
             snapshot = {}
-            shards = []
-            for address in addresses:
+            for shard in range(history_shards):
+                # Go's local inventory can retain an old engine after a peer
+                # acquired its lease. Ask Frontend where each shard routes,
+                # then require the routed host to report that shard locally.
                 raw = subprocess.check_output(
-                    [*cli_t, 'admin', 'history_host', 'describe', '--had', address, '--pf'],
+                    [*cli_t, 'admin', 'history_host', 'describe', '--shard_id', str(shard), '--pf'],
                     text=True, stderr=subprocess.STDOUT, timeout=10,
                 )
                 response = json.loads(raw)
-                snapshot[address] = response
-                if response.get('address') != address or not response.get('shardIDs'):
+                snapshot[shard] = response
+                if response.get('address') not in addresses or shard not in (response.get('shardIDs') or []):
                     break
-                shards.extend(response['shardIDs'])
             else:
-                ready = sorted(shards) == list(range(history_shards))
+                ready = {response['address'] for response in snapshot.values()} == addresses
                 if ready:
                     break
+            detail = json.dumps({shard: response.get('address') for shard, response in snapshot.items()})
         except subprocess.CalledProcessError as error:
             detail = error.output
         except (ValueError, subprocess.TimeoutExpired) as error:
             detail = str(error)
         time.sleep(2)
     (work / f'history-owners-{phase}.json').write_text(json.dumps(snapshot, indent=2))
-    record(f'history-owners-{phase}', ready, json.dumps(snapshot) if ready else detail)
+    owners = {shard: response.get('address') for shard, response in snapshot.items()}
+    record(f'history-owners-{phase}', ready, json.dumps(owners) if ready else detail)
 
 
 def worker_rebalance_gate():
