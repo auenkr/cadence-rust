@@ -2479,15 +2479,15 @@ fn jitter_sample() -> u64 {
         .unwrap_or(0)
 }
 
+tokio::task_local! {
+    pub(crate) static HISTORY_REDIRECT: ();
+}
+
 /// Go retryable History client (`common.FrontendRetry` + 50ms/10s/30s
 /// exponential policy) around the history client's `executeWithRedirect`:
 /// ShardOwnershipLost is followed immediately to the owner named in the error
 /// (no backoff); other retryable errors back off and re-resolve the owner.
 /// `caller_timeout` bounds the whole call like the incoming context deadline.
-tokio::task_local! {
-    pub(crate) static HISTORY_REDIRECT: ();
-}
-
 pub(crate) async fn retry_history_call<R, C, Fut, T>(
     mut resolve: R,
     mut call: C,
