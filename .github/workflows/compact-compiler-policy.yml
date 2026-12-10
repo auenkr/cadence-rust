@@ -2,6 +2,11 @@ name: Compact Cadence compiler policy
 
 on:
   workflow_dispatch:
+    inputs:
+      archive_run_id:
+        description: Reuse compiler archives from this workflow run
+        type: string
+        default: ""
   push:
     branches: [t3/compare-compiler-policy]
     paths:
@@ -9,6 +14,7 @@ on:
       - evals/benchmark/compact-compiler/**
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -27,7 +33,7 @@ env:
 
 jobs:
   package:
-    if: github.repository == 'auenkr/cadence-rust'
+    if: github.repository == 'auenkr/cadence-rust' && !inputs.archive_run_id
     runs-on: ubuntu-latest
     timeout-minutes: 85
     steps:
@@ -68,6 +74,7 @@ jobs:
 
   mysql:
     needs: package
+    if: always() && !cancelled() && github.repository == 'auenkr/cadence-rust' && (needs.package.result == 'success' || inputs.archive_run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -90,6 +97,8 @@ jobs:
         with:
           name: compact-compiler-archives
           path: archives
+          run-id: ${{ inputs.archive_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Build the common SDK driver and CLI
         working-directory: paired
         run: |
@@ -130,8 +139,9 @@ jobs:
             docker build -t "$image" -f - "$files" <<'DOCKERFILE'
           FROM cadence-compiler-runtime:ci
           LABEL io.cadence.distribution=compact io.cadence.dynamodb=false io.cadence.mongodb=false
-          COPY --chown=cadence:cadence cadence-server-real /usr/local/bin/cadence-server-real
-          RUN cd /usr/local/bin && ln cadence-server-real cadence-history && ln cadence-server-real cadence-worker \
+          RUN --mount=type=bind,source=cadence-server-real,target=/tmp/compact-elf,ro \
+              cd /usr/local/bin && install -m 0755 -o cadence -g cadence /tmp/compact-elf cadence-server-real \
+              && ln cadence-server-real cadence-history && ln cadence-server-real cadence-worker \
               && sha256sum cadence-server-real cadence-history cadence-worker > /etc/cadence/cadence-server.sha256
           USER cadence
           DOCKERFILE
@@ -174,6 +184,7 @@ jobs:
 
   sqlite-recovery:
     needs: package
+    if: always() && !cancelled() && github.repository == 'auenkr/cadence-rust' && (needs.package.result == 'success' || inputs.archive_run_id != '')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -191,6 +202,8 @@ jobs:
         with:
           name: compact-compiler-archives
           path: archives
+          run-id: ${{ inputs.archive_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Build the common tools and pinned signal sample
         working-directory: compact-source
         run: |
