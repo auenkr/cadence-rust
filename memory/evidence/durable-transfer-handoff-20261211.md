@@ -44,9 +44,11 @@ A second owner-side cache would duplicate a reader that already handles the stea
 | [48651154068](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running the separate covered-cache-page comparison. |
 | [48651153439](https://github.com/auenkr/cadence-rust/actions/runs/48651153439) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Success. Formatting passed. Fresh-target whole-workspace Clippy and tests passed with 4,095 tests passing, zero failures, and 45 ignored. |
 | [48651944138](https://github.com/auenkr/cadence-rust/actions/runs/48651944138) | `8075e5180af5be93682d13eb4a32d4fc1c8e43be` | Success. Recovered five original SDK runs and completed all 256 SDK burst workflows. Observed 76 cache-page batches. |
-| [48652788587](https://github.com/auenkr/cadence-rust/actions/runs/48652788587) | `b7eed436ccdf3236157cb3edb24c69148b33007c` | Running exact-boundary injection with tail reuse enabled. |
+| [48652788587](https://github.com/auenkr/cadence-rust/actions/runs/48652788587) | `b7eed436ccdf3236157cb3edb24c69148b33007c` | Both SIGKILL cases passed. The overall run failed because the runner UID could not write the fixture-owned database in the fence case. |
 | [48652950388](https://github.com/auenkr/cadence-rust/actions/runs/48652950388) | `2ec130abb0b1bcaf7329e343d8541eb3c0f12b6b` | Running the same faults with only cache-page batching enabled. |
-| [48653931933](https://github.com/auenkr/cadence-rust/actions/runs/48653931933) | `483dbe50117fd33d5a336fb3e95f683c228d7ad3` | Running independent stock CPU profiles for both SDK workload shapes. |
+| [48653931933](https://github.com/auenkr/cadence-rust/actions/runs/48653931933) | `483dbe50117fd33d5a336fb3e95f683c228d7ad3` | Success. Completed 7,800 SDK workflows and reported 93.8% and 95.1% History cgroup CPU coverage. |
+| [48655094103](https://github.com/auenkr/cadence-rust/actions/runs/48655094103) | `a7c7661b984307f9890f03386181d152fbbcfd31` | Running the tail fault retry with corrected fixture access. |
+| [48655102316](https://github.com/auenkr/cadence-rust/actions/runs/48655102316) | `bb7679c1d7e909fdc20ea6e372f45368bd418510` | Running the cache-page fault retry with the same correction. |
 
 The MySQL mixed gate completed five original SDK workflows across carried state, History SIGKILL, graceful restart, MySQL restart, and TCP fallback. The prototype extended a transfer slice seven times. Every History launch had live SHA-256 `5a09af189de4d5eefedef621182eeaaeecf5d8666fbe122dbd0ccd560fa93b4b`. The original Go peer and SDK executable hashes are preserved with the cases. [Live identities and task outcomes](durable-transfer-handoff-20261211/mixed-results.json) · [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48649497320/artifacts/16457154701)
 
@@ -65,3 +67,20 @@ Both variants use the original queue advance and its persisted read boundary. Th
 The task processor and Matching calls are common to both arms. After the existing executor handles the outcome, the existing task acknowledgment updates the pending tracker. Queue-state updates prune acknowledged tasks and advance the exclusive durable deletion boundary using the oldest pending task or unread progress. Rebuilding a cache or opening the same database files after process loss goes through the durable reader and the same checkpoint. [Virtual slices](../../rust/crates/cadence-history/src/queuev2/virtual_slice.rs) · [Queue acknowledgment](../../rust/crates/cadence-history/src/queuev2/queue_base.rs) · [Matching RPC adapter](../../rust/crates/cadence-history/src/wiring/assembly/queue_deps.rs)
 
 The stock and mixed archive ZIPs matched registered SHA-256 values `44dd197ea6743e5dab87be52c96622056dec4660b11bf1908a2783c21c21fd5e` and `fe9d3c6be287bc658613ec60322f6f77508c2e93380341979191447bbb8751d7`. [Stock archive](https://github.com/auenkr/cadence-rust/actions/runs/48647893720/artifacts/16454799530) · [Mixed archive](https://github.com/auenkr/cadence-rust/actions/runs/48649497320/artifacts/16457154701)
+
+## Stock on-CPU attribution
+
+The independent profiler completed 6,000 durable echoes and 1,800 ten-activity workflows with zero SDK errors. Its sampled periods represented 93.8% and 95.1% of measured History cgroup CPU. The workload runs with the verified release executable, two shared server CPUs, and tracing disabled. The CPU-clock groups count a sample once if any stack frame matches. They overlap and exclude work whose symbols or ancestry were unavailable. [Profile reduction](durable-transfer-handoff-20261211/profile-summary.json) · [Raw archive](https://github.com/auenkr/cadence-rust/actions/runs/48653931933/artifacts/16458639060)
+
+| History CPU-ms per successful SDK workflow | Echo | Ten activities |
+| --- | ---: | ---: |
+| History cgroup CPU | 8.392 | 34.004 |
+| Any Queue V2 frame | 0.361 | 1.661 |
+| Virtual slice frame | 0.052 | 0.206 |
+| Cached-reader frame | 0.112 | 0.515 |
+| Advance or merge frame | 0.055 | 0.212 |
+| Active transfer executor frame | 0.155 | 0.424 |
+| Matching offer transport adapter frame | 0.162 | 0.722 |
+| HTTP/2, Hyper or tonic frame | 0.931 | 4.187 |
+
+The two variants target parts of a named Queue V2 fraction of about 2.4% and 2.5% of stack CPU in these cells. Queue V2 attribution includes timer and visibility work. It cannot establish a speedup or an upper bound for an individual optimization, since call stacks can miss inlined work and an execution change can affect other roles. It does establish how little of the available attributed CPU sits in the direct operations being replaced. The profile archive matched SHA-256 `ffce8bd249462941b5067d965c17bb7811d7ea9910ce53826445d832faec98ab`.

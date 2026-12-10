@@ -1,0 +1,102 @@
+[
+  {
+    "cell": "echo-stock",
+    "shape": "echo",
+    "requests": 6000,
+    "failed": 0,
+    "wp_s": 90.38797597586947,
+    "latency_ms": {
+      "p50": 1249.860526,
+      "p95": 2175.3640729999997,
+      "p99": 2350.6043449999997
+    },
+    "middle_half_wp_s": 89.22341696644402,
+    "stack_cpu_ms": 15.127774833333334,
+    "cpu_ms": {
+      "frontend": {
+        "usage": 4.198658833333333,
+        "user": 3.048655,
+        "system": 1.1500036666666666
+      },
+      "history": {
+        "usage": 8.392191833333333,
+        "user": 5.319103166666666,
+        "system": 3.0730885
+      },
+      "matching": {
+        "usage": 2.4939353333333334,
+        "user": 1.5916853333333334,
+        "system": 0.90225
+      },
+      "worker": {
+        "usage": 0.04298883333333333,
+        "user": 0.021213333333333334,
+        "system": 0.021775333333333334
+      }
+    },
+    "stack_cpu_ceiling_at_observed_cost": 132.2071502276128,
+    "stack_cpu_cores": 1.3673689482036961,
+    "sdk_cpu_ms": 1.8633333333333333,
+    "sdk_cpu_share": 0.08421146428418505,
+    "peak_cgroup_bytes": {
+      "frontend": 32325632,
+      "history": 243064832,
+      "matching": 40472576,
+      "worker": 71430144
+    },
+    "peak_tmpfs_bytes": 0,
+    "peak_stack_bytes": 379514880,
+    "peak_stack_plus_tmpfs_upper_bound_bytes": 379514880,
+    "peak_stack_excluding_shmem_plus_tmpfs_bytes": 379514880
+  },
+  {
+    "cell": "activities-stock",
+    "shape": "activities",
+    "requests": 1800,
+    "failed": 0,
+    "wp_s": 21.75241100073659,
+    "latency_ms": {
+      "p50": 5891.349142,
+      "p95": 7525.0628879999995,
+      "p99": 8061.469397
+    },
+    "middle_half_wp_s": 21.652923631101476,
+    "stack_cpu_ms": 66.52497944444444,
+    "cpu_ms": {
+      "frontend": {
+        "usage": 18.938522777777777,
+        "user": 14.015151111111111,
+        "system": 4.9233722222222225
+      },
+      "history": {
+        "usage": 34.00421055555555,
+        "user": 21.403280555555558,
+        "system": 12.60093
+      },
+      "matching": {
+        "usage": 13.417257777777778,
+        "user": 8.519120555555554,
+        "system": 4.898136666666666
+      },
+      "worker": {
+        "usage": 0.16498833333333335,
+        "user": 0.074725,
+        "system": 0.09026388888888888
+      }
+    },
+    "stack_cpu_ceiling_at_observed_cost": 30.06389504667516,
+    "stack_cpu_cores": 1.4470786946911087,
+    "sdk_cpu_ms": 10.28888888888889,
+    "sdk_cpu_share": 0.11190406992601155,
+    "peak_cgroup_bytes": {
+      "frontend": 33812480,
+      "history": 279236608,
+      "matching": 62337024,
+      "worker": 71434240
+    },
+    "peak_tmpfs_bytes": 0,
+    "peak_stack_bytes": 432807936,
+    "peak_stack_plus_tmpfs_upper_bound_bytes": 432807936,
+    "peak_stack_excluding_shmem_plus_tmpfs_bytes": 432807936
+  }
+]

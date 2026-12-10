@@ -1,0 +1,134 @@
+{
+  "frontend": {
+    "pid": 18099,
+    "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+    "container": "e81d0d2fbda02e9733f485a99564143b0886a5d8ccd6d744798fbfbfdfa870ae",
+    "image": "sha256:295c4709eed1bdfd79c5561892edde5354424fba1f3abc2a6a24a13cba123fb6",
+    "args": [
+      "/usr/local/bin/cadence-server-real",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=frontend"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "762 753 252:0 /home/runner/work/_temp/transfer-recovery-r56kr_v3/commit /cadence-data rw,relatime - ext4 /dev/mapper/cow-root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/mapper/cow-root",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-e81d0d2fbda02e9733f485a99564143b0886a5d8ccd6d744798fbfbfdfa870ae.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "201326592",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "18558976"
+  },
+  "history": {
+    "pid": 18576,
+    "sha256": "48603445cc3d48266f8980bdb283d3f90382a8d2fba96921a142cba4fdf015b2",
+    "container": "8be7fa6cb46518293b2982f759fe5692adae3485ef32ee35e1671e91322ee31f",
+    "image": "sha256:295c4709eed1bdfd79c5561892edde5354424fba1f3abc2a6a24a13cba123fb6",
+    "args": [
+      "/usr/local/bin/cadence-history",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=history"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "682 607 252:0 /home/runner/work/_temp/transfer-recovery-r56kr_v3/commit /cadence-data rw,relatime - ext4 /dev/mapper/cow-root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/mapper/cow-root",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-8be7fa6cb46518293b2982f759fe5692adae3485ef32ee35e1671e91322ee31f.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "402653184",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "18448384"
+  },
+  "matching": {
+    "pid": 18087,
+    "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+    "container": "a4faf8830f54b77a701e3249e9c1d7da57abde2bf7bc061d17f3f454ade99bca",
+    "image": "sha256:295c4709eed1bdfd79c5561892edde5354424fba1f3abc2a6a24a13cba123fb6",
+    "args": [
+      "/usr/local/bin/cadence-server-real",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=matching"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "734 725 252:0 /home/runner/work/_temp/transfer-recovery-r56kr_v3/commit /cadence-data rw,relatime - ext4 /dev/mapper/cow-root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/mapper/cow-root",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-a4faf8830f54b77a701e3249e9c1d7da57abde2bf7bc061d17f3f454ade99bca.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "201326592",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "24911872"
+  },
+  "worker": {
+    "pid": 18085,
+    "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+    "container": "8472026fa3d5c634be61286250ce402c4089e1da03547f6f6e26fff1f2d9a905",
+    "image": "sha256:295c4709eed1bdfd79c5561892edde5354424fba1f3abc2a6a24a13cba123fb6",
+    "args": [
+      "/usr/local/bin/cadence-worker",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=worker"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "748 739 252:0 /home/runner/work/_temp/transfer-recovery-r56kr_v3/commit /cadence-data rw,relatime - ext4 /dev/mapper/cow-root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/mapper/cow-root",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-8472026fa3d5c634be61286250ce402c4089e1da03547f6f6e26fff1f2d9a905.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "134217728",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "72216576"
+  }
+}
