@@ -1,0 +1,80 @@
+name: Combined History executable experiment
+on:
+  push:
+    branches: [t3/shared-server-history-binary]
+    paths: ['.github/workflows/combined-history-footprint.yml', 'rust/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: combined-history-footprint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build stripped full-feature control and combined variants
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/source.txt
+          sha256sum rust/Cargo.lock >> out/source.txt
+          docker pull --platform linux/amd64 "$TOOLS_IMAGE"
+          for arm in control combined; do
+            features=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb
+            if [[ "$arm" = combined ]]; then features+=,cadence-server/combined-history; fi
+            docker build --platform linux/amd64 -f rust/Dockerfile \
+              --build-arg GO_IMAGE="$TOOLS_IMAGE" \
+              --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
+              --build-arg DISTRIBUTION_STRIP=1 --build-arg RUST_EXTRA_FEATURES="$features" \
+              -t "cadence-shared-base:$arm" . 2>&1 | tee "out/build-$arm.log"
+            docker build --build-arg RUST_IMAGE="cadence-shared-base:$arm" \
+              -f rust/docker/Dockerfile.auto-setup -t "cadence-shared:$arm" .
+          done
+      - name: Use the shared executable for History in the candidate
+        run: |
+          docker build -t cadence-shared:candidate - <<'EOF'
+          FROM cadence-shared:combined
+          USER root
+          RUN cd /usr/local/bin && rm cadence-history && ln cadence-server-real cadence-history \
+              && sha256sum cadence-server-real cadence-history cadence-worker > /etc/cadence/cadence-server.sha256
+          USER cadence
+          EOF
+          docker run --rm --entrypoint sh cadence-shared:candidate -ec '
+            cd /usr/local/bin
+            test cadence-server-real -ef cadence-history
+            sha256sum -c /etc/cadence/cadence-server.sha256
+            ./cadence-history --help | grep -F cadence-history
+            ./cadence-server-real --help | grep -F cadence-server
+          '
+      - name: Compare archive bytes and process startup
+        run: |
+          for arm in control candidate; do
+            docker run --rm --entrypoint sh "cadence-shared:$arm" -ec '
+              cd /usr/local/bin
+              tar -cf - cadence-server-real cadence-history cadence-worker
+            ' > "$RUNNER_TEMP/$arm.tar"
+            tar -tvf "$RUNNER_TEMP/$arm.tar" > "out/$arm.files.txt"
+            gzip -n -9 -c "$RUNNER_TEMP/$arm.tar" | wc -c > "out/$arm.tar.gz.bytes"
+            wc -c < "$RUNNER_TEMP/$arm.tar" > "out/$arm.tar.bytes"
+            docker run --rm --entrypoint cat "cadence-shared:$arm" \
+              /etc/cadence/cadence-server.sha256 > "out/$arm.sha256"
+            bash evals/e2e/gates/run-release-image-smoke.sh "cadence-shared:$arm" \
+              | tee "out/$arm.smoke.log"
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: combined-history-footprint
+          path: out/
+          retention-days: 3

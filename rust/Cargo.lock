@@ -1062,6 +1062,7 @@ dependencies = [
  "cadence-api",
  "cadence-common",
  "cadence-frontend",
+ "cadence-history",
  "cadence-matching",
  "cadence-persistence",
  "cadence-proto",

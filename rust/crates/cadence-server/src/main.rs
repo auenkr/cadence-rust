@@ -30,6 +30,14 @@ pub static MALLOC_CONF: &u8 = &JEMALLOC_CONFIG[0];
 use tracing_subscriber::EnvFilter;
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(feature = "combined-history")]
+    if std::env::args_os().next().is_some_and(|program| {
+        std::path::Path::new(&program).file_name()
+            == Some(std::ffi::OsStr::new("cadence-history"))
+    }) {
+        return cadence_history::standalone::run();
+    }
+
     // mysql's global buffer pool keeps up to 128 buffers of up to 4 MiB each alive for the process lifetime
     // (Go's driver pools nothing). Bound it before the first connection; explicit env values still win.
     for (k, v) in [

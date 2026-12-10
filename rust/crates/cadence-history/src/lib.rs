@@ -10,6 +10,7 @@ pub mod engine;
 pub mod execution;
 pub mod launcher;
 pub mod lookup;
+mod mem_report;
 pub mod min_timeout;
 pub mod mutable_state;
 pub mod mutable_state_activity;
@@ -20,6 +21,7 @@ pub mod queue;
 pub mod service;
 pub mod shard;
 pub mod shard_context;
+pub mod standalone;
 pub mod wiring;
 
 pub const SERVICE_NAME: &str = "history";
