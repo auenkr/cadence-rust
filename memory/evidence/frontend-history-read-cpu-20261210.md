@@ -1,0 +1,46 @@
+# Frontend history branch read experiment
+
+The control is `27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`. The Rust source of the starting branch had the same tree as the control. The candidate runtime commit is `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be`, Rust tree `56b5e42727a7651f37184dbe3844e174cb3c4e58`. The experiment branch is `t3/frontend-history-read-cpu`. The benchmark uses the existing two-CPU durable SQLite harness from profile branch commit `4b3389c7d`.
+
+## Echo profile and source audit
+
+The upstream Frontend profile used the exact control Rust tree, Go SDK `v1.4.0-rc.3` over TChannel, 1 KiB payload, sticky execution off, 6,000 measured workflows per cell at concurrency 128, and software CPU-clock sampling at 199 Hz. The replay script partitions each stack by concrete descendant frames of `cadence_persistence::history_reader::read_history_branch`. The following shares have total Frontend sampled CPU as the denominator. The corresponding archived inputs and CPU weights replay from the two gzip files at `4b3389c7d:memory/evidence/frontend-throughput-profile-48507262660/`. [Original hosted profile](https://github.com/auenkr/cadence-rust/actions/runs/48507262660)
+
+| Disjoint sampled group | Cell 1 | Cell 2 |
+| --- | ---: | ---: |
+| Full branch read | 13.80% | 13.38% |
+| SQLite row advancement | 9.28% | 8.57% |
+| Other SQL query and column materialization | 0.95% | 1.06% |
+| Store call and row conversion outside the SQL query | 0.46% | 0.34% |
+| History blob decode | 2.52% | 2.86% |
+| Branch and store paging outside the selector | 0.41% | 0.49% |
+| Reader self and unattributed descendants | 0.19% | 0.05% |
+
+The SQLite advancement stack includes the VM and any filesystem costs under it. Other SQL includes query preparation, bind, fetch, and the copy from borrowed rusqlite columns to owned SQL values. The store selector converts those values into typed history rows, including a further clone of payload and encoding. Its outside-query attribution includes other store work, so neither the row copy nor its allocator cost has an independent CPU estimate. The decoder subtree includes generic Thrift parsing, field materialization, allocator and copy work. Inlining and generic allocation symbols prevent direct attribution of the eliminated clones. Branch paging decodes the branch token, selects an ancestor range, applies the store cursor and transaction order, and emits the persistence token. [Echo re-analysis](frontend-history-read-cpu/echo-baseline-stacks.txt)
+
+The benchmark's measured `r.Get` invokes SDK `ExecuteWorkflow`'s history iterator with `CloseEvent` and `waitForNewEvent=true`. The SDK leaves maximum page size unset. Frontend polls mutable state, reads from `last_first_event_id` through `next_event_id` upon closure, and selects the last event from the page. The workflow worker's non-sticky decision polls also use `HistoryAccess::read_full_page`, starting from event 1. The archived branch samples share that blocking task frame, so the stack totals cannot attribute CPU separately to the result fetch and decision polls. Go's equivalents are `GetWorkflowExecutionHistory`, `createPollForDecisionTaskResponse`, and `ReadFullPageV2Events`. [SDK source](https://github.com/uber-go/cadence-client/blob/v1.4.0-rc.3/internal/internal_workflow_client.go)
+
+The echo driver's `historyGaps` queries use `AllEvent`, with long-poll off. They run after writing the final measurement marker for the slowest 5% and up to 20 random fast workflows, 320 lookups per 6,000 successes. The recorder checks the marker every 0.5 s and the cgroup collector also observes it asynchronously, so the original echo capture can include some diagnostic calls at the trailing boundary. Follow-up diagnostic runs suppress `historyGaps` in both arms. The longer workload still includes its required SDK query replay inside measurement and returns the verified state for 400 completed activities, producing more than 1,200 history events. Page size 32 stresses continuation traffic, while 1,000 matches the stock Frontend setting. Both cover SDK result retrieval. Long-run profile fractions are diagnostic and come from separate runners. Release comparisons alternate within individual runners.
+
+## Runtime change
+
+The candidate consumes already-owned SQL or native rows during transaction filtering, moves each surviving payload into the existing `DataBlob` decoder, and moves the exact bytes into the response after validation. That removes three full byte-buffer clones from accepted decoded rows. Raw branch reads also benefit from the first move when operating through the same selector. There is no new cache or durable write. Query, row ordering and version checks, cursor interpretation and serialization, accepted bytes, decoded objects, error mapping, and Frontend's raw, close-event and long-poll decisions follow the same code. In particular this does not replace the Frontend public raw-history path with export's decode-free raw path, which would skip event validation and advance different token fields. The existing opaque paging test now checks the exact accepted bytes on both pages across a skipped transaction. SQLite adapter materialization and the Thrift codec remain common code with their original behavior. Only the Frontend runtime image varies in release A/B. [Candidate source](https://github.com/auenkr/cadence-rust/commit/a8e52be70d6f8a610d187a7b2b3315c5ab3a50be)
+
+## Hosted runs
+
+All validation commands run on standard `ubuntu-latest` in the public repository. Full runtime SHA and conclusion will be recorded from run artifacts.
+
+| Lane | Head | Run |
+| --- | --- | --- |
+| Fresh workspace formatting, Clippy and tests | `a8e52be70` | [48525693656](https://github.com/auenkr/cadence-rust/actions/runs/48525693656) |
+| Fresh MySQL Rust Frontend with Go History, Matching and Worker | `a8e52be70` | [48525693648](https://github.com/auenkr/cadence-rust/actions/runs/48525693648) |
+| Release echo, four alternating Frontend-only pairs | `a8e52be70` | [48525694590](https://github.com/auenkr/cadence-rust/actions/runs/48525694590) |
+| Release long history, page 32, two alternating Frontend-only pairs | `8c239126b` | [48525931335](https://github.com/auenkr/cadence-rust/actions/runs/48525931335) |
+| SQLite reopen and state recovery against the existing v0.5.0 baseline | `8c239126b` | [48525931617](https://github.com/auenkr/cadence-rust/actions/runs/48525931617) |
+| Echo recorder on/off, no post-measurement gap requests | `fd5a62c42` | [48526305810](https://github.com/auenkr/cadence-rust/actions/runs/48526305810) |
+| Long history recorder on/off, page 32 | `fd5a62c42` | [48526305793](https://github.com/auenkr/cadence-rust/actions/runs/48526305793) |
+| Long history recorder on/off, page 1,000 | `fd5a62c42` | [48526306220](https://github.com/auenkr/cadence-rust/actions/runs/48526306220) |
+
+The diagnostic-only changes reuse the same Rust tree. Initial page 32 and page 1,000 profiles [48525931109](https://github.com/auenkr/cadence-rust/actions/runs/48525931109) and [48525931124](https://github.com/auenkr/cadence-rust/actions/runs/48525931124) were cancelled to exclude tail gap lookups. Release builds retain the original hashed SDK driver source.
+
+To reproduce, use a scratch branch at the corresponding recorded workflow SHA. For release benchmarks dispatch `frontend-matching-benchmark.yml` with `database=sqlite-frontend`, `rust_services=all`, `profile=0`, `mysql_args=none`, `fresh_build=true`, `control_ref=27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`, `sticky=false` and `payload_bytes=1024`. Echo uses `shape=echo`, `repetitions=4`, `concurrency=128`, `requests=6000` and `warmup=200`. Long history uses `shape=history`, `repetitions=2`, `concurrency=8`, `requests=32`, `warmup=4`, and `dynamic_config_extra=frontend.historyMaxPageSize:\n  - value: 32`. For profile runs drop `control_ref` and `fresh_build`, set `profile=frontend` and `repetitions=2`, and omit the override for the stock page size. For compatibility dispatch `frontend-mixed-gate.yml` with `fresh=true`, `go_matching=true`, `database=mysql`, `kafka=false`, and the candidate SHA as `rust_ref`. For recovery use `sqlite-e2e.yml` with `sqlite_v050_upgrade=true`. For workspace validation use `rust-ci.yml` with `clean_target=true`.
