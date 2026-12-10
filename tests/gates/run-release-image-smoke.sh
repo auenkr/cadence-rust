@@ -2,6 +2,9 @@
 set -euo pipefail
 
 image=${1:?usage: run-release-image-smoke.sh IMAGE}
+evidence=${RELEASE_SMOKE_OUTPUT:-}
+mysql_requests=${RELEASE_SMOKE_MYSQL_REQUESTS:-1}
+mysql_only=${RELEASE_SMOKE_MYSQL_ONLY:-0}
 work=$(mktemp -d)
 cleanup() {
   status=$?
@@ -20,7 +23,7 @@ docker network create release-smoke
 
 smoke() {
   local backend=$1
-  local processes
+  local processes service pid requests=1 warmup=1 concurrency=1
   shift
   docker run -d --name cadence --network release-smoke \
     --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
@@ -41,10 +44,25 @@ smoke() {
   for service in frontend matching history worker; do
     grep -Fq -- "--services=$service" <<< "$processes"
   done
-  timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
+  if [[ -n "$evidence" ]]; then
+    mkdir -p "$evidence"
+    for service in frontend matching history worker; do
+      pid=$(awk -v service="--services=$service" 'index($0, service) { print $1; exit }' <<< "$processes")
+      awk -v service="$service" '/^VmRSS:/ { print service, $2 }' "/proc/$pid/status"
+    done > "$evidence/$backend-startup-rss-kib.txt"
+  fi
+  if [[ "$backend" = MySQL && "$mysql_requests" != 1 ]]; then
+    requests=$mysql_requests
+    warmup=100
+    concurrency=16
+  fi
+  timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
     -output "$work/$backend.json"
-  jq -e '.successful == 1 and .failed == 0' "$work/$backend.json"
-  printf -- '- %s release image passed the Go SDK echo workflow.\n' "$backend" >> "$GITHUB_STEP_SUMMARY"
+  jq -e --argjson requests "$requests" '.successful == $requests and .failed == 0' "$work/$backend.json"
+  if [[ -n "$evidence" ]]; then
+    jq 'del(.successful_latency_samples_ms)' "$work/$backend.json" > "$evidence/$backend.json"
+  fi
+  printf -- '- %s release image passed %s Go SDK echo workflow(s).\n' "$backend" "$requests" >> "$GITHUB_STEP_SUMMARY"
   docker rm -f cadence db
 }
 
@@ -53,6 +71,9 @@ docker run -d --name db --network release-smoke \
   --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
   -e MYSQL_ROOT_PASSWORD=root mysql:8.0
 smoke MySQL -e DB=mysql -e MYSQL_SEEDS=db -e MYSQL_USER=root -e MYSQL_PWD=root
+if [[ "$mysql_only" = 1 ]]; then
+  exit 0
+fi
 
 # Use the usual template for listeners and membership, and substitute the native datastore.
 {

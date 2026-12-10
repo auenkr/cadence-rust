@@ -43,3 +43,101 @@ jobs:
           path: out/
           if-no-files-found: error
           retention-days: 3
+
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 88
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build full release control and stripped candidate from a single link
+        run: |
+          mkdir -p out/paired
+          lscpu > out/paired/runner.txt
+          free -b >> out/paired/runner.txt
+          git rev-parse HEAD > out/paired/source.txt
+          sha256sum rust/Cargo.lock >> out/paired/source.txt
+          docker pull --platform linux/amd64 "$BASELINE_IMAGE"
+          for arm in control stripped; do
+            strip=0
+            if [[ "$arm" = stripped ]]; then strip=1; fi
+            docker build --pull=false --platform linux/amd64 -f rust/Dockerfile \
+              --build-arg GO_IMAGE="$BASELINE_IMAGE" \
+              --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
+              --build-arg DISTRIBUTION_STRIP="$strip" \
+              --build-arg RUST_EXTRA_FEATURES=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb \
+              -t "cadence-footprint-base:$arm" . 2>&1 | tee "out/paired/build-$arm.log"
+            docker build --build-arg RUST_IMAGE="cadence-footprint-base:$arm" \
+              -f rust/docker/Dockerfile.auto-setup -t "cadence-footprint:$arm" .
+          done
+      - name: Measure packages and assert that stripping preserves all loaded sections
+        run: |
+          command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
+          for arm in control stripped; do
+            skopeo copy --dest-compress "docker-daemon:cadence-footprint:$arm" "dir:$RUNNER_TEMP/$arm"
+            printf '### %s\n\n' "$arm" >> "$GITHUB_STEP_SUMMARY"
+            python3 tests/gates/measure-release-footprint.py "$RUNNER_TEMP/$arm" "out/paired/$arm" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker run --rm --entrypoint sh "cadence-footprint:$arm" -ec '
+              cd /usr/local/bin
+              sed -e "s|target/release/||" -e "s| cadence-server$| cadence-server-real|" \
+                /etc/cadence/cadence-server.sha256 | sha256sum -c -
+            '
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          control, stripped = [
+              json.loads(Path(f"out/paired/{arm}/sizes.json").read_text())
+              for arm in ("control", "stripped")
+          ]
+          for name, before in control["executables"].items():
+              after = stripped["executables"][name]
+              if "mapped_sections" in before:
+                  assert before["mapped_sections"] == after["mapped_sections"], name
+                  assert after["raw_bytes"] < before["raw_bytes"], name
+              else:
+                  assert before == after, name
+          print("Every allocated ELF section and Go tool matches the control.")
+          PY
+      - name: Check the packaged Alpine binaries can also execute on Debian
+        run: |
+          id=$(docker create cadence-footprint:stripped)
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          install -d "$RUNNER_TEMP/debian-bin"
+          for binary in cadence-server-real cadence-history cadence-worker; do
+            docker cp "$id:/usr/local/bin/$binary" "$RUNNER_TEMP/debian-bin/$binary"
+            docker run --rm --platform linux/amd64 \
+              -v "$RUNNER_TEMP/debian-bin:/bins:ro" debian:bookworm-slim "/bins/$binary" --help
+          done
+      - name: Run the packaged Go SDK smoke against candidate MySQL and DynamoDB
+        run: |
+          RELEASE_SMOKE_OUTPUT="$PWD/out/paired/smoke" \
+            bash tests/gates/run-release-image-smoke.sh cadence-footprint:stripped 2>&1 | tee out/paired/smoke.log
+      - name: Compare paired MySQL SDK workload under the same container quotas
+        run: |
+          sample=0
+          for arm in control stripped stripped control; do
+            sample=$((sample + 1))
+            RELEASE_SMOKE_OUTPUT="$PWD/out/paired/$sample-$arm" \
+            RELEASE_SMOKE_MYSQL_REQUESTS=6000 RELEASE_SMOKE_MYSQL_ONLY=1 \
+              bash tests/gates/run-release-image-smoke.sh "cadence-footprint:$arm" 2>&1 | tee "out/paired/$sample-$arm.log"
+          done
+          printf '\n| Sample | Wf/s | p95 ms | p99 ms |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
+          for report in out/paired/[1-4]-*/MySQL.json; do
+            jq -r --arg sample "$(basename "$(dirname "$report")")" '
+              "| \($sample) | \(.successful_workflows_per_second) | \(.latency_ms.p95) | \(.latency_ms.p99) |"
+            ' "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-footprint
+          path: out/paired/
+          retention-days: 3

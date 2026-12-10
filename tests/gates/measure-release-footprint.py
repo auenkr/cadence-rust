@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import struct
 import subprocess
 import tarfile
 
@@ -21,6 +22,33 @@ BIN_DIR = "usr/local/bin"
 
 def gzip_size(data):
     return len(gzip.compress(data, compresslevel=9, mtime=0))
+
+
+def alloc_sections(data):
+    # Parse ELF64 little-endian section headers to compare loaded sections by name.
+    if data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError("Expected a little-endian ELF64 binary")
+    header_offset = struct.unpack_from("<Q", data, 40)[0]
+    header_size, header_count, names_index = struct.unpack_from("<HHH", data, 58)
+    headers = [
+        struct.unpack_from("<IIQQQQIIQQ", data, header_offset + i * header_size)
+        for i in range(header_count)
+    ]
+    names_offset = headers[names_index][4]
+    sections = {}
+    for name_offset, kind, flags, address, offset, size, *_ in headers:
+        if not flags & 2:  # SHF_ALLOC: occupies memory during execution
+            continue
+        start = names_offset + name_offset
+        name = data[start : data.index(b"\x00", start)].decode()
+        contents = data[offset : offset + size] if kind != 8 else b""  # SHT_NOBITS
+        sections[name] = {
+            "address": address,
+            "bytes": size,
+            "flags": flags,
+            "sha256": hashlib.sha256(contents).hexdigest(),
+        }
+    return sections
 
 
 def measure(layout, output, expected):
@@ -62,6 +90,8 @@ def measure(layout, output, expected):
             }
         )
 
+    if embedded is None:
+        raise ValueError("Image does not contain /etc/cadence/cadence-server.sha256")
     checksums = dict(
         (path, sha) for sha, path in (line.split() for line in embedded.splitlines())
     )
@@ -85,6 +115,7 @@ def measure(layout, output, expected):
                 "sha256": sha,
             }
             if name in RUST:
+                report["executables"][name]["mapped_sections"] = alloc_sections(data)
                 elf = output / name
                 elf.write_bytes(data)
                 with (output / f"{name}.elf.txt").open("w") as sections:
