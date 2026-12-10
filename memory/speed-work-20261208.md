@@ -441,6 +441,12 @@ processes were killed. The paired two-CPU MySQL workload is still running.
 [SQLite restart gate](https://github.com/auenkr/cadence-rust/actions/runs/48485247088) ·
 [MySQL performance comparison](https://github.com/auenkr/cadence-rust/actions/runs/48484345674)
 
+The opt-in build without MongoDB measured 57.08 MiB installed and
+16.68 MiB compressed, leaving 23.15 MiB to cut to the installed-size
+target. It passed packaged MySQL SDK smoke and disabled-MongoDB config
+checks. Fresh workspace CI passed with MongoDB enabled by default.
+[Build and checksums](evidence/compact-optional-mongodb-20261210.md)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm
