@@ -36,16 +36,26 @@ def task_snapshot(data, task):
 
 
 def fence(data, task, old_range):
-    # Change only the durable range ID, independently of the still-running owner.
-    with closing(sqlite3.connect(data / "cadence.db", timeout=3)) as connection, connection:
-        connection.execute("PRAGMA synchronous = FULL")
-        new_range = old_range + 1
-        cursor = connection.execute(
-            "UPDATE shards SET range_id = ? WHERE shard_id = ? AND range_id = ?",
-            (new_range, task["shard_id"], old_range))
-        if cursor.rowcount != 1:
-            raise RuntimeError("could not advance the expected lease")
-    return new_range
+    # The fixture is owned by the service container UID. A runner-side writer
+    # changes only the durable range, independently of the paused owner.
+    program = """
+from contextlib import closing
+import sqlite3
+import sys
+
+database, shard, previous_range = sys.argv[1:]
+new_range = int(previous_range) + 1
+with closing(sqlite3.connect(database, timeout=3)) as connection, connection:
+    connection.execute("PRAGMA synchronous = FULL")
+    cursor = connection.execute(
+        "UPDATE shards SET range_id = ? WHERE shard_id = ? AND range_id = ?",
+        (new_range, int(shard), int(previous_range)))
+    if cursor.rowcount != 1:
+        raise RuntimeError("could not advance the expected lease")
+"""
+    subprocess.run(["sudo", "-n", "python3", "-c", program, str(data / "cadence.db"),
+                    str(task["shard_id"]), str(old_range)], check=True)
+    return old_range + 1
 
 
 def validate_history(history):
