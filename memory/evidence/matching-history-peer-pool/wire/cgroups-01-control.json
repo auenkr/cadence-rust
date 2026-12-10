@@ -1,0 +1,58 @@
+{
+  "frontend": {
+    "pid": 35598,
+    "cpu_quota": 2.0,
+    "cpuset": "0-1",
+    "memory_events": {
+      "low": "0",
+      "high": "0",
+      "max": "0",
+      "oom": "0",
+      "oom_kill": "0",
+      "oom_group_kill": "0",
+      "sock_throttled": "0"
+    }
+  },
+  "matching": {
+    "pid": 35600,
+    "cpu_quota": 2.0,
+    "cpuset": "0-1",
+    "memory_events": {
+      "low": "0",
+      "high": "0",
+      "max": "0",
+      "oom": "0",
+      "oom_kill": "0",
+      "oom_group_kill": "0",
+      "sock_throttled": "0"
+    }
+  },
+  "history": {
+    "pid": 35419,
+    "cpu_quota": 2.0,
+    "cpuset": "0-1",
+    "memory_events": {
+      "low": "0",
+      "high": "0",
+      "max": "0",
+      "oom": "0",
+      "oom_kill": "0",
+      "oom_group_kill": "0",
+      "sock_throttled": "0"
+    }
+  },
+  "worker": {
+    "pid": 35591,
+    "cpu_quota": 2.0,
+    "cpuset": "0-1",
+    "memory_events": {
+      "low": "0",
+      "high": "0",
+      "max": "0",
+      "oom": "0",
+      "oom_kill": "0",
+      "oom_group_kill": "0",
+      "sock_throttled": "0"
+    }
+  }
+}
