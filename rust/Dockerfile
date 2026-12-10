@@ -82,6 +82,19 @@ COPY --from=builder /cadence-server.sha256 /cadence-server.sha256
 COPY --from=builder /rustc-vV.txt /rustc-vV.txt
 COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
 
+# Opt-in size build. The three launch names share this executable and still
+# run as separate processes. DynamoDB is excluded from this target.
+FROM chef AS compact-builder
+COPY go/idls go/idls
+COPY go/proto go/proto
+COPY rust rust
+WORKDIR /src/rust
+ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
+    CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols \
+    RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
+RUN cargo build --locked --release -p cadence-server --features compact-roles
+
 # Go image: source of the Go tool binaries and schema/config files only.
 FROM ${GO_IMAGE} AS go
 
@@ -92,7 +105,7 @@ RUN if [ "$STRIP_PACKAGED_TOOLS" = 1 ]; then \
         apk add --no-cache binutils && strip --strip-all /tools/*; \
     fi
 
-FROM ${ALPINE_IMAGE} AS final
+FROM ${ALPINE_IMAGE} AS runtime-base
 RUN apk add --update --no-cache ca-certificates tzdata bash curl \
     && addgroup -g 1000 cadence && adduser -u 1000 -G cadence -s /bin/sh -D cadence
 ENV CADENCE_HOME=/etc/cadence
@@ -104,11 +117,7 @@ COPY --from=go --chown=cadence:cadence /etc/cadence/credentials /etc/cadence/cre
 COPY --from=go --chown=cadence:cadence /etc/cadence/config_template.yaml /etc/cadence/config_template.yaml
 COPY --from=go --chown=cadence:cadence /docker-entrypoint.sh /docker-entrypoint.sh
 COPY --from=go --chown=cadence:cadence /start-cadence.sh /start-cadence.sh
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-server /usr/local/bin/cadence-server-real
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-history /usr/local/bin/cadence-history
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-worker /usr/local/bin/cadence-worker
 COPY --chown=cadence:cadence rust/docker/cadence-server-dispatch.sh /usr/local/bin/cadence-server
-COPY --from=builder /cadence-server.sha256 /etc/cadence/cadence-server.sha256
 COPY --chown=cadence:cadence rust/docker/cadence-auto-setup.sh /usr/local/bin/cadence-auto-setup.sh
 RUN mkdir -p /etc/cadence/config && chown cadence:cadence /etc/cadence/config \
     && chmod 0755 /usr/local/bin/cadence-server /usr/local/bin/cadence-auto-setup.sh
@@ -117,7 +126,23 @@ ENV SERVICES="history,matching,frontend,worker" \
     CADENCE_SCHEMA_HELPER=/usr/local/bin/cadence-auto-setup.sh \
     CADENCE_AUTO_SETUP=true \
     CADENCE_SETUP_OPTION_REPLICATION_FACTOR=1
-USER cadence
 EXPOSE 7933 7934 7935 7939
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD /start-cadence.sh
+
+FROM runtime-base AS compact
+LABEL io.cadence.distribution=compact io.cadence.dynamodb=false
+RUN --mount=from=compact-builder,source=/src/rust/target/release,target=/compact-build,ro \
+    cd /usr/local/bin \
+    && install -m 0755 -o cadence -g cadence /compact-build/cadence-server cadence-server-real \
+    && ln cadence-server-real cadence-history \
+    && ln cadence-server-real cadence-worker \
+    && sha256sum cadence-server-real cadence-history cadence-worker > /etc/cadence/cadence-server.sha256
+USER cadence
+
+FROM runtime-base AS final
+COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-server /usr/local/bin/cadence-server-real
+COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-history /usr/local/bin/cadence-history
+COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-worker /usr/local/bin/cadence-worker
+COPY --from=builder /cadence-server.sha256 /etc/cadence/cadence-server.sha256
+USER cadence

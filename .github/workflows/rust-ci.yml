@@ -765,7 +765,7 @@ jobs:
             esac
           fi
           if [[ "$COLOCATED_HISTORY_CHECKS" == true && ( -z "$PKG" || "$PKG" == cadence-server ) ]]; then
-            features+=(--features cadence-server/colocated-history)
+            features+=(--features cadence-server/colocated-history,cadence-server/compact-roles)
           fi
           cargo clippy --locked $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
@@ -801,7 +801,7 @@ jobs:
             esac
           fi
           if [[ "$COLOCATED_HISTORY_CHECKS" == true && ( -z "$PKG" || "$PKG" == cadence-server ) ]]; then
-            features+=(--features cadence-server/colocated-history)
+            features+=(--features cadence-server/colocated-history,cadence-server/compact-roles)
           fi
           test_args=()
           if [[ "$COLOCATED_HISTORY_CHECKS" == true ]]; then test_args=(-- --show-output); fi
@@ -809,6 +809,38 @@ jobs:
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
           exit "$result"
+      - name: Verify the compact role entry points with co-location compiled in
+        if: inputs.colocated_history_checks == true
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/compact-colocation-evidence"
+          mkdir -p "$evidence"
+          status=0
+          cargo build --locked -p cadence-server --features compact-roles,colocated-history \
+            > "$evidence/build.log" 2>&1 || status=$?
+          echo "$status" > "$evidence/build.exit"
+          test "$status" = 0
+          binary="${CARGO_TARGET_DIR:-$PWD/target}/debug/cadence-server"
+          for role in cadence-server cadence-history cadence-worker; do
+            ln -s "$binary" "$evidence/$role"
+            "$evidence/$role" --help > "$evidence/$role-help.log"
+            grep -q "Usage: $role " "$evidence/$role-help.log"
+          done
+          sha256sum "$binary" > "$evidence/binary.sha256"
+          if CADENCE_COLOCATED_HISTORY=1 "$binary" start --services frontend,matching > "$evidence/rejected-topology.log" 2>&1; then
+            exit 1
+          fi
+          grep -q 'requires --services=frontend,matching,history' "$evidence/rejected-topology.log"
+      - uses: actions/upload-artifact@v5
+        if: always() && inputs.colocated_history_checks == true
+        with:
+          name: compact-colocation-evidence
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/compact-colocation-evidence/*.log
+            ${{ runner.temp }}/compact-colocation-evidence/*.exit
+            ${{ runner.temp }}/compact-colocation-evidence/*.sha256
       - name: Verify DynamoDB persistence across a database restart
         if: github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_local == true && (inputs.package == '' || inputs.package == 'cadence-persistence')
         working-directory: rust
