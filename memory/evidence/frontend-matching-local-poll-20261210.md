@@ -54,7 +54,7 @@ The qualifying runs below are at
 are pending.
 
 - [Paired SQLite SDK benchmark and crash/recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247)
-- [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48504876065)
+- [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48504876065) passed. Clippy and tests both exited 0. The 59 workspace suites reported 4,092 passed, 45 ignored and zero failed. The separate Worker SQL queue check also passed. [CI logs](https://github.com/auenkr/cadence-rust/actions/runs/48504876065/artifacts/16384778752)
 - [Co-located mixed SDK gate with Go History and Go Worker](https://github.com/auenkr/cadence-rust/actions/runs/48504881470)
 - [Co-located network-only mixed control](https://github.com/auenkr/cadence-rust/actions/runs/48507051075)
 
