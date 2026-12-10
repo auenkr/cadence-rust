@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/local-poll-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/local-poll-target
       CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v5
