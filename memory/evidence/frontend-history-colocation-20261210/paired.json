@@ -1,0 +1,344 @@
+[
+  {
+    "path": "echo",
+    "binary_source": "b680e49839057ec20d99c22a786308a4c5756ddf",
+    "binaries": [
+      "8c0435197f82ddffb9554e8778363f13c4d8e238c1333af2ce9d25ed2e3f511c  cadence-server",
+      "6cd9982fc5d1a1178f848742186433153398fb2e76321db20bf07da60ab0628a  cadence-worker"
+    ],
+    "cells": [
+      {
+        "mode": "network",
+        "conditions": {
+          "shape": "echo",
+          "requests": 6000,
+          "warmup": 200,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 6000,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {},
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 140.6181607556139,
+          "middle_half_per_second": 146.87199958129494,
+          "p50_ms": 814.883964,
+          "p95_ms": 1683.98272,
+          "p99_ms": 1955.16237,
+          "total_cpu_ms": 9.472396833333333,
+          "user_cpu_ms": 6.274711000000001,
+          "system_cpu_ms": 3.1971843333333334,
+          "peak_memory_mib": 422.73828125
+        }
+      },
+      {
+        "mode": "local",
+        "conditions": {
+          "shape": "echo",
+          "requests": 6000,
+          "warmup": 200,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 6000,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {
+          "StartWorkflowExecution": 6201,
+          "RespondDecisionTaskCompleted": 12400,
+          "RespondActivityTaskCompleted": 6200,
+          "PollMutableState": 6840,
+          "RecordDecisionTaskStarted": 12400,
+          "RecordActivityTaskStarted": 444
+        },
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 163.02834299303365,
+          "middle_half_per_second": 167.71210195493995,
+          "p50_ms": 697.412718,
+          "p95_ms": 1450.466587,
+          "p99_ms": 1910.741798,
+          "total_cpu_ms": 7.874941999999999,
+          "user_cpu_ms": 5.441174333333333,
+          "system_cpu_ms": 2.4336503333333335,
+          "peak_memory_mib": 417.015625
+        }
+      },
+      {
+        "mode": "local",
+        "conditions": {
+          "shape": "echo",
+          "requests": 6000,
+          "warmup": 200,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 6000,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {
+          "StartWorkflowExecution": 6201,
+          "RespondDecisionTaskCompleted": 12400,
+          "RespondActivityTaskCompleted": 6200,
+          "PollMutableState": 6840,
+          "RecordDecisionTaskStarted": 12402,
+          "RecordActivityTaskStarted": 378
+        },
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 157.86172103109323,
+          "middle_half_per_second": 159.9560490768734,
+          "p50_ms": 747.972851,
+          "p95_ms": 1648.732435,
+          "p99_ms": 2104.741203,
+          "total_cpu_ms": 7.820189666666667,
+          "user_cpu_ms": 5.363650833333333,
+          "system_cpu_ms": 2.4565513333333335,
+          "peak_memory_mib": 456.96484375
+        }
+      },
+      {
+        "mode": "network",
+        "conditions": {
+          "shape": "echo",
+          "requests": 6000,
+          "warmup": 200,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 6000,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {},
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 118.3356025062441,
+          "middle_half_per_second": 116.35924171795016,
+          "p50_ms": 1078.789387,
+          "p95_ms": 1910.9964690000002,
+          "p99_ms": 2674.946904,
+          "total_cpu_ms": 10.215796833333334,
+          "user_cpu_ms": 6.820244333333333,
+          "system_cpu_ms": 3.3954615,
+          "peak_memory_mib": 429.515625
+        }
+      }
+    ],
+    "paired_delta_pct": [
+      {
+        "full_per_second": 15.936904676464469,
+        "middle_half_per_second": 14.189295735781027,
+        "p50_ms": -14.415702258192919,
+        "p95_ms": -13.866896033232457,
+        "p99_ms": -2.2719633254807414,
+        "total_cpu_ms": -16.86431492937348,
+        "user_cpu_ms": -13.284064663164052,
+        "system_cpu_ms": -23.881450688955162,
+        "peak_memory_mib": -1.3537113868842487
+      },
+      {
+        "full_per_second": 33.40171316807508,
+        "middle_half_per_second": 37.46742133693175,
+        "p50_ms": -30.66553490296805,
+        "p95_ms": -13.723941318281952,
+        "p99_ms": -21.31652408305148,
+        "total_cpu_ms": -23.450027499078598,
+        "user_cpu_ms": -21.356910820350382,
+        "system_cpu_ms": -27.651916143554168,
+        "peak_memory_mib": 6.390738113427186
+      }
+    ],
+    "median_paired_delta_pct": {
+      "full_per_second": 24.66930892226977,
+      "middle_half_per_second": 25.82835853635639,
+      "p50_ms": -22.540618580580485,
+      "p95_ms": -13.795418675757205,
+      "p99_ms": -11.79424370426611,
+      "total_cpu_ms": -20.15717121422604,
+      "user_cpu_ms": -17.32048774175722,
+      "system_cpu_ms": -25.766683416254665,
+      "peak_memory_mib": 2.5185133632714685
+    }
+  },
+  {
+    "path": "activities",
+    "binary_source": "b680e49839057ec20d99c22a786308a4c5756ddf",
+    "binaries": [
+      "8c0435197f82ddffb9554e8778363f13c4d8e238c1333af2ce9d25ed2e3f511c  cadence-server",
+      "6cd9982fc5d1a1178f848742186433153398fb2e76321db20bf07da60ab0628a  cadence-worker"
+    ],
+    "cells": [
+      {
+        "mode": "network",
+        "conditions": {
+          "shape": "activities",
+          "requests": 1500,
+          "warmup": 100,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 1500,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {},
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 27.970398427308243,
+          "middle_half_per_second": 27.88199174584974,
+          "p50_ms": 4545.318337000001,
+          "p95_ms": 6442.15945,
+          "p99_ms": 7089.742775000001,
+          "total_cpu_ms": 56.009083333333336,
+          "user_cpu_ms": 36.07954866666667,
+          "system_cpu_ms": 19.926924666666665,
+          "peak_memory_mib": 406.9609375
+        }
+      },
+      {
+        "mode": "local",
+        "conditions": {
+          "shape": "activities",
+          "requests": 1500,
+          "warmup": 100,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 1500,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {
+          "StartWorkflowExecution": 1601,
+          "RespondDecisionTaskCompleted": 11924,
+          "RespondActivityTaskCompleted": 16000,
+          "PollMutableState": 1790,
+          "RecordDecisionTaskStarted": 11924,
+          "RecordActivityTaskStarted": 7238
+        },
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 31.9530196527781,
+          "middle_half_per_second": 32.44876523532008,
+          "p50_ms": 4043.832808,
+          "p95_ms": 5854.543702,
+          "p99_ms": 6315.018309,
+          "total_cpu_ms": 43.65464533333333,
+          "user_cpu_ms": 29.545984,
+          "system_cpu_ms": 14.107488666666667,
+          "peak_memory_mib": 401.01171875
+        }
+      },
+      {
+        "mode": "local",
+        "conditions": {
+          "shape": "activities",
+          "requests": 1500,
+          "warmup": 100,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 1500,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {
+          "StartWorkflowExecution": 1601,
+          "RespondDecisionTaskCompleted": 11855,
+          "RespondActivityTaskCompleted": 16000,
+          "PollMutableState": 1790,
+          "RecordDecisionTaskStarted": 11855,
+          "RecordActivityTaskStarted": 7316
+        },
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 33.444037192965006,
+          "middle_half_per_second": 33.06460844620121,
+          "p50_ms": 3875.277112,
+          "p95_ms": 5479.53086,
+          "p99_ms": 5949.926418999999,
+          "total_cpu_ms": 42.888116,
+          "user_cpu_ms": 29.026269333333335,
+          "system_cpu_ms": 13.860208666666665,
+          "peak_memory_mib": 402.18359375
+        }
+      },
+      {
+        "mode": "network",
+        "conditions": {
+          "shape": "activities",
+          "requests": 1500,
+          "warmup": 100,
+          "concurrency": 128,
+          "payload_bytes": 1024,
+          "transport": "tchannel",
+          "sticky_execution": false,
+          "target_rate": 0
+        },
+        "successes": 1500,
+        "errors": 0,
+        "typed_dispatches_including_warmup": {},
+        "throttled_us": 0,
+        "metrics": {
+          "full_per_second": 28.557009830381336,
+          "middle_half_per_second": 28.983685724502095,
+          "p50_ms": 4445.394654000001,
+          "p95_ms": 6305.277976,
+          "p99_ms": 6866.458955,
+          "total_cpu_ms": 54.17563533333333,
+          "user_cpu_ms": 34.464452,
+          "system_cpu_ms": 19.709973333333334,
+          "peak_memory_mib": 412.26171875
+        }
+      }
+    ],
+    "paired_delta_pct": [
+      {
+        "full_per_second": 14.238700373969348,
+        "middle_half_per_second": 16.37893566247868,
+        "p50_ms": -11.033012251700525,
+        "p95_ms": -9.121409560888782,
+        "p99_ms": -10.927398787045561,
+        "total_cpu_ms": -22.05791858165864,
+        "user_cpu_ms": -18.10877604658876,
+        "system_cpu_ms": -29.203884178548766,
+        "peak_memory_mib": -1.4618648134994583
+      },
+      {
+        "full_per_second": 17.113232063198858,
+        "middle_half_per_second": 14.080068216614716,
+        "p50_ms": -12.824902767339319,
+        "p95_ms": -13.096125486347631,
+        "p99_ms": -13.347964970104453,
+        "total_cpu_ms": -20.835047459772603,
+        "user_cpu_ms": -15.779106734866023,
+        "system_cpu_ms": -29.67921147195871,
+        "peak_memory_mib": -2.444593941576101
+      }
+    ],
+    "median_paired_delta_pct": {
+      "full_per_second": 15.675966218584103,
+      "middle_half_per_second": 15.229501939546697,
+      "p50_ms": -11.928957509519922,
+      "p95_ms": -11.108767523618207,
+      "p99_ms": -12.137681878575007,
+      "total_cpu_ms": -21.446483020715622,
+      "user_cpu_ms": -16.94394139072739,
+      "system_cpu_ms": -29.441547825253735,
+      "peak_memory_mib": -1.9532293775377796
+    }
+  }
+]

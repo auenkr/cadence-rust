@@ -117,3 +117,67 @@ accounted for about 0.47–0.50 stack CPU-ms per completed workflow. That
 estimate excludes unattributed wakeups and overlaps with some shared HTTP/2
 frames. Use the paired measurements to quantify the actual removed work.
 [Stock three-role CPU and wire attribution](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md)
+
+## Paired release results
+
+Both paired workload jobs passed. Each pair uses two service CPUs and
+the same loaded ELF in both cells. Echo ran on an AMD EPYC 9V74 and
+ten activities on an AMD EPYC 7763. The four echo cells completed 24,000
+measured SDK workflows and the four activity cells completed 6,000,
+with zero errors, no cgroup CPU throttling and no OOM. Both stores
+retained their on-disk inode, WAL mode and schema 0.1 within each cell.
+
+| Workload | Pair | Full workflows/s, gRPC → typed | Middle-half workflows/s | p95 ms | p99 ms | Stack CPU-ms per completion | Peak cgroup MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo | 1 | 140.62 → 163.03 | 146.87 → 167.71 | 1,684 → 1,451 | 1,955 → 1,911 | 9.472 → 7.875 | 422.74 → 417.02 |
+| Echo | 2 | 118.34 → 157.86 | 116.36 → 159.96 | 1,911 → 1,649 | 2,675 → 2,105 | 10.216 → 7.820 | 429.52 → 456.96 |
+| Ten activities | 1 | 27.97 → 31.95 | 27.88 → 32.45 | 6,442 → 5,855 | 7,090 → 6,315 | 56.009 → 43.655 | 406.96 → 401.01 |
+| Ten activities | 2 | 28.56 → 33.44 | 28.98 → 33.06 | 6,305 → 5,480 | 6,867 → 5,950 | 54.176 → 42.888 | 412.26 → 402.18 |
+
+Median paired full throughput improved 24.67% for echo and 15.68%
+for ten activities. Middle-half throughput improved 25.83% and 15.23%.
+CPU per workflow fell 20.16% and 21.45%, respectively. Both the user
+CPU component (−17.32% and −16.94%) and system CPU component (−25.77%
+and −29.44%) fell. Median paired p99 fell 11.79% for echo and 12.14%
+for ten activities. Echo peak memory changed +2.52% and the ten-activity
+peak changed −1.95%.
+
+| RPC | Echo typed calls per completed workflow | Ten-activity typed calls per completed workflow |
+| --- | ---: | ---: |
+| StartWorkflowExecution | 1.00 | 1.00 |
+| RespondDecisionTaskCompleted | 2.00 | 7.41–7.45 |
+| RespondActivityTaskCompleted | 1.00 | 10.00 |
+| PollMutableState | 1.10 | 1.12 |
+| RecordDecisionTaskStarted | 2.00 | 7.41–7.45 |
+| RecordActivityTaskStarted | 0.061–0.072 | 4.52–4.57 |
+
+Counter snapshots include successful warmups and SDK follow-up calls.
+The most frequent Frontend-side call in the ten-activity workload was
+activity completion. Matching provided two decision-start calls per echo,
+with the optional activity-start path contributing relatively few.
+The stock wire capture was consistent with this distribution.
+[Echo artifact, ZIP SHA-256 `2e1e62d5373b5a423612c002923af27c047c7bfe1e5922549f712a12249d283d`](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16442816094) · [Activities artifact, ZIP SHA-256 `1ed547384402f6ec0cdefe0cf07f949acf02475b67717a985a2361cadbb54188`](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16440928976)
+
+The echo gate passed SIGKILL and reopened both original SQLite files
+with their inodes and WAL modes unchanged. The same live Cadence and
+Worker SHA-256s were verified after restart. A previously queued signal
+advanced the existing SDK workflow from one to two completed decisions.
+The restarted cluster also finished 20 new echo workflows with zero
+errors and exercised all six typed methods again.
+[Recovery evidence](frontend-history-colocation-20261210/) · [Machine-readable paired results](frontend-history-colocation-20261210/paired.json)
+
+The best observed throughput was 163.03 durable echoes per second,
+about 4.18% of 3,899 workflows/s. The fastest typed stack CPU cost was
+7.82 ms per workflow. At two fully occupied CPUs, the target permits
+0.513 ms per completion, roughly one fifteenth of the measured typed
+cost. Co-location removes a material cost across both shapes. Reaching
+the target still requires larger reductions in per-workflow work.
+
+The first diagnostic recorder kept waiting after the workload ended.
+The replay at [48623019216](https://github.com/auenkr/cadence-rust/actions/runs/48623019216)
+uses the original immutable release artifact, performs a hosted perf
+preflight and signals both attached recorders at the SDK end marker.
+The [mixed local and remote ownership gate](https://github.com/auenkr/cadence-rust/actions/runs/48622852740)
+uses that release artifact to test a co-located Rust History owner
+alongside a separate Go History owner and exercise handoff across a Go
+History kill and restart.

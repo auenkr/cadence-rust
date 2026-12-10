@@ -1,0 +1,6 @@
+local_history_calls method=StartWorkflowExecution count=26
+local_history_calls method=RespondDecisionTaskCompleted count=51
+local_history_calls method=RespondActivityTaskCompleted count=25
+local_history_calls method=PollMutableState count=69
+local_history_calls method=RecordDecisionTaskStarted count=51
+local_history_calls method=RecordActivityTaskStarted count=2

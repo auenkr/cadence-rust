@@ -1,0 +1,1 @@
+Workflow signal_counter_e04e5b48-590e-47a8-83cb-b905eec65ace run 147977f6-2147-4dca-9a5f-a21e52154fb5 completed decisions 1 -> 2 after SIGKILL
