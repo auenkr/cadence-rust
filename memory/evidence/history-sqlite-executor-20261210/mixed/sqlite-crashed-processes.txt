@@ -1,0 +1,1 @@
+22045 /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history --root /tmp/cadence-sqlite --env development --zone sqlite start --services history

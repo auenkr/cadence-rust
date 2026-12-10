@@ -1,0 +1,7 @@
+  4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,                        
+  5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],                                                   
+  7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],                                                   
+   4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,                        
+   5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],                                                   
+   7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],                                                   
+  11  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:9, StartedEventID:10,                       
