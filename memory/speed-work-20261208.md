@@ -694,3 +694,17 @@ unconfirmed, so the implementation remains on its experiment branch.
 [Codec and workflow results](evidence/history-codec-hotpath-20261210.md) ·
 [Echo benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) ·
 [Activity benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48510961387)
+
+The low-end SQLite kernel diagnostic measured about 12.3 History
+workflow-WAL sync calls per completion in both observed saturation cells.
+Their summed syscall time was 4.85–4.86 ms per completion with tracing
+enabled, including descheduling. The observer reduced throughput about
+6% against adjacent same-binary controls. At 3,899 workflows/s, keeping
+the observed call count would require about 48,000 History workflow-WAL
+sync calls/s. A single serialized sync stream would have roughly 21 µs
+wall time per call even if every other phase were free. This conditional
+budget identifies a second scaling constraint beyond the stack CPU bound.
+It motivates testing whether storage work can be amortized while retaining
+the current durability and acknowledgment guarantees.
+[Kernel observation](https://github.com/auenkr/cadence-rust/actions/runs/48521447226/artifacts/16392333889) ·
+[Low/high concurrency control](https://github.com/auenkr/cadence-rust/actions/runs/48525964117/artifacts/16398317976)
