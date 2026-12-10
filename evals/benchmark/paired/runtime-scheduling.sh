@@ -1,0 +1,267 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+out=$root/out
+binaries=$RUNNER_TEMP/local-history-bin/release
+container=cadence-runtime-scheduling
+data=$(mktemp -d "$RUNNER_TEMP/cadence-runtime-scheduling.XXXXXX")
+cell=$out
+sampler=
+sdk_pid=
+domain=benchmark
+shape=${1:?workflow shape required}
+cleanup() {
+    status=$?
+    if [[ -n "$sampler" ]]; then kill "$sampler" 2>/dev/null || true; fi
+    if [[ -n "$sdk_pid" ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
+    if (( status != 0 )); then
+        docker logs --tail 80 "$container" > "$cell/container.log" 2>&1 || true
+        tail -n 40 "$cell"/*.log || true
+    fi
+    docker rm -f "$container" >/dev/null 2>&1 || true
+    rm -rf "$data"
+}
+trap cleanup EXIT
+
+read -r server_cpus driver_cpus < <(python3 - <<'PY'
+import os
+
+cpus = sorted(os.sched_getaffinity(0))
+assert len(cpus) >= 3
+print(",".join(map(str, cpus[:2])), ",".join(map(str, cpus[2:])))
+PY
+)
+printf 'server=%s\ndriver=%s\n' "$server_cpus" "$driver_cpus" > "$out/cpu-affinity.txt"
+
+cli() {
+    timeout 15 taskset -c "$driver_cpus" "$out/cadence-cli" \
+        --address 127.0.0.1:7833 --transport grpc --domain "$domain" "$@"
+}
+
+create_schema() {
+    mkdir -p "$work"
+    cp -r "$root/go/config" "$work/config"
+    # Both layouts use the already-qualified single History seed.
+    sed -i 's/^  bootstrapHosts:.*/  bootstrapHosts: ["127.0.0.1:7934"]/' "$work/config/development.yaml"
+    # Keep both service links on their normal gRPC transport.
+    printf '\nsystem.enableGRPCOutbound:\n  - value: true\n' >> "$work/config/dynamicconfig/development.yaml"
+    cp "$work/config/dynamicconfig/development.yaml" "$cell/dynamicconfig.yaml"
+    cp "$work/config/development.yaml" "$work/config/development_sqlite.yaml" "$cell/"
+    (
+        cd "$work"
+        for schema in cadence visibility; do
+            db=cadence.db
+            if [[ "$schema" == visibility ]]; then db=cadence_visibility.db; fi
+            "$out/cadence-sql-tool" -pl sqlite --db "$db" setup -v 0.0
+            "$out/cadence-sql-tool" -pl sqlite --db "$db" update-schema -d "$root/go/schema/sqlite/$schema/versioned"
+        done
+    ) > "$cell/schema.log" 2>&1
+}
+
+check_databases() {
+    python3 - "$work" <<'PY'
+import sqlite3
+import sys
+from pathlib import Path
+
+for name in ("cadence.db", "cadence_visibility.db"):
+    path = Path(sys.argv[1]) / name
+    with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+        journal = db.execute("pragma journal_mode").fetchone()[0]
+        schema = db.execute("select curr_version from schema_version").fetchone()[0]
+    assert journal == "wal" and schema != "0.0", (name, journal, schema)
+    print(name, path.stat().st_ino, journal, schema)
+PY
+}
+
+start_cluster() {
+    local mode=$1 phase=$2
+    docker run -d --name "$container" --network host --cpuset-cpus "$server_cpus" \
+        --memory 896m --memory-swap 896m --pids-limit 2048 --user "$(id -u):$(id -g)" \
+        -e TOKIO_WORKER_THREADS=2 -e "PROBE_LAYOUT=$mode" \
+        -e RUST_LOG=warn,cadence_history::launcher=info \
+        -v "$binaries:/binaries:ro" -v "$work:/work" -v "$cell:/evidence" -w /work \
+        --entrypoint /bin/bash cadence-runtime-scheduling-ci -euc '
+            phase=$1
+            common=(--root /work --env development --zone sqlite start --services)
+            wait_port() {
+                for ((attempt = 0; attempt < 60; attempt++)); do
+                    kill -0 "$2"
+                    if (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; then return; fi
+                    sleep 1
+                done
+                return 1
+            }
+            start_role() {
+                local role=$1 binary=$2 services=$3 port=$4 layout=${5:-}
+                if [[ -n "$layout" ]]; then
+                    CADENCE_RUNTIME_LAYOUT="$layout" "/binaries/$binary" "${common[@]}" "$services" > "/evidence/$phase-$role.log" 2>&1 &
+                else
+                    "/binaries/$binary" "${common[@]}" "$services" > "/evidence/$phase-$role.log" 2>&1 &
+                fi
+                local pid=$!
+                printf "%s\n" "$pid" > "/evidence/$phase-$role.pid"
+                wait_port "$port" "$pid"
+                printf "%s  %s  %s\n" "$(sha256sum "/proc/$pid/exe" | cut -d" " -f1)" "$binary" "$role"
+            }
+            {
+                case "$PROBE_LAYOUT" in
+                    split)
+                        start_role history cadence-server history 7834 split-history
+                        start_role matching cadence-server matching 7835 split-matching
+                        start_role frontend cadence-server frontend 7833
+                        ;;
+                    isolated|shared)
+                        start_role server cadence-server frontend,matching,history 7833 "$PROBE_LAYOUT"
+                        ;;
+                    *) exit 2 ;;
+                esac
+                start_role worker cadence-worker worker 7939
+            } > "/evidence/$phase-binaries.partial"
+            mv "/evidence/$phase-binaries.partial" "/evidence/$phase-binaries.sha256"
+            wait -n
+        ' launch "$phase" > "$cell/$phase-container-id.txt"
+    for ((attempt = 0; attempt < 75; attempt++)); do
+        test "$(docker inspect --format '{{.State.Running}}' "$container")" = true
+        if [[ -s "$cell/$phase-binaries.sha256" ]]; then break; fi
+        sleep 1
+    done
+    diff -u <(sort "$out/rust-binaries.sha256") <(cut -d' ' -f1-3 "$cell/$phase-binaries.sha256" | sort -u)
+    docker top "$container" -eo pid,args > "$cell/$phase-processes.txt"
+    docker inspect --format '{{json .HostConfig}}' "$container" > "$cell/$phase-container-config.json"
+    jq -e --arg cpus "$server_cpus" '.CpusetCpus == $cpus and .Memory == 939524096 and .MemorySwap == .Memory and .NanoCpus == 0' \
+        "$cell/$phase-container-config.json" > /dev/null
+    grep -q 'outbound transport to History/Matching: Grpc' "$cell/$phase-"*.log
+}
+
+register() {
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        if cli domain register --rd 1 || cli domain describe; then break; fi
+        sleep 2
+    done
+    cli domain describe
+}
+
+run_sdk() {
+    timeout 900 taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 \
+        -domain "$domain" -payload-bytes 1024 "$@"
+}
+
+number=0
+modes=(split isolated shared shared isolated split)
+requests=6000
+warmup=200
+if [[ "$shape" == activities ]]; then
+    requests=1500
+    warmup=100
+fi
+for mode in "${modes[@]}"; do
+    number=$((number + 1))
+    cell=$out/$number-$mode
+    work=$data/$number
+    mkdir -p "$cell"
+    create_schema
+    start_cluster "$mode" initial
+    register > "$cell/domain.log" 2>&1
+    check_databases > "$cell/db-before.txt"
+    prefix=$cell/measurement
+    taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
+        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency 128 \
+        -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
+        -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
+    sdk_pid=$!
+    taskset -c "$driver_cpus" python3 "$root/evals/benchmark/paired/runtime-scheduling.py" \
+        "$container" "$server_cpus" "$driver_cpus" "$sdk_pid" "$cell" > "$cell/resources.log" 2>&1 &
+    sampler=$!
+    wait "$sdk_pid"
+    sdk_pid=
+    wait "$sampler"
+    sampler=
+    jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
+    check_databases > "$cell/db-after.txt"
+    cmp "$cell/db-before.txt" "$cell/db-after.txt"
+    test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' "$container")" = "true false 0"
+    docker rm -f "$container"
+done
+
+python3 "$root/evals/benchmark/paired/runtime-scheduling.py" "$out" | tee "$out/report.md"
+
+if [[ "$shape" != echo ]]; then exit 0; fi
+recover() {
+    local mode=$1 restart=$2
+    cell=$out/recovery-$mode-$restart
+    domain=cadence-samples
+    work=$data/recovery-$mode-$restart
+    mkdir -p "$cell"
+    create_schema
+    start_cluster "$mode" initial
+    register > "$cell/domain.log" 2>&1
+    sdk() (
+        cd "$RUNNER_TEMP/samples"
+        exec taskset -c "$driver_cpus" "$out/signalcounter" "$@"
+    )
+    start_sdk_worker() {
+        (
+            cd "$RUNNER_TEMP/samples"
+            exec taskset -c "$driver_cpus" "$out/signalcounter" -m worker
+        ) > "$cell/$1.log" 2>&1 &
+        sdk_pid=$!
+    }
+    start_sdk_worker sdk-worker
+    sdk -m trigger > "$cell/trigger.log" 2>&1
+    [[ $(cat "$cell/trigger.log") =~ signal_counter_[0-9a-f-]+ ]]
+    workflow_id=${BASH_REMATCH[0]}
+    run_id=$(sed -nE 's/.*"RunID"[[:space:]]*:[[:space:]]*"([[:xdigit:]-]+)".*/\1/p' "$cell/trigger.log")
+    [[ "$run_id" =~ ^[[:xdigit:]-]{36}$ ]]
+    history() { cli workflow show -w "$workflow_id" -r "$run_id"; }
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        if history > "$cell/history-ready.txt" 2>&1 && grep -qi DecisionTaskCompleted "$cell/history-ready.txt"; then break; fi
+        sleep 2
+    done
+    grep -qi DecisionTaskCompleted "$cell/history-ready.txt"
+    kill "$sdk_pid"
+    wait "$sdk_pid" || true
+    sdk_pid=
+    sdk -m signal -w "$workflow_id" -sig 3 > "$cell/signal.log" 2>&1
+    history > "$cell/history-before.txt"
+    grep -qi WorkflowExecutionSignaled "$cell/history-before.txt"
+    before=$(grep -ci DecisionTaskCompleted "$cell/history-before.txt")
+    test "$before" = "$(grep -ci DecisionTaskCompleted "$cell/history-ready.txt")"
+    test "$(grep -ci DecisionTaskScheduled "$cell/history-before.txt")" -gt "$before"
+    check_databases > "$cell/db-before.txt"
+    if [[ "$restart" == crash ]]; then
+        docker kill --signal KILL "$container"
+        test "$(docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' "$container")" = '137 false'
+        docker rm "$container"
+    else
+        # Keep the container supervisor and Worker alive while the service drains.
+        pid=$(cat "$cell/initial-server.pid")
+        docker exec "$container" kill -TERM "$pid"
+        status=$(timeout 120 docker wait "$container")
+        test "$status" = 0
+        grep -q 'History shutdown complete' "$cell/initial-server.log"
+        docker rm "$container"
+    fi
+    start_cluster "$mode" restarted
+    check_databases > "$cell/db-after.txt"
+    cmp "$cell/db-before.txt" "$cell/db-after.txt"
+    start_sdk_worker sdk-worker-restarted
+    after=0
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        if history > "$cell/history-after.txt" 2>&1; then
+            after=$(grep -ci DecisionTaskCompleted "$cell/history-after.txt" || true)
+            if (( after > before )); then break; fi
+        fi
+        sleep 2
+    done
+    test "$after" -gt "$before"
+    printf 'Workflow %s run %s completed decisions %s -> %s after restart\n' \
+        "$workflow_id" "$run_id" "$before" "$after" | tee "$cell/result.txt"
+    run_sdk -shape echo -label restarted -requests 20 -warmup 5 -concurrency 4 -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1
+    jq -e '.successful == 20 and .failed == 0' "$cell/sdk.json"
+    docker rm -f "$container"
+}
+recover split crash
+recover isolated crash
+recover shared crash
+recover shared graceful

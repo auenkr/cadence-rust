@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Sample the benchmark cgroup and its service processes over the SDK window."""
+import collections
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from collect_resources import _container_cgroups, extra_snapshot
+
+
+def numeric_fields(text, separator):
+    return dict(line.split(separator, 1) for line in text.splitlines() if separator in line)
+
+
+def affinity(mask):
+    result = set()
+    for item in mask.strip().split(","):
+        first, _, last = item.partition("-")
+        result.update(range(int(first), int(last or first) + 1))
+    return result
+
+
+def process_roles(container):
+    top = subprocess.check_output(["docker", "top", container, "-eo", "pid,args"], text=True)
+    roles = {}
+    for line in top.splitlines()[1:]:
+        pid, executable, *args = line.split()
+        if not executable.startswith("/binaries/cadence-"):
+            continue
+        role = args[-1] if args[-1] != "frontend,matching,history" else "server"
+        assert role not in roles, top
+        roles[role] = Path("/proc") / pid
+    assert set(roles) in ({"frontend", "matching", "history", "worker"}, {"server", "worker"}), top
+    return roles
+
+
+def sample_process(proc, cpus, counters=False):
+    stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    ticks = tuple(int(stat[i]) for i in (11, 12))
+    threads = {}
+    for thread in (proc / "task").iterdir():
+        try:
+            status = numeric_fields((thread / "status").read_text(), ":")
+            allowed = affinity(status["Cpus_allowed_list"])
+            assert allowed == cpus, (thread, allowed, cpus)
+            if not counters:
+                continue
+            sched = numeric_fields((thread / "sched").read_text(), ":")
+        except FileNotFoundError:
+            continue
+        tid = int(thread.name)
+        switches = int(status["voluntary_ctxt_switches"]) + int(status["nonvoluntary_ctxt_switches"])
+        migrations = int(sched["se.nr_migrations"])
+        runnable = int(status["State"].strip().startswith("R"))
+        tokio = int(status["Name"].strip().startswith("tokio-runtime"))
+        threads[tid] = (switches, migrations, runnable, tokio)
+    return ticks, threads
+
+
+class ProcessSamples:
+    def __init__(self, proc, cpus):
+        self.proc = proc
+        self.cpus = cpus
+        self.previous_cpu, self.previous_threads = sample_process(proc, cpus, counters=True)
+        self.initial_cpu = self.previous_cpu
+        self.counters = collections.Counter()
+        self.peaks = collections.Counter()
+        self.runnable = 0
+        self.samples = 0
+
+    def sample(self):
+        self.previous_cpu, threads = sample_process(self.proc, self.cpus, counters=True)
+        for tid, (switches, migrations, _, _) in threads.items():
+            before = self.previous_threads.get(tid)
+            self.counters["context_switches_observed"] += switches - (before[0] if before else 0)
+            self.counters["migrations_observed"] += migrations - (before[1] if before else 0)
+        self.runnable += sum(row[2] for row in threads.values())
+        self.peaks["threads"] = max(self.peaks["threads"], len(threads))
+        self.peaks["tokio_threads"] = max(self.peaks["tokio_threads"], sum(row[3] for row in threads.values()))
+        self.samples += 1
+        self.previous_threads = threads
+
+    def report(self):
+        hz = os.sysconf("SC_CLK_TCK")
+        cpu = [(after - before) / hz for after, before in zip(self.previous_cpu, self.initial_cpu)]
+        return {
+            **self.counters,
+            **self.peaks,
+            "user_cpu_seconds": cpu[0],
+            "system_cpu_seconds": cpu[1],
+            "runnable_average": self.runnable / self.samples,
+            "samples": self.samples,
+        }
+
+
+def collect(container, server_mask, driver_mask, sdk_pid, cell):
+    roles = process_roles(container)
+    cgroups = _container_cgroups()
+    cgroup, version = cgroups[container]
+    assert version == "v2"
+    server_cpus, driver_cpus = affinity(server_mask), affinity(driver_mask)
+    assert len(server_cpus) == 2 and not server_cpus & driver_cpus
+    assert os.sched_getaffinity(0) == driver_cpus
+    effective = (cgroup / "cpuset.cpus.effective").read_text().strip()
+    memory_limit = int((cgroup / "memory.max").read_text())
+    assert affinity(effective) == server_cpus
+    assert memory_limit == 896 * 2**20
+    assert (cgroup / "memory.swap.max").read_text().strip() == "0"
+    assert (cgroup / "cpu.max").read_text().split()[0] == "max"
+    deadline = time.monotonic() + 900
+    start = cell / "measurement.start"
+    end = cell / "measurement.end"
+    while not start.exists():
+        assert time.monotonic() < deadline, "SDK did not reach the measurement window"
+        time.sleep(0.05)
+    sdk_proc = Path("/proc") / sdk_pid
+    sample_process(sdk_proc, driver_cpus)
+    samples = {role: ProcessSamples(proc, server_cpus) for role, proc in roles.items()}
+    selected = {container: (cgroup, version)}
+    before = extra_snapshot(selected)[container]
+    memory_peak = before["memory_bytes"]
+    (cell / "measurement.ready").touch()
+    while not end.exists():
+        assert time.monotonic() < deadline, "SDK did not close the measurement window"
+        for process in samples.values():
+            process.sample()
+        memory_peak = max(memory_peak, int((cgroup / "memory.current").read_text()))
+        time.sleep(0.1)
+    after = extra_snapshot(selected)[container]
+    for process in samples.values():
+        process.sample()
+    delta = {k: after[k] - before[k] for k in ("usage_usec", "user_usec", "system_usec", "nr_throttled")}
+    assert delta["nr_throttled"] == 0, delta
+    data = {
+        "cpuset_effective": effective,
+        "sdk_mask": driver_mask,
+        "memory_limit_bytes": memory_limit,
+        "memory_peak_sample_bytes": max(memory_peak, after["memory_bytes"]),
+        "stack_cpu": delta,
+        "processes": {role: process.report() for role, process in samples.items()},
+    }
+    (cell / "resources.json").write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
+def report(out):
+    print("| Cell | Full/s | Middle half/s | p95 ms | p99 ms | Stack CPU ms/success | Switches/success‡ | Migrations/success‡ | Mean runnable | Peak Tokio threads† | Peak MiB |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for cell in sorted(out.glob("[1-6]-*")):
+        def read(filename):
+            return json.loads((cell / filename).read_text())
+
+        sdk = read("sdk.json")
+        resources = read("resources.json")
+        completions = sorted(
+            row["start_unix_nano"] + row["latency_ms"] * 1e6 for row in read("sdk-samples.json")
+        )
+        lo, hi = len(completions) // 4, len(completions) * 3 // 4
+        middle = (hi - lo) * 1e9 / (completions[hi] - completions[lo])
+        cpu = resources["stack_cpu"]["usage_usec"] / 1000 / sdk["successful"]
+        processes = list(resources["processes"].values())
+        switches = sum(p["context_switches_observed"] for p in processes) / sdk["successful"]
+        migrations = sum(p["migrations_observed"] for p in processes) / sdk["successful"]
+        runnable = sum(p["runnable_average"] for p in processes)
+        tokio = sum(p["tokio_threads"] for p in processes)
+        memory = resources["memory_peak_sample_bytes"] / 2**20
+        latencies = sdk["latency_ms"]
+        print(f"| {cell.name} | {sdk['successful_workflows_per_second']:.2f} | {middle:.2f} | "
+              f"{latencies['p95']:.1f} | {latencies['p99']:.1f} | {cpu:.3f} | {switches:.3f} | "
+              f"{migrations:.3f} | {runnable:.2f} | {tokio} | {memory:.2f} |")
+    print("\n‡ Sampled thread counters are lower bounds when threads exit between samples. "
+          "Runnable counts are sample averages. † Sum of per-process peaks includes Tokio blocking threads.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        report(Path(sys.argv[1]))
+    else:
+        collect(*sys.argv[1:5], Path(sys.argv[5]))

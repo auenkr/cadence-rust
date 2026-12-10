@@ -144,11 +144,11 @@ jobs:
             git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
             git -C "$RUNNER_TEMP/samples" checkout -q "$(cat out/samples-head.txt)"
           fi
-          docker build -t cadence-local-history-ci - <<'DOCKER'
+          docker build -t cadence-runtime-scheduling-ci - <<'DOCKER'
           FROM ubuntu:24.04
           RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
           DOCKER
-          docker image inspect cadence-local-history-ci --format '{{.Id}}' > out/image.txt
+          docker image inspect cadence-runtime-scheduling-ci --format '{{.Id}}' > out/image.txt
       - name: Measure alternating cells
         env:
           SHAPE: ${{ matrix.shape }}
