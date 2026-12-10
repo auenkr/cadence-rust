@@ -12,12 +12,16 @@ Each benchmark job alternates split, isolated, shared, shared, isolated, split. 
 | --- | --- | --- | --- |
 | [48639231016](https://github.com/auenkr/cadence-rust/actions/runs/48639231016) | `a3fbfa3ac` | Initial release checkpoint | Cancelled after finding a stale launcher name reference in the source |
 | [48639288879](https://github.com/auenkr/cadence-rust/actions/runs/48639288879) | `694646f73` | Immutable release binary inputs | In progress |
-
 | [48639997676](https://github.com/auenkr/cadence-rust/actions/runs/48639997676) | `0c69642e3` | Hosted formatting | Passed, patch applied at `00e8758a1` |
-| [48640072582](https://github.com/auenkr/cadence-rust/actions/runs/48640072582) | `f1f173259` | Runner preflight and feature-enabled Clippy | In progress |
+| [48640072582](https://github.com/auenkr/cadence-rust/actions/runs/48640072582) | `f1f173259` | Runner preflight and feature-enabled Clippy | Failed only on an unused import |
 | [48640102996](https://github.com/auenkr/cadence-rust/actions/runs/48640102996) | `f1f173259`, Rust `694646f73` | Normal mixed MySQL SDK gate with pinned Go History and Worker and two History hosts | In progress |
 
-Reproduction after the immutable release artifact is uploaded:
+| [48641149134](https://github.com/auenkr/cadence-rust/actions/runs/48641149134) | `f6076c625` | Retried runner preflight and feature-enabled Clippy | Passed, exit 0 |
+| [48641593787](https://github.com/auenkr/cadence-rust/actions/runs/48641593787) | `00cdba7f6` | Early SDK smoke with unoptimized binaries | In progress |
+
+The feature-enabled Clippy log archive SHA-256 is `031b77dfdb0df7034d5dfd9dfa7f5f4abb561eda6aec91fe16da4b25ff283177`. The retry removed the unused import and retains the release probe's executable logic. [Runner and Clippy logs](https://github.com/auenkr/cadence-rust/actions/runs/48641149134/artifacts/16452713932)
+
+The following commands replay each workload on the immutable release artifact.
 
 ```sh
 branch=t3/shared-runtime-scheduling
