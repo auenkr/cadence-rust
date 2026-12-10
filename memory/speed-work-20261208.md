@@ -487,7 +487,7 @@ and recovery, preserving both WAL database inodes, and the SDK completed
 20 fresh echo workflows. Fresh workspace CI passed 4,093 tests and the
 mixed Go/Rust gate passed all 299 single-cluster checks. The package
 evidence ZIP matched GitHub's SHA-256. Both pinned input builds passed,
-and the three-arm comparison began assembling the runtime images.
+and the three-arm comparison reached the alternating c128 measurements.
 [Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48492381062/artifacts/16376612750) ·
 [Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) ·
@@ -581,8 +581,13 @@ The package manifest records ELF SHA-256
 `587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e`
 for the size-optimized control and
 `470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04`
-for the candidate. Fresh workspace CI passed, and the paired MySQL
-measurement and native SQLite recovery were still running.
+for the candidate. Fresh workspace CI and native SQLite crash recovery
+passed, including 20 fresh TChannel SDK echo workflows. The first MySQL
+job stopped before measurement when its image layout failed the
+hard-link assertion. Workflow head `2f0a978e7` installs the executable
+and creates the role links in one image layer. The retry downloads the
+original archives, skipping the package build.
 [Build manifests](https://github.com/auenkr/cadence-rust/actions/runs/48494427966/artifacts/16379104022) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) ·
-[Benchmark and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48494427966)
+[First run and passing SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48494427966) ·
+[MySQL retry](https://github.com/auenkr/cadence-rust/actions/runs/48502444583)
