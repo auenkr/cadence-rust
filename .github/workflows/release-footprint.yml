@@ -4,6 +4,9 @@ on:
     branches: [t3/reduce-binary-size]
     paths: ['.github/workflows/release-footprint.yml', 'tests/gates/measure-release-footprint.py', 'rust/Dockerfile']
   workflow_dispatch:
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 concurrency:
@@ -30,11 +33,13 @@ jobs:
             .config.Labels["org.opencontainers.image.revision"] == $revision
           ' "$RUNNER_TEMP/published/$config"
           printf '### Published Linux amd64 v0.5.1\n\n' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 3 memory/evidence/v051-release-candidate/package/release-binary.sha256 > "$RUNNER_TEMP/published.sha256"
           python3 tests/gates/measure-release-footprint.py "$RUNNER_TEMP/published" out/published \
-            --expected memory/evidence/v051-release-candidate/package/release-binary.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+            --expected "$RUNNER_TEMP/published.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: published-footprint
           path: out/
+          if-no-files-found: error
           retention-days: 3
