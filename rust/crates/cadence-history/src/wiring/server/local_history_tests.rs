@@ -313,7 +313,11 @@ async fn local_history_metadata_wire_differential() {
         let (admitted, committed) = counts();
         let mut sibling_client = client.clone();
         let sibling = tokio::spawn(async move {
-            output(sibling_client.start_workflow_execution(defaults("held")).await)
+            output(
+                sibling_client
+                    .start_workflow_execution(defaults("held"))
+                    .await,
+            )
         });
         tokio::time::timeout(Duration::from_secs(1), async {
             while counts().0 < admitted + 1 {

@@ -81,9 +81,13 @@ PY
 
 start_cluster() {
     local opt_in=$1 phase=$2
+    local log_args=()
+    if [[ "$shape" == metadata ]]; then
+        log_args=(-e RUST_LOG=warn,cadence_history::launcher=info)
+    fi
     docker run -d --name "$container" --network host --cpuset-cpus "$server_cpus" \
         --memory 896m --memory-swap 896m --pids-limit 2048 --user "$(id -u):$(id -g)" \
-        -e CADENCE_COLOCATED_HISTORY=1 -e "CADENCE_LOCAL_HISTORY=$opt_in" \
+        -e CADENCE_COLOCATED_HISTORY=1 -e "CADENCE_LOCAL_HISTORY=$opt_in" "${log_args[@]}" \
         -v "$binaries:/binaries:ro" -v "$work:/work" -v "$cell:/evidence" -w /work \
         --entrypoint /bin/bash cadence-local-history-ci -euc '
             wait_port() {
@@ -277,7 +281,14 @@ with sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True) as db:
                 assert run_id == row["run_id"].replace("-", ""), (table, row, run_id)
         print(f"case={row['case']} persisted_runs={expected}")
 PY_PROBE
-        docker rm -f "$container"
+        pid=$(cat "$cell/initial-cadence-server.pid")
+        docker exec "$container" /bin/bash -c 'kill -TERM "$1"' stop "$pid"
+        test "$(timeout 90 docker wait "$container")" = 0
+        matching_stopped=$(grep -nm1 'Matching runtime shutdown complete ok=true' "$cell/initial-cadence-server.log" | cut -d: -f1)
+        history_stopped=$(grep -nm1 'History shutdown complete' "$cell/initial-cadence-server.log" | cut -d: -f1)
+        (( matching_stopped < history_stopped ))
+        printf 'matching_stopped_line=%s history_stopped_line=%s\n' "$matching_stopped" "$history_stopped" > "$cell/graceful-stop.txt"
+        docker rm "$container"
     done
     jq -sS 'map({case, error_type, error_code, committed: (.run_id != "")})' "$out/metadata-0/results.jsonl" > "$out/wire.json"
     jq -sS 'map({case, error_type, error_code, committed: (.run_id != "")})' "$out/metadata-1/results.jsonl" > "$out/selected.json"
