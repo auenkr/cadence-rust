@@ -165,9 +165,9 @@ const (
 )
 
 type journal struct {
-	mode durability
-	writes uint64
-	bytes uint64
+	mode    durability
+	writes  uint64
+	bytes   uint64
 	file    *os.File
 	state   view
 	offset  int64
@@ -301,4 +301,3 @@ func (j *journal) commit(op operation, frame []byte) string {
 	j.state.apply(op)
 	return "ok"
 }
-

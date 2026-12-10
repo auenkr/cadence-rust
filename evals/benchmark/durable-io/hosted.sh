@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "durable-io step failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 probe=evals/benchmark/durable-io
 evidence="$RUNNER_TEMP/durable-io-evidence"
 data="$RUNNER_TEMP/durable-io-data"
 binary="$RUNNER_TEMP/durable-io-replay"
 mkdir -p "$evidence" "$data"
 gofmt -d "$probe"/*.go > "$evidence/gofmt.diff"
+test ! -s "$evidence/gofmt.diff"
 CGO_ENABLED=0 go vet "$probe"/*.go
 CGO_ENABLED=0 go build -trimpath -o "$binary" "$probe"/*.go
 sha256sum "$binary" "$probe"/* > "$evidence/sha256.txt"
@@ -21,10 +23,15 @@ cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinit
   printf 'Probe CPU IDs: %s\n' "$cpus"
 } > "$evidence/source.txt"
 export GOMAXPROCS=2
-mount_type=$(findmnt -n -o FSTYPE -T "$data")
+mount_type=$(findmnt -rn -o FSTYPE -T "$data")
 case "$mount_type" in ext4|xfs) ;; *) exit 1 ;; esac
-device=$(findmnt -n -o MAJ:MIN -T "$data")
-export DURABLE_IO_DISK_STAT="/sys/dev/block/$device/stat"
+device=$(findmnt -rn -o MAJ:MIN -T "$data")
+block=$(readlink -f "/sys/dev/block/$device")
+if [[ -f "$block/partition" ]]; then
+  # Linux only tracks flushes on whole devices.
+  block=$(dirname "$block")
+fi
+export DURABLE_IO_DISK_STAT="$block/stat"
 test -r "$DURABLE_IO_DISK_STAT"
 {
   printf 'Block stat: %s\n' "$DURABLE_IO_DISK_STAT"
