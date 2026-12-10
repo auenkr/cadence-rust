@@ -17,12 +17,14 @@ Each cell provisions fresh workflow and visibility databases. Each pair uses the
 
 ## Candidate dispatches
 
-Candidate `8df0b173f81407ff010e7759ca07600997c4c979` defers construction of the Thrift local schedule callback until schedule redirection has selected it. The previous dispatch built the callback for every request reaching the installed workflow API, cloning the request tree, the application state, and caller headers. The redirected schedule RPC still receives the same owned callback and borrowed request context. The candidate changes two service-core files and uses the existing transport, routing, authorization, admission, deadlines and retry behavior.
+Candidate `b142df6a3ed320b0a667aaf8763f758e35734031` defers construction of the Thrift local schedule callback until schedule redirection has selected it. The previous dispatch built the callback for every request reaching the installed workflow API, cloning the request tree, the application state, and caller headers. The redirected schedule RPC still receives the same owned callback and borrowed request context. The candidate changes two service-core files and uses the existing transport, routing, authorization, admission, deadlines and retry behavior.
 
 | Workflow | Hosted run | Conclusion |
 | --- | --- | --- |
-| Four alternating release A/B pairs, same runner | [48507905070](https://github.com/auenkr/cadence-rust/actions/runs/48507905070) | Running |
-| Fresh clippy, then workspace tests | [48507904966](https://github.com/auenkr/cadence-rust/actions/runs/48507904966) | Running |
-| Fresh MySQL SDK gate with Rust Frontend and Go Matching, History, and Worker | [48507905163](https://github.com/auenkr/cadence-rust/actions/runs/48507905163) | Running |
+| Four alternating release A/B pairs, same runner | [48508200100](https://github.com/auenkr/cadence-rust/actions/runs/48508200100) | Running |
+| Fresh clippy, then workspace tests | [48508194707](https://github.com/auenkr/cadence-rust/actions/runs/48508194707) | Running |
+| Fresh MySQL SDK gate with Rust Frontend and Go Matching, History, and Worker | [48508198444](https://github.com/auenkr/cadence-rust/actions/runs/48508198444) | Running |
+
+The initial candidate `8df0b173f81407ff010e7759ca07600997c4c979` failed the workspace formatting check before clippy. The corrected candidate applies the runner's rustfmt output. The original A/B and mixed runs were cancelled to keep the comparison and validation on the corrected SHA. [Formatting check](https://github.com/auenkr/cadence-rust/actions/runs/48507904966)
 
 For A/B, use the benchmark dispatch above with `profile=0`, `repetitions=4`, `fresh_build=true`, and `control_ref=27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`. Only the Frontend runtime image varies. All other services run from the control image throughout. The SDK driver and SQLite schema tool are shared. The candidate pairs also record each service process's lifetime high-water RSS through the end of its cell, including startup and warmup. The cgroup memory peaks cover the measured interval.
