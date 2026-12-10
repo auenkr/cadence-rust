@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
         if name == Some(std::ffi::OsStr::new("cadence-history")) {
             return cadence_history::standalone::run();
         }
-        #[cfg(feature = "compact-roles")]
+        #[cfg(feature = "compact-service-roles")]
         if name == Some(std::ffi::OsStr::new("cadence-worker")) {
             return cadence_worker::launcher::run("cadence-worker");
         }

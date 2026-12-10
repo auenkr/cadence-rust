@@ -100,15 +100,27 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
 RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
         export RUSTFLAGS="$RUSTFLAGS -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe,--pack-dyn-relocs=relr"; \
     fi; \
-    if [ "$COMPACT_FEATURES" = sqlite-only ]; then \
+    case ",$COMPACT_FEATURES," in \
+      *,sqlite-only,*) \
+        set -e; \
         cargo tree --locked -p cadence-server --no-default-features --features "$COMPACT_FEATURES" \
-            --edges normal --prefix none > /tmp/compact-tree.txt && \
-        if grep -E '^(rdkafka|rdkafka-sys|rskafka|scylla|scylla-cql|scylla-cql-core|mysql|mysql_async|mysql_common|postgres|postgres-openssl|tokio-postgres) v' /tmp/compact-tree.txt; then \
-            echo 'Excluded backend client retained in SQLite-only deployment' >&2; exit 1; \
-        fi || exit 1; \
+            --edges normal --prefix none > /tmp/compact-tree.txt; \
+        reject='rdkafka|rdkafka-sys|rskafka'; \
+        case ",$COMPACT_FEATURES," in \
+          *,cassandra,*) grep -E '^scylla v' /tmp/compact-tree.txt ;; \
+          *) reject="$reject|scylla|scylla-cql|scylla-cql-core" ;; \
+        esac; \
+        case ",$COMPACT_FEATURES," in \
+          *,remote-sql,*) grep -E '^(mysql|mysql_async|postgres) v' /tmp/compact-tree.txt ;; \
+          *) reject="$reject|mysql|mysql_async|mysql_common|postgres|postgres-openssl|tokio-postgres" ;; \
+        esac; \
+        if grep -E "^($reject) v" /tmp/compact-tree.txt; then \
+            echo 'Excluded backend client retained in SQLite deployment' >&2; exit 1; \
+        fi; \
         grep -E '^(libsqlite3-sys|rusqlite|openssl|openssl-sys|native-tls) v' /tmp/compact-tree.txt; \
-        echo 'No Kafka, Cassandra, MySQL or PostgreSQL clients in the SQLite-only deployment dependency tree'; \
-    fi; \
+        echo "Excluded backend packages absent from normal dependency tree: $reject"; \
+        ;; \
+    esac; \
     cargo build --locked --release -p cadence-server --no-default-features --features "$COMPACT_FEATURES"
 
 # Go image: source of the Go tool binaries and schema/config files only.
