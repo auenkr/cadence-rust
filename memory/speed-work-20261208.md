@@ -376,3 +376,27 @@ throughput estimate. Fresh workspace, mixed Go/Rust, Go-peer SDK, and
 restart gates passed at the integrated Rust tree. The benchmark and gate
 harnesses remain on the experiment branch for reproduction.
 [Projection patch evidence](evidence/history-mysql-current-run-projection.md)
+
+## Low-end throughput and binary size, 2026-12-10
+
+The objective now includes a smaller binary footprint alongside the 100×
+sustained throughput target. Keep the original frozen MySQL echo results
+as historical measurements. Establish a separate matched low-end control
+before calculating a gain for constrained hosts. The initial test envelope
+uses two eligible logical CPUs, with the shared memory ceiling and actual
+cgroup usage recorded in the run. Report successful workflows per second,
+p95 and p99, CPU per completion, aggregate and component peak memory, and
+errors. Keep workload, SDK, retry and durability behavior comparable.
+
+Use the verified Linux amd64 v0.5.1 image to measure shipped executable,
+compressed, and image sizes. Record each Rust executable independently
+of the Go CLI and schema utilities. Compare equivalent-feature builds
+before attributing a size improvement to compiler or linker settings.
+Validate retained features and measure performance on a matching control.
+[Published image digests and executable hashes](release-v0.5.1-20261209.md)
+
+The low-end throughput and binary-size experiments are independent.
+The equal-budget [PostgreSQL/MySQL comparison](https://github.com/auenkr/cadence-rust/actions/runs/48450900247)
+continues separately. The earlier MySQL CPU ceiling is conditional on
+the measured workload and existing quotas.
+[Write-path audit and CPU bounds](evidence/history-mysql-durable-write-bound.md)
