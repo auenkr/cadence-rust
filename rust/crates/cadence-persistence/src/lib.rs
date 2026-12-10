@@ -74,7 +74,22 @@ pub mod matching_queue;
 pub mod matching_sqlite;
 pub mod matching_task_store;
 pub mod matching_writer_actor;
+#[cfg(feature = "mongodb")]
 pub mod mongodb;
+/// Compact builds omit the MongoDB driver; only the plugin name remains so
+/// configuration can be recognised and rejected with a clear error.
+#[cfg(not(feature = "mongodb"))]
+pub mod mongodb {
+    pub const PLUGIN_NAME: &str = "mongodb";
+    /// Uninhabited placeholders so shared store structs keep one shape; no
+    /// value of these types can exist in a build without the driver.
+    #[derive(Clone, Debug)]
+    pub enum MongoVisibilityStore {}
+    #[derive(Clone, Debug)]
+    pub enum MongoHistoryTaskDlqStore {}
+    #[derive(Clone, Debug)]
+    pub enum MongoSemaphoreStore {}
+}
 pub mod sqlblobs;
 
 pub mod matching_gc;

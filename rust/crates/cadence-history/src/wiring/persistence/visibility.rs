@@ -134,16 +134,19 @@ impl CassandraVisibilityWriter {
 const OPEN_EXECUTION_TTL_BUFFER: i64 = 86_400;
 const DEFAULT_CLOSE_TTL_SECONDS: i64 = 86_400;
 
+#[cfg(feature = "mongodb")]
 pub struct MongoVisibilityWriter {
     store: std::sync::Arc<cadence_persistence::mongodb::MongoVisibilityStore>,
 }
 
+#[cfg(feature = "mongodb")]
 impl MongoVisibilityWriter {
     pub fn new(store: std::sync::Arc<cadence_persistence::mongodb::MongoVisibilityStore>) -> Self {
         Self { store }
     }
 }
 
+#[cfg(any(feature = "mongodb", feature = "dynamodb"))]
 fn basic_visibility_row(
     row: VisibilityWriteRow,
 ) -> cadence_persistence::visibility_reader::VisibilityRow {
@@ -164,6 +167,7 @@ fn basic_visibility_row(
     }
 }
 
+#[cfg(any(feature = "mongodb", feature = "dynamodb"))]
 fn basic_visibility_error(
     error: cadence_persistence::visibility_reader::VisibilityError,
 ) -> PersistenceError {
@@ -178,6 +182,7 @@ fn basic_visibility_error(
     }
 }
 
+#[cfg(feature = "mongodb")]
 #[async_trait::async_trait]
 impl VisibilityWriter for MongoVisibilityWriter {
     async fn record_started_async(

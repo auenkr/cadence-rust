@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["mongodb"]
+mongodb = ["dep:mongodb"]
 dynamodb = ["dep:aws-config", "dep:aws-sdk-dynamodb"]
 
 [dependencies]
@@ -13,7 +15,7 @@ async-trait = "0.1"
 aws-config = { version = "1.14.0", optional = true }
 aws-sdk-dynamodb = { version = "1.142.0", optional = true }
 scylla = { version = "=1.9.0", features = ["chrono-04", "rustls-023"] }
-mongodb = { version = "=3.5.1", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "sync"] }
+mongodb = { optional = true, version = "=3.5.1", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "sync"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pemfile = "2"
 rustls-native-certs = "0.8"
@@ -39,6 +41,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 
 [dev-dependencies]
 tempfile = "3"
+
+[[test]]
+name = "mongodb_interop"
+required-features = ["mongodb"]
 
 [[test]]
 name = "dynamodb_local"

@@ -4,13 +4,17 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = ["mongodb"]
+mongodb = ["cadence-persistence/mongodb"]
+
 [dependencies]
 async-trait = "0.1"
 regex = "1"
 reqwest = { version = "0.12", features = ["blocking", "json"] }
 cadence-api = { path = "../cadence-api" }
 cadence-common = { path = "../cadence-common" }
-cadence-persistence = { path = "../cadence-persistence" }
+cadence-persistence = { path = "../cadence-persistence", default-features = false }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 cadence-thrift = { path = "../cadence-thrift" }
 cadence-proto = { path = "../cadence-proto" }

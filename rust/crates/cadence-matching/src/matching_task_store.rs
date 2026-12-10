@@ -263,6 +263,11 @@ pub async fn open_configured_semaphore_stores(
                 anyhow::bail!("DynamoDB defaultStore requires the dynamodb build feature");
             }
         }
+        #[cfg(not(feature = "mongodb"))]
+        if nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME {
+            anyhow::bail!(MONGODB_DISABLED);
+        }
+        #[cfg(feature = "mongodb")]
         if nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME {
             return tokio::task::spawn_blocking({
                 let nosql = nosql.clone();
@@ -363,6 +368,7 @@ pub fn open_configured_default_store(
         serialization_encoding,
         read_closed_executions_v2,
     )?;
+    #[cfg(feature = "mongodb")]
     if let Some(config) = persistence.mongodb_visibility_config()?.filter(|_| {
         persistence.default_store != persistence.visibility_store
             || stores.mongodb_visibility.is_none()
@@ -378,6 +384,10 @@ pub fn open_configured_default_store(
     Ok(stores)
 }
 
+#[cfg(not(feature = "mongodb"))]
+const MONGODB_DISABLED: &str = "the MongoDB backend is disabled in this build (compiled without cargo feature `mongodb`)";
+
+#[cfg(feature = "mongodb")]
 fn open_mongodb(
     config: &crate::config::NosqlConfig,
 ) -> anyhow::Result<cadence_persistence::mongodb::MongoDb> {
@@ -390,6 +400,7 @@ fn open_mongodb(
     )
 }
 
+#[cfg(feature = "mongodb")]
 fn open_mongodb_default_store(
     config: &crate::config::NosqlConfig,
     active_cluster: &str,
@@ -502,7 +513,10 @@ fn open_default_store(
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
         }
         if nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME {
+            #[cfg(feature = "mongodb")]
             return open_mongodb_default_store(nosql, active_cluster_name);
+            #[cfg(not(feature = "mongodb"))]
+            anyhow::bail!(MONGODB_DISABLED);
         }
         if nosql.plugin_name != "cassandra" {
             anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);

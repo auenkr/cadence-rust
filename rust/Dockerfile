@@ -83,7 +83,7 @@ COPY --from=builder /rustc-vV.txt /rustc-vV.txt
 COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
 
 # Opt-in size build. The three launch names share this executable and still
-# run as separate processes. DynamoDB is excluded from this target.
+# run as separate processes. DynamoDB and MongoDB are excluded from this target.
 FROM chef AS compact-builder
 COPY go/idls go/idls
 COPY go/proto go/proto
@@ -93,7 +93,7 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
-RUN cargo build --locked --release -p cadence-server --features compact-roles
+RUN cargo build --locked --release -p cadence-server --no-default-features --features compact-roles
 
 # Go image: source of the Go tool binaries and schema/config files only.
 FROM ${GO_IMAGE} AS go
