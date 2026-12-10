@@ -2,7 +2,7 @@ name: Co-located Frontend and Matching smoke
 on:
   push:
     branches: [t3/qualify-frontend-matching-colocation]
-    paths: ['.github/workflows/frontend-matching-colocation.yml', 'evals/e2e/gates/run-release-image-smoke.sh']
+    paths: ['.github/workflows/frontend-matching-colocation.yml', 'evals/e2e/gates/run-release-image-smoke.sh', 'evals/benchmark/paired/frontend-matching-colocation.sh']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,7 @@ defaults:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       BASE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
     steps:
@@ -77,6 +77,8 @@ jobs:
         env:
           CADENCE_SMOKE_SERVICE_ARGS: 'frontend,matching history worker'
         run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-colocation:combined 2>&1 | tee out/colocation/combined.log
+      - name: Compare both process layouts on two CPUs with durable MySQL
+        run: bash evals/benchmark/paired/frontend-matching-colocation.sh out/colocation/benchmark | tee out/colocation/benchmark.log
       - uses: actions/upload-artifact@v5
         if: always()
         with:
