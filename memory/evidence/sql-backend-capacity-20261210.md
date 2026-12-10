@@ -43,3 +43,35 @@ measurement. The retry uses a single result row with those fields first,
 then the same contextual settings. The verifier still requires all
 three values to be `on`. No runtime or durability settings changed.
 [Failed run](https://github.com/auenkr/cadence-rust/actions/runs/48450900247)
+
+## Hosted results
+
+The [corrected run](https://github.com/auenkr/cadence-rust/actions/runs/48463155544)
+passed at `25ff26c0b3d83939c6688e84d86679111c2c8e25`. Each schema preflight
+completed 20 measured workflows, and the four capacity cells completed
+24,000 workflows with zero errors. MySQL 8.0.46 reported `1/1/1` for redo
+flush, binlog sync and binlog enabled. PostgreSQL 13.23 reported
+`on/on/on` for fsync, synchronous commit and full-page writes.
+
+| Pair | Backend | Full / middle workflows/s | p95 / p99 ms | DB / History CPU s per 1,000 |
+| --- | --- | ---: | ---: | ---: |
+| 1 | MySQL | 57.85 / 55.79 | 3082 / 3206 | 25.83 / 6.38 |
+| 1 | PostgreSQL | 145.41 / 141.46 | 1283 / 1441 | 9.49 / 6.30 |
+| 2 | PostgreSQL | 149.02 / 147.10 | 1690 / 1741 | 9.37 / 6.39 |
+| 2 | MySQL | 57.58 / 56.04 | 2966 / 3021 | 25.98 / 6.31 |
+
+PostgreSQL delivered 2.51× and 2.59× the full-window throughput in the two
+pairs. Its database CPU per completion fell 63–64%, while History CPU
+per completion stayed within 2% of MySQL. The comparison used one runner,
+one c128 echo workload and backend-specific default encoding and lease
+allocation. Its container quotas differ from the two-CPU shared envelope.
+
+| Executable | SHA256 |
+| --- | --- |
+| Rust Frontend/Matching | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` |
+| Rust History | `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132` |
+| Rust Worker | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` |
+| Go SDK workload driver | `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` |
+
+The downloaded [raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48463155544/artifacts/16365207215)
+matched GitHub's SHA256 `f02fe03e15023f2563fd8c1ed9bfad9bdc6bf2220f0e3d93470f0f51386f6cfb`.
