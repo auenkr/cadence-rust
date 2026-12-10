@@ -625,6 +625,7 @@ success by 8.7%. That result leaves a repeatable throughput gain
 unverified. The candidate measured 62,635,408 installed bytes and
 18,876,404 archive bytes. ELF SHA-256 was
 `3bf398932a55a2cb2f7243742c75b46d67aabccffcfc5f4b3b18fd1ffd4bb425`.
+[Compiler comparison and exact manifests](evidence/compact-compiler-policy-20261210/README.md) ·
 [Benchmark and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48502653891) ·
 [Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16385174332) ·
 [Fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48502704194)

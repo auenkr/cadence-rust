@@ -1,0 +1,892 @@
+{
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 6000,
+    "warmup": 200,
+    "repetitions": 3,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": "cadence-rust-control:ci",
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "baseline": {
+        "frontend": "cadence-rust-control:ci",
+        "matching": "cadence-rust-control:ci",
+        "history": "cadence-rust-control:ci",
+        "worker": "cadence-rust-control:ci"
+      },
+      "compact": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": {
+      "server_cpus": "0,1",
+      "driver_cpus": "2,3",
+      "memory_cap_mib": {
+        "frontend": 192,
+        "matching": 192,
+        "history": 384,
+        "worker": 128,
+        "mysql": 1024
+      },
+      "aggregate_memory_cap_mib": 1920,
+      "cpu_quota": {
+        "frontend": 2.0,
+        "matching": 2.0,
+        "history": 2.0,
+        "worker": 2.0,
+        "mysql": 1.5
+      },
+      "swap_cap_bytes": 0
+    }
+  },
+  "sources": "head=32ee56c5ecd5dcad23e14bb26764645e9655cff5\ngo_tree=1942827eba428917911824b8b701d0ff9861fb73\nrust_tree=dce9987610392ad4ec16c5893ad480554f2720a3\ndriver_tree=0b4a2da25e997713717eabd6ff9d93fed7a8db58\ngo_image=sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5\nrust_image=sha256:bc3801fc79ccec10c54879dc1db1d58850e23c902152a34498e95e77546c335c\ncontrol_image=sha256:e5996dcd541fdd79657401c5a22a5a3a89a8713d083325618e69dffad8d96a81\n",
+  "images": {
+    "baseline": {
+      "id": "sha256:e5996dcd541fdd79657401c5a22a5a3a89a8713d083325618e69dffad8d96a81",
+      "binary_sha256": {
+        "cadence-server-real": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "cadence-history": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "cadence-worker": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e"
+      }
+    },
+    "compact": {
+      "id": "sha256:bc3801fc79ccec10c54879dc1db1d58850e23c902152a34498e95e77546c335c",
+      "binary_sha256": {
+        "cadence-server-real": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "cadence-history": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "cadence-worker": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04"
+      }
+    }
+  },
+  "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "mysql_volume_names": [
+    "4af7ed1fd8ddccb7e0fad7635cc362fc401e7496b0442816f292768de6c07770",
+    "6f75e51c5840a680263b640f1080562e75127642987234b1ad7e3c66fad52099",
+    "b0b969b9c52201cde3a8725332fae50965f50071710eb969b06cab953480e2c0",
+    "bff3bb0fdbb053338a12f8d3dcf1d1252f9c7bce03cfe09e274a475d8230d5a4",
+    "c7694acb7b33180739d3b3c9be24206651140a82e4cc697227be5a3c1fef9fd3",
+    "d232376523fdcb1a5e1667a1a6eb0c49657fa40bdc8ef3739b2b8d6ef6742e51"
+  ],
+  "driver_sha256": "53c3de0db04f70daecb321dc25dbf000abfd61d88f1e9c624d08f8fb9c095742  out/cadence-benchmark\na688b6bb2d01845e0744d52eae36c6440a02d04266e75dd8c776e057777fe5cc  out/cadence-cli\n",
+  "cells": [
+    {
+      "pair": 1,
+      "arm": "baseline",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "matching": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "history": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "worker": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 159.883930135,
+      "workflows_per_second": 37.52722362362386,
+      "middle_half_workflows_per_second": 38.690999369862595,
+      "latency_ms": {
+        "p50": 3535.964697,
+        "p95": 5105.994022,
+        "p99": 5520.768639
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.718448333333334,
+        "matching": 3.680338666666667,
+        "history": 13.2486435,
+        "worker": 0.09406866666666668,
+        "mysql": 19.1201125
+      },
+      "total_cpu_ms_per_success": 40.86161166666667,
+      "peak_total_sampled_cgroup_memory_bytes": 1348329472,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32890880,
+        "matching": 36573184,
+        "history": 146280448,
+        "worker": 63995904,
+        "mysql": 1073762304
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60456960,
+            "pid": 14187,
+            "rss_bytes": 53485568,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 59740160,
+            "pid": 14187,
+            "rss_bytes": 50073600,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 60547072,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57491456,
+            "pid": 14209,
+            "rss_bytes": 54255616,
+            "threads": 50
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 54218752,
+            "pid": 14209,
+            "rss_bytes": 53501952,
+            "threads": 52
+          },
+          "peak_sampled_rss_bytes": 57720832,
+          "peak_sampled_threads": 52
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 162308096,
+            "pid": 13772,
+            "rss_bytes": 159166464,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 91844608,
+            "pid": 13772,
+            "rss_bytes": 91258880,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 162471936,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83763200,
+            "pid": 14128,
+            "rss_bytes": 83693568,
+            "threads": 10
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83668992,
+            "pid": 14128,
+            "rss_bytes": 83668992,
+            "threads": 11
+          },
+          "peak_sampled_rss_bytes": 83894272,
+          "peak_sampled_threads": 11
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 627318784,
+            "pid": 13382,
+            "rss_bytes": 627318784,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 512135168,
+            "pid": 13382,
+            "rss_bytes": 512135168,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 627318784,
+          "peak_sampled_threads": 119
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 14.11,
+        "peak_rss_bytes": 39612416
+      }
+    },
+    {
+      "pair": 1,
+      "arm": "compact",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "matching": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "history": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "worker": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 159.167168338,
+      "workflows_per_second": 37.69621626527073,
+      "middle_half_workflows_per_second": 36.50680491861543,
+      "latency_ms": {
+        "p50": 3422.494134,
+        "p95": 5544.888086,
+        "p99": 6850.035052
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.490603833333333,
+        "matching": 3.501104666666667,
+        "history": 13.162343833333333,
+        "worker": 0.0891965,
+        "mysql": 18.441674
+      },
+      "total_cpu_ms_per_success": 39.68492283333333,
+      "peak_total_sampled_cgroup_memory_bytes": 1350205440,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32641024,
+        "matching": 42590208,
+        "history": 140353536,
+        "worker": 64086016,
+        "mysql": 1073750016
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57909248,
+            "pid": 18060,
+            "rss_bytes": 50835456,
+            "threads": 15
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57384960,
+            "pid": 18060,
+            "rss_bytes": 49569792,
+            "threads": 14
+          },
+          "peak_sampled_rss_bytes": 57995264,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60956672,
+            "pid": 18101,
+            "rss_bytes": 58478592,
+            "threads": 70
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 56164352,
+            "pid": 18101,
+            "rss_bytes": 55959552,
+            "threads": 72
+          },
+          "peak_sampled_rss_bytes": 61153280,
+          "peak_sampled_threads": 72
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 160600064,
+            "pid": 17672,
+            "rss_bytes": 156794880,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 93241344,
+            "pid": 17672,
+            "rss_bytes": 93241344,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 160837632,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81350656,
+            "pid": 18078,
+            "rss_bytes": 81330176,
+            "threads": 10
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81244160,
+            "pid": 18078,
+            "rss_bytes": 81235968,
+            "threads": 11
+          },
+          "peak_sampled_rss_bytes": 81477632,
+          "peak_sampled_threads": 11
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 631156736,
+            "pid": 17287,
+            "rss_bytes": 631156736,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 513241088,
+            "pid": 17287,
+            "rss_bytes": 513241088,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 631156736,
+          "peak_sampled_threads": 120
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 13.969999999999999,
+        "peak_rss_bytes": 38801408
+      }
+    },
+    {
+      "pair": 2,
+      "arm": "compact",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "matching": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "history": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "worker": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 140.52148686,
+      "workflows_per_second": 42.698096455367946,
+      "middle_half_workflows_per_second": 42.42510387000475,
+      "latency_ms": {
+        "p50": 3362.1820700000003,
+        "p95": 4149.095139,
+        "p99": 4595.982245
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.774971833333333,
+        "matching": 3.6841104999999996,
+        "history": 12.396891333333333,
+        "worker": 0.08274300000000001,
+        "mysql": 19.157234166666665
+      },
+      "total_cpu_ms_per_success": 40.09595083333333,
+      "peak_total_sampled_cgroup_memory_bytes": 1344868352,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32587776,
+        "matching": 35606528,
+        "history": 144678912,
+        "worker": 64040960,
+        "mysql": 1073750016
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57786368,
+            "pid": 22782,
+            "rss_bytes": 50581504,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57577472,
+            "pid": 22782,
+            "rss_bytes": 48033792,
+            "threads": 14
+          },
+          "peak_sampled_rss_bytes": 57868288,
+          "peak_sampled_threads": 14
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 54407168,
+            "pid": 22701,
+            "rss_bytes": 51544064,
+            "threads": 48
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 51953664,
+            "pid": 22701,
+            "rss_bytes": 51470336,
+            "threads": 50
+          },
+          "peak_sampled_rss_bytes": 54521856,
+          "peak_sampled_threads": 50
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 163233792,
+            "pid": 22354,
+            "rss_bytes": 159412224,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 92307456,
+            "pid": 22354,
+            "rss_bytes": 92307456,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 163356672,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81317888,
+            "pid": 22734,
+            "rss_bytes": 81309696,
+            "threads": 9
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81252352,
+            "pid": 22734,
+            "rss_bytes": 81211392,
+            "threads": 10
+          },
+          "peak_sampled_rss_bytes": 81453056,
+          "peak_sampled_threads": 10
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 629702656,
+            "pid": 21962,
+            "rss_bytes": 629702656,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 512282624,
+            "pid": 21962,
+            "rss_bytes": 512282624,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 629702656,
+          "peak_sampled_threads": 120
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 14.5,
+        "peak_rss_bytes": 38563840
+      }
+    },
+    {
+      "pair": 2,
+      "arm": "baseline",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "matching": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "history": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "worker": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 157.6202826,
+      "workflows_per_second": 38.066166999753875,
+      "middle_half_workflows_per_second": 35.07113605758797,
+      "latency_ms": {
+        "p50": 3291.564263,
+        "p95": 5496.49547,
+        "p99": 6081.871262
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.5021596666666674,
+        "matching": 3.512628333333333,
+        "history": 13.468195666666666,
+        "worker": 0.0897395,
+        "mysql": 18.655122833333333
+      },
+      "total_cpu_ms_per_success": 40.227846,
+      "peak_total_sampled_cgroup_memory_bytes": 1343733760,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32534528,
+        "matching": 37728256,
+        "history": 142671872,
+        "worker": 64077824,
+        "mysql": 1073750016
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60252160,
+            "pid": 26488,
+            "rss_bytes": 51785728,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 59662336,
+            "pid": 26488,
+            "rss_bytes": 50757632,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 60293120,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 58187776,
+            "pid": 26515,
+            "rss_bytes": 54984704,
+            "threads": 52
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 54804480,
+            "pid": 26515,
+            "rss_bytes": 53792768,
+            "threads": 54
+          },
+          "peak_sampled_rss_bytes": 58195968,
+          "peak_sampled_threads": 54
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 159313920,
+            "pid": 26102,
+            "rss_bytes": 154546176,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 91291648,
+            "pid": 26102,
+            "rss_bytes": 90988544,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 159416320,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83312640,
+            "pid": 26529,
+            "rss_bytes": 83210240,
+            "threads": 10
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 83230720,
+            "pid": 26529,
+            "rss_bytes": 83193856,
+            "threads": 11
+          },
+          "peak_sampled_rss_bytes": 83259392,
+          "peak_sampled_threads": 11
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 629387264,
+            "pid": 25718,
+            "rss_bytes": 629387264,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 513581056,
+            "pid": 25718,
+            "rss_bytes": 513581056,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 629387264,
+          "peak_sampled_threads": 124
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 13.48,
+        "peak_rss_bytes": 38572032
+      }
+    },
+    {
+      "pair": 3,
+      "arm": "baseline",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "matching": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "history": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e",
+        "worker": "587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 175.600284105,
+      "workflows_per_second": 34.16850963869914,
+      "middle_half_workflows_per_second": 33.3798884915375,
+      "latency_ms": {
+        "p50": 3316.460323,
+        "p95": 7396.891304000001,
+        "p99": 8669.678563
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.635958,
+        "matching": 3.588249,
+        "history": 14.877424499999998,
+        "worker": 0.103241,
+        "mysql": 19.046228
+      },
+      "total_cpu_ms_per_success": 42.2511005,
+      "peak_total_sampled_cgroup_memory_bytes": 1350078464,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 32743424,
+        "matching": 40300544,
+        "history": 146829312,
+        "worker": 64323584,
+        "mysql": 1073754112
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60493824,
+            "pid": 30435,
+            "rss_bytes": 53927936,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60276736,
+            "pid": 30435,
+            "rss_bytes": 52412416,
+            "threads": 15
+          },
+          "peak_sampled_rss_bytes": 60633088,
+          "peak_sampled_threads": 15
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 60395520,
+            "pid": 30458,
+            "rss_bytes": 57171968,
+            "threads": 63
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 55820288,
+            "pid": 30458,
+            "rss_bytes": 55222272,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 60297216,
+          "peak_sampled_threads": 65
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 162820096,
+            "pid": 30026,
+            "rss_bytes": 155680768,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 91291648,
+            "pid": 30026,
+            "rss_bytes": 91009024,
+            "threads": 77
+          },
+          "peak_sampled_rss_bytes": 163016704,
+          "peak_sampled_threads": 77
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 85405696,
+            "pid": 30376,
+            "rss_bytes": 84398080,
+            "threads": 10
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 85405696,
+            "pid": 30376,
+            "rss_bytes": 84295680,
+            "threads": 11
+          },
+          "peak_sampled_rss_bytes": 84500480,
+          "peak_sampled_threads": 11
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 633528320,
+            "pid": 29643,
+            "rss_bytes": 633528320,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 514228224,
+            "pid": 29643,
+            "rss_bytes": 514228224,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 633528320,
+          "peak_sampled_threads": 121
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 13.38,
+        "peak_rss_bytes": 38817792
+      }
+    },
+    {
+      "pair": 3,
+      "arm": "compact",
+      "concurrency": 128,
+      "binary_sha256": {
+        "frontend": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "matching": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "history": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04",
+        "worker": "470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04"
+      },
+      "successful": 6000,
+      "failed": 0,
+      "elapsed_seconds": 158.956330572,
+      "workflows_per_second": 37.74621607336533,
+      "middle_half_workflows_per_second": 37.11060910272339,
+      "latency_ms": {
+        "p50": 3507.844219,
+        "p95": 5237.697491,
+        "p99": 7187.933611
+      },
+      "cpu_ms_per_success": {
+        "frontend": 4.455369,
+        "matching": 3.476312166666667,
+        "history": 13.068501166666666,
+        "worker": 0.08958733333333334,
+        "mysql": 18.485574
+      },
+      "total_cpu_ms_per_success": 39.57534366666667,
+      "peak_total_sampled_cgroup_memory_bytes": 1347940352,
+      "peak_cgroup_memory_bytes": {
+        "frontend": 33406976,
+        "matching": 38400000,
+        "history": 143704064,
+        "worker": 64118784,
+        "mysql": 1073750016
+      },
+      "processes": {
+        "frontend": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 58613760,
+            "pid": 34464,
+            "rss_bytes": 50286592,
+            "threads": 14
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 57524224,
+            "pid": 34464,
+            "rss_bytes": 49868800,
+            "threads": 14
+          },
+          "peak_sampled_rss_bytes": 58826752,
+          "peak_sampled_threads": 14
+        },
+        "matching": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 56750080,
+            "pid": 34495,
+            "rss_bytes": 53563392,
+            "threads": 54
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 53067776,
+            "pid": 34495,
+            "rss_bytes": 52375552,
+            "threads": 56
+          },
+          "peak_sampled_rss_bytes": 56926208,
+          "peak_sampled_threads": 56
+        },
+        "history": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 163246080,
+            "pid": 34066,
+            "rss_bytes": 161935360,
+            "threads": 76
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 92512256,
+            "pid": 34066,
+            "rss_bytes": 92512256,
+            "threads": 76
+          },
+          "peak_sampled_rss_bytes": 163426304,
+          "peak_sampled_threads": 76
+        },
+        "worker": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81412096,
+            "pid": 34469,
+            "rss_bytes": 81231872,
+            "threads": 10
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 81412096,
+            "pid": 34469,
+            "rss_bytes": 81223680,
+            "threads": 11
+          },
+          "peak_sampled_rss_bytes": 81387520,
+          "peak_sampled_threads": 11
+        },
+        "mysql": {
+          "after": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 630075392,
+            "pid": 33681,
+            "rss_bytes": 630075392,
+            "threads": 64
+          },
+          "before": {
+            "cpus_allowed": "0-1",
+            "hwm_bytes": 512540672,
+            "pid": 33681,
+            "rss_bytes": 512540672,
+            "threads": 65
+          },
+          "peak_sampled_rss_bytes": 630075392,
+          "peak_sampled_threads": 121
+        }
+      },
+      "driver_whole_process": {
+        "cpu_seconds": 13.55,
+        "peak_rss_bytes": 40357888
+      }
+    }
+  ]
+}
