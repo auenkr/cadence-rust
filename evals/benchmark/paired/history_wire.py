@@ -34,6 +34,9 @@ class HistoryWire:
             "-Z", os.environ["USER"], "-p", "-B", "8192", "-w", str(self.capture),
             f"tcp port 7834 and host {ips['history']} and {peers}",
         ]
+        # tcpdump can open the capture as root before dropping privileges.
+        # Keep the private file owned by the runner that will read it.
+        self.capture.touch(mode=0o600, exist_ok=False)
         with self.log.open("w") as log:
             self.process = subprocess.Popen(command, stdout=log, stderr=log)
         try:
