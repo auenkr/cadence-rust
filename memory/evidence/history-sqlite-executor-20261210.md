@@ -28,7 +28,7 @@ Only 0.30–0.38% of stack CPU was directly attributed to scheduler frames under
 
 | Experiment | Head | Run | Conclusion |
 | --- | --- | --- | --- |
-| Baseline SQL-site counts and Tokio/Linux handoffs, alternating byte-identical arms | `789c94381721c928dc07a853b519d8da04cf7e8f` | [48566440511](https://github.com/auenkr/cadence-rust/actions/runs/48566440511) | Pending |
+| Baseline SQL-site counts and Tokio/Linux handoffs, alternating byte-identical arms | `789c94381721c928dc07a853b519d8da04cf7e8f` | [48566440511](https://github.com/auenkr/cadence-rust/actions/runs/48566440511) | Success |
 | Unprofiled durable echo and ten-activity workload, exact control binaries for all peers | `d9c2d058bcab7890dc2a8ac4245290db5f22138e` | [48567706330](https://github.com/auenkr/cadence-rust/actions/runs/48567706330) | Pending |
 | Initial unprofiled comparison before limiting the candidate image to History | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274250](https://github.com/auenkr/cadence-rust/actions/runs/48567274250) | Cancelled before measurement |
 | Same-binary direct vs. executor SQL call-site counts, Tokio handoffs, and Linux context switches | `e783a1a4fcd6c3c175083249408465b8db247bbd` | [48567511513](https://github.com/auenkr/cadence-rust/actions/runs/48567511513) | Pending |
@@ -44,6 +44,23 @@ The mixed gate killed the sole Rust History while original Go Frontend, Matching
 The v0.5.0 gate reopened the workflow and visibility files from the pinned v0.5.0 image with matching inode numbers and completed a further decision on the original SDK run `5d003639-50af-435b-99e2-19528259a065`. History matched the same debug build SHA-256. The archive verified against SHA-256 `67066cd0771fed5d5668896e8efb85c0ac05004317f3c1ad2d0e2ee159bdfbbe`. [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48567274268/artifacts/16415004788) · [Retained proof](history-sqlite-executor-20261210/upgrade/)
 
 Workspace formatting passed. Clippy used the fresh runner target with the cache step skipped and completed before workspace tests. The 59 suites reported 4,093 passed, zero failed and 45 ignored. The archived Clippy and test exit statuses were both zero, and the logs matched SHA-256 `0996ef1948d9cfb76d19546ded3711739e8388738bd8e0f9e0e30533e0786ae2`. [Hosted logs](https://github.com/auenkr/cadence-rust/actions/runs/48567274329/artifacts/16416777707) · [Retained test and step order](history-sqlite-executor-20261210/workspace/)
+
+## Baseline call-site counts
+
+The AMD EPYC 9V45 diagnostic runner completed 19,200 SDK echoes across eight cells, zero failed. Both arms used the same History SHA-256 `85addcd872703c860a6ac61701189c78eeee9a8ef07b9df299f530ba530c56f0`. The probe-on arm enabled the SQL-site counter and Tokio offered/reclaimed counters. A cgroup software-PMU observer ran in both arms. The archive matched SHA-256 `48b963411644cff9b2914f82c4cb9c994531717c8230484a0f6f3e1346be0651`. [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48566440511/artifacts/16422040657) · [Retained counts, CPU, resource and identity data](history-sqlite-executor-20261210/baseline/)
+
+| SQL backend call site | Calls per success at concurrency 1 | Calls per success at concurrency 128 |
+| --- | ---: | ---: |
+| Mutable-state map query, five calls per load | 6.98–7.01 | 8.85–9.31 |
+| Mutable-state buffered events, requested signals and execution row, combined | 4.19–4.21 | 5.31–5.59 |
+| Existing-branch history append | 5.00 | 5.13–5.15 |
+| Workflow execution update transaction | 5.00 | 5.13–5.15 |
+| New-branch history append transaction | 1.00 | 0.99–1.00 |
+| Workflow execution create transaction | 1.00 | 1.00–1.04 |
+| Visibility start and close calls, combined | 2.00 | 2.00–2.05 |
+| All instrumented History SQL closures | 25.18–25.24 | 28.42–29.29 |
+
+The mutable-state calls correspond to 1.40 loads per success at concurrency 1 and 1.77–1.86 at concurrency 128. These loads account for about half of the measured SQLite closures at concurrency 128. Individual SQLite queries within the workflow write transactions add statements but do not initiate separate Tokio blocking calls. The instrumented arms saw 8.42 Tokio worker-core transfers per success at concurrency 1 and 10.34–10.50 at concurrency 128. The cgroup counted 100.61–101.02 Linux context switches per success at concurrency 1 and 112.27–113.28 at concurrency 128 across both arms. At concurrency 128, enabling the recorder changed full rate by −0.97% and −3.14% relative to the adjacent byte-identical arm. Each rate normalizes the interval used by its own collector. [Baseline SQL source](https://github.com/auenkr/cadence-rust/blob/789c94381721c928dc07a853b519d8da04cf7e8f/rust/crates/cadence-persistence/src/sql_workflow_store.rs#L726)
 
 For the unprofiled comparison dispatch `frontend-matching-benchmark.yml` with the candidate ref, `service=history`, `database=sqlite-compare`, `rust_services=all`, `mysql_args=none`, `shape=echo`, `requests=6000`, `warmup=200`, `concurrency=128`, `repetitions=4`, `trace_decision=sqlite-executor-ab`, `profile=0`, and `fresh_build=true`. The control input is `7145ea38b799f15e95ba13acb9a31379068cedd0+run:48541881023`. Its Rust, Go, and Go-overlay objects match the base. Use the same SHA without the run suffix to rebuild after retention expires. The control image supplies Frontend, Matching and Worker in both arms. Each live service binary is checked by role. The same runner and binaries then do three alternating pairs of ten-activity workflows at 15 starts/s, 1,500 requests and 80 warmups per arm.
 

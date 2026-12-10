@@ -1,0 +1,5 @@
+# started on Thu Dec 10 15:14:03 2026
+
+242310,,context-switches,system.slice/docker-605a6da36c69f5e4e05e24b663c8eb34f7c0d5689d268bbd60721eda366b64aa.scope,16758429327,100.00,,
+55616,,cpu-migrations,system.slice/docker-605a6da36c69f5e4e05e24b663c8eb34f7c0d5689d268bbd60721eda366b64aa.scope,16758429327,100.00,,
+16747.18,msec,task-clock,system.slice/docker-605a6da36c69f5e4e05e24b663c8eb34f7c0d5689d268bbd60721eda366b64aa.scope,16758429327,100.00,,

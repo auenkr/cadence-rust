@@ -1,0 +1,5 @@
+c1255571117eea4ac48f033ba28d1c5392992308e3785b219e49e4add9761810  target/release/cadence-server
+85addcd872703c860a6ac61701189c78eeee9a8ef07b9df299f530ba530c56f0  target/release/cadence-history
+b257ada5015046977f0787cbaed8ff4a4a027fc730cdfcdbef14669ee0f41b62  target/release/cadence-worker
+85addcd872703c860a6ac61701189c78eeee9a8ef07b9df299f530ba530c56f0  /usr/local/bin/cadence-history
+c1255571117eea4ac48f033ba28d1c5392992308e3785b219e49e4add9761810  /usr/local/bin/cadence-server-real
