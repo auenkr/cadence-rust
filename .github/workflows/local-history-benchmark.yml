@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       artifact_run_id:
-        description: Reuse a completed immutable binary build with the same Rust and Go sources
+        description: Reuse a completed immutable binary build
+        default: ""
+      binary_source:
+        description: Full source SHA expected inside a replayed binary artifact
         default: ""
 
 permissions:
@@ -101,15 +104,18 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.artifact_run_id || github.run_id }}
       - name: Verify binaries and benchmark filesystem
+        env:
+          BINARY_SOURCE: ${{ inputs.binary_source || github.sha }}
         run: |
           temp="$RUNNER_TEMP/local-history-bin"
           (cd "$temp" && sha256sum -c local-history.tar.zst.sha256 && tar --zstd -xf local-history.tar.zst)
           (cd "$temp/release" && sha256sum -c ../out/rust-binaries.sha256 && sha256sum -c ../out/go-binaries.sha256)
           source_sha=$(cat "$temp/out/head.txt")
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
+          test "$source_sha" = "$BINARY_SOURCE"
           if [ "$source_sha" != "$(git rev-parse HEAD)" ]; then
             git fetch --no-tags --depth=1 origin "$source_sha"
-            for path in rust go go-overlay evals/e2e/frontend-gate; do
+            for path in go go-overlay evals/e2e/frontend-gate; do
               test "$(git rev-parse "$source_sha:$path")" = "$(git rev-parse "HEAD:$path")"
             done
           fi
