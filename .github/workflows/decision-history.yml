@@ -1,0 +1,87 @@
+name: Decision history read attribution
+on:
+  push:
+    branches: [t3/decision-history-read-dedup]
+    paths: [".github/workflows/decision-history.yml", "evals/benchmark/decision-history/**", "rust/**"]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: decision-history-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: |
+          git fetch --no-tags --depth=1 origin b1a99c65a7d29914e82874ee1e85133b7677628b
+          scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        with:
+          name: sqlite-media-runtime
+          path: ${{ runner.temp }}/bundle
+          run-id: 48640697536
+          github-token: ${{ github.token }}
+      - name: Verify stock runtime and SDK driver
+        run: |
+          mkdir -p out
+          bundle="$RUNNER_TEMP/bundle"
+          (cd "$bundle" && sha256sum -c runtime.sha256 && sha256sum -c driver.sha256)
+          git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > out/source-trees.txt
+          diff -u out/source-trees.txt <(tail -n +2 "$bundle/source-trees.txt")
+          zstd -dc "$bundle/runtime.tar.zst" | docker load
+          test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
+          runtime=$(docker create cadence-rust:ci)
+          for binary in cadence cadence-server-real cadence-history cadence-worker; do
+            docker cp "$runtime:/usr/local/bin/$binary" "$bundle/$binary"
+          done
+          docker rm "$runtime"
+          chmod +x "$bundle/cadence" "$bundle/cadence-benchmark"
+          cp "$bundle"/*.sha256 "$bundle/rust-image.txt" out/
+          git rev-parse HEAD > out/head.txt
+          lscpu > out/lscpu.txt
+      - name: Configure CPU-clock recording
+        run: |
+          if ! sudo perf stat -e cpu-clock -- true; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" ||
+              sudo apt-get install -y -q linux-tools-generic
+          fi
+          sudo perf stat -e cpu-clock -- true
+          for binary in cadence-server-real cadence-history cadence-worker; do
+            sudo perf buildid-cache --add "$RUNNER_TEMP/bundle/$binary"
+          done
+      - name: Measure stock branch-read CPU in durable SDK workflows
+        run: |
+          status=0
+          python3 -u evals/benchmark/decision-history/measure.py "$RUNNER_TEMP/bundle" "$PWD/out" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -60 out/runner.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: decision-history-profile
+          path: |
+            out/*.txt
+            out/*.sha256
+            out/*.json
+            out/*.log
+            out/*.exit
+            out/*/initial-runtime.json
+            out/*/initial-databases.json
+            out/*/measured-runtime.json
+            out/*/driver.json
+            out/*/sdk-command.json
+            out/*/profile-exit.json
+            out/*/services.log
+            out/*/perf.log
+            out/*/perf-script.log
+            out/*/sdk.log
+          retention-days: 3
