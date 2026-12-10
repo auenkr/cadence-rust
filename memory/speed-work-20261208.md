@@ -920,3 +920,15 @@ CPU and workflow tails against a same-process control that keeps gRPC.
 With the current measured CPU gap, durable storage work remains the
 first priority.
 [Wire and CPU profiles](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md)
+
+The co-located History prototype bypassed six RPCs using the real
+History handlers. Two same-runner release pairs per workload improved
+median full throughput 24.67% for echo and 15.68% for ten activities.
+Stack CPU per completion fell 20.16% and 21.45%, respectively. Fresh
+workspace CI, mixed Go History ownership transfer and same-file
+SQLite SIGKILL recovery passed. The isolated branch archives the full
+prototype because the fastest arm used 7.82 CPU-ms per echo against a
+0.513 ms target budget, and typed dispatch bypassed the HTTP/2 header
+list limit. The diagnostic pair attributed the largest sampled CPU
+reduction to HTTP/2 frames.
+[Reproduction, hashes and measurements](evidence/frontend-history-colocation-20261210.md)

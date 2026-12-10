@@ -1,0 +1,20 @@
+[
+  {
+    "label": "with-go-history",
+    "successful": 800,
+    "failed": 0,
+    "errors": []
+  },
+  {
+    "label": "local-after-go-kill",
+    "successful": 800,
+    "failed": 0,
+    "errors": []
+  },
+  {
+    "label": "with-go-history-restarted",
+    "successful": 800,
+    "failed": 0,
+    "errors": []
+  }
+]

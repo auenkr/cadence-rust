@@ -1,0 +1,125 @@
+{
+  "path": "local-history-profile-48621237542",
+  "binary_source": "b680e49839057ec20d99c22a786308a4c5756ddf",
+  "binaries": [
+    "8c0435197f82ddffb9554e8778363f13c4d8e238c1333af2ce9d25ed2e3f511c  cadence-server",
+    "6cd9982fc5d1a1178f848742186433153398fb2e76321db20bf07da60ab0628a  cadence-worker"
+  ],
+  "cells": [
+    {
+      "mode": "network",
+      "conditions": {
+        "shape": "echo",
+        "requests": 2000,
+        "warmup": 100,
+        "concurrency": 128,
+        "payload_bytes": 1024,
+        "transport": "tchannel",
+        "sticky_execution": false,
+        "target_rate": 0
+      },
+      "successes": 2000,
+      "errors": 0,
+      "typed_dispatches_including_warmup": {},
+      "throttled_us": 0,
+      "metrics": {
+        "full_per_second": 199.357549841551,
+        "middle_half_per_second": 193.37283450464415,
+        "p50_ms": 705.034557,
+        "p95_ms": 890.584802,
+        "p99_ms": 955.938885,
+        "total_cpu_ms": 7.758648,
+        "user_cpu_ms": 5.7846265,
+        "system_cpu_ms": 1.9710795,
+        "peak_memory_mib": 322.4453125
+      },
+      "profile": {
+        "actual_cpu_samples": 2244,
+        "inclusive_sample_share_pct": {
+          "codec": 4.723707664884135,
+          "http2": 27.67379679144385,
+          "socket": 5.659536541889483,
+          "scheduler_or_wakeup": 8.9126559714795
+        },
+        "perf_events_per_completion": {
+          "task-clock": 7.247015,
+          "context-switches": 110.049,
+          "cpu-migrations": 16.7675
+        }
+      }
+    },
+    {
+      "mode": "local",
+      "conditions": {
+        "shape": "echo",
+        "requests": 2000,
+        "warmup": 100,
+        "concurrency": 128,
+        "payload_bytes": 1024,
+        "transport": "tchannel",
+        "sticky_execution": false,
+        "target_rate": 0
+      },
+      "successes": 2000,
+      "errors": 0,
+      "typed_dispatches_including_warmup": {
+        "StartWorkflowExecution": 2101,
+        "RespondDecisionTaskCompleted": 4200,
+        "RespondActivityTaskCompleted": 2100,
+        "PollMutableState": 2340,
+        "RecordDecisionTaskStarted": 4200,
+        "RecordActivityTaskStarted": 121
+      },
+      "throttled_us": 0,
+      "metrics": {
+        "full_per_second": 246.972954466068,
+        "middle_half_per_second": 244.80464438945268,
+        "p50_ms": 570.062746,
+        "p95_ms": 1112.951,
+        "p99_ms": 1151.7019070000001,
+        "total_cpu_ms": 6.559359,
+        "user_cpu_ms": 4.988252,
+        "system_cpu_ms": 1.5705895,
+        "peak_memory_mib": 306.08984375
+      },
+      "profile": {
+        "actual_cpu_samples": 2145,
+        "inclusive_sample_share_pct": {
+          "codec": 1.6317016317016317,
+          "http2": 15.337995337995338,
+          "socket": 3.58974358974359,
+          "scheduler_or_wakeup": 9.23076923076923
+        },
+        "perf_events_per_completion": {
+          "task-clock": 6.2404399999999995,
+          "context-switches": 105.748,
+          "cpu-migrations": 18.3935
+        }
+      }
+    }
+  ],
+  "paired_delta_pct": [
+    {
+      "full_per_second": 23.88442507563,
+      "middle_half_per_second": 26.597226035683576,
+      "p50_ms": -19.143999348673056,
+      "p95_ms": 24.96855970376195,
+      "p99_ms": 20.47861270963991,
+      "total_cpu_ms": -15.457448256448803,
+      "user_cpu_ms": -13.767085912979859,
+      "system_cpu_ms": -20.318307810517034,
+      "peak_memory_mib": -5.072323310638915
+    }
+  ],
+  "median_paired_delta_pct": {
+    "full_per_second": 23.88442507563,
+    "middle_half_per_second": 26.597226035683576,
+    "p50_ms": -19.143999348673056,
+    "p95_ms": 24.96855970376195,
+    "p99_ms": 20.47861270963991,
+    "total_cpu_ms": -15.457448256448803,
+    "user_cpu_ms": -13.767085912979859,
+    "system_cpu_ms": -20.318307810517034,
+    "peak_memory_mib": -5.072323310638915
+  }
+}

@@ -1,9 +1,9 @@
 # Co-located Frontend, Matching and History experiment
 
 This branch starts at `554d5c72c97624ef1177c7bde60b9be6518b986c`.
-It does not change SQLite database paths, transaction boundaries, task
-acknowledgment, or shard fencing. The release comparison uses the original
-shared SQLite WAL, independent of the split-WAL experiment.
+The release comparison uses the original shared SQLite WAL, transaction
+boundaries, task acknowledgment and shard fencing. The isolated branch
+archives the full prototype for replay.
 
 `CADENCE_COLOCATED_HISTORY=1` with `--services=frontend,matching,history`
 uses the standalone History launcher. Its TChannel and gRPC listeners and
@@ -40,13 +40,16 @@ per-method entry counters via SIGUSR1 outside the measured interval.
 | [48610036800](https://github.com/auenkr/cadence-rust/actions/runs/48610036800) | `b883569d6` | Hosted formatting patch | Passed and applied |
 | [48610616907](https://github.com/auenkr/cadence-rust/actions/runs/48610616907) | `a4384688f` | Fresh workspace Clippy and tests | Clippy rejected a retry-function doc comment attached to a macro |
 | [48610666119](https://github.com/auenkr/cadence-rust/actions/runs/48610666119) | `193a9887d` | First benchmark attempt | Cancelled when superseded by corrected Worker feature selection |
-| [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads, diagnostic pair and same-file SIGKILL | Build passed, measurements running |
+| [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads and same-file SIGKILL | Build, echo, activities and recovery passed. Cancellation requested for the superseded profile job |
 | [48610925485](https://github.com/auenkr/cadence-rust/actions/runs/48610925485) | `b680e4983` | Go History remote churn | Checkout treated the abbreviated SHA as a branch name |
 | [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | 312 checks passed |
 | [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Passed |
 | [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | 320 checks passed |
 | [48619166785](https://github.com/auenkr/cadence-rust/actions/runs/48619166785) | `fe438a17d` | Thin-LTO diagnostic fallback | Cancelled after the release build completed |
-| [48621237542](https://github.com/auenkr/cadence-rust/actions/runs/48621237542) | `fe438a17d`, binary `b680e4983` | CPU diagnostic with hosted perf preflight and immutable release binaries | Dispatched |
+| [48621237542](https://github.com/auenkr/cadence-rust/actions/runs/48621237542) | `fe438a17d`, binary `b680e4983` | CPU diagnostic with hosted perf preflight and immutable release binaries | Paired job and artifact passed. Overall run marked cancelled |
+| [48622852740](https://github.com/auenkr/cadence-rust/actions/runs/48622852740) | `ed041f134`, binary `b680e4983` | Mixed local Rust and remote Go History | First two SDK phases passed. Harness sampled shard counts during transition and stopped before the Go restart |
+| [48623019216](https://github.com/auenkr/cadence-rust/actions/runs/48623019216) | `6eea33ae1`, binary `b680e4983` | Replay with explicit profiler shutdown | Cancellation requested after the earlier profile artifact was verified |
+| [48623868290](https://github.com/auenkr/cadence-rust/actions/runs/48623868290) | `56a70b504`, binary `b680e4983` | Mixed ownership replay after requiring full shard coverage | Passed all three SDK phases |
 
 The release build and the first workspace run use Rust tree
 `7671d08796bbdb5468118878519b7fd1114056a0`. The workspace retry moves
@@ -85,7 +88,7 @@ the Worker SHA-256 is
 `6cd9982fc5d1a1178f848742186433153398fb2e76321db20bf07da60ab0628a`,
 and the SDK driver SHA-256 is
 `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`.
-[Build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16439299823) · [Immutable binary set](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16441112153)
+[Build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16439299823) · [Immutable binary set, ZIP SHA-256 `9abefdedb390808e82423af4ce82e4f5cb7bb96edd1f5abf060a4662578f8795`](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16441112153)
 
 ## Reproduction
 
@@ -173,11 +176,65 @@ about 4.18% of 3,899 workflows/s. The fastest typed stack CPU cost was
 cost. Co-location removes a material cost across both shapes. Reaching
 the target still requires larger reductions in per-workflow work.
 
-The first diagnostic recorder kept waiting after the workload ended.
-The replay at [48623019216](https://github.com/auenkr/cadence-rust/actions/runs/48623019216)
-uses the original immutable release artifact, performs a hosted perf
-preflight and signals both attached recorders at the SDK end marker.
-The [mixed local and remote ownership gate](https://github.com/auenkr/cadence-rust/actions/runs/48622852740)
-uses that release artifact to test a co-located Rust History owner
-alongside a separate Go History owner and exercise handoff across a Go
-History kill and restart.
+## Profiled echo pair
+
+The successful diagnostic job used an Intel Xeon 6975P-C, the same
+release artifact and 2,000 completions per arm with zero SDK failures.
+Stack CPU fell from 7.759 to 6.559 ms per completion. The shorter,
+instrumented pair raised p95 from 891 to 1,113 ms and p99 from 956 to
+1,152 ms. The release pairs above supply the replicated latency
+measurements. Perf emitted addr2line warnings during symbolization and
+produced usable function stacks and counters for both arms.
+[Diagnostic artifact, ZIP SHA-256 `ba829013697bae23c288e207c4d80a032f13c9b2f9661589fc8255e6bb9ed3e1`](https://github.com/auenkr/cadence-rust/actions/runs/48621237542/artifacts/16444033150) · [Machine-readable profile](frontend-history-colocation-20261210/profile.json)
+
+| Co-located server measurement | gRPC | Typed |
+| --- | ---: | ---: |
+| Task clock ms/completion | 7.247 | 6.240 |
+| Inclusive HTTP/2 sample share | 27.67% | 15.34% |
+| Inclusive protobuf codec sample share | 4.72% | 1.63% |
+| Inclusive socket sample share | 5.66% | 3.59% |
+| Inclusive scheduler/wakeup sample share | 8.91% | 9.23% |
+| Context switches/completion | 110.05 | 105.75 |
+| CPU migrations/completion | 16.77 | 18.39 |
+
+HTTP/2 had the largest drop among these frame groups. Scaling the
+inclusive shares by task clock gives about 1.05 ms/completion fewer
+HTTP/2 frames, 0.24 ms fewer codec frames and 0.19 ms fewer socket
+frames. The groups overlap. They include live traffic on other links
+and cannot assign savings to an individual RPC or be summed. Context
+switches fell 3.91%, while migrations rose 9.70%. The scheduler and
+wakeup frame group was broad, so the profile does not isolate specific
+wakeups. The call counters identify Frontend's two decision completions
+and Matching's two decision starts as the most frequent bypassed echo
+hops. They account for about four of seven local entries per echo.
+
+## Mixed ownership and disposition
+
+The passing mixed replay used the measured live Rust binaries, Go
+source `1942827eba428917911824b8b701d0ff9861fb73` and live Go History
+SHA-256 `713c0a1de793304b5cd51d0c667753809bab60bff3560faf4ef445b25feddb9c`
+before and after SIGKILL. Rust and Go initially held 7 and 9 of the 16
+shards, respectively. Rust acquired all 16 after the kill. After the
+Go restart, the roles returned to a 7/9 split. Each phase completed 800
+SDK echoes with zero failures. Frontend took the typed start path for
+371, 800 and 347 of the 800 starts, respectively. Both SQLite inodes,
+WAL modes and schema versions matched at the beginning and end.
+[Mixed artifact, ZIP SHA-256 `bd7e200841925844e66ed5fb0f79c2657a0d6877e012a9c8aadf882a7ac9dfd5`](https://github.com/auenkr/cadence-rust/actions/runs/48623868290/artifacts/16444157153) · [Shard snapshots](frontend-history-colocation-20261210/mixed-owners.json) · [SDK counts](frontend-history-colocation-20261210/mixed-sdk.json)
+
+Archive the full prototype on the experiment branch. It removed about
+one fifth of stack CPU in the release pairs while leaving a roughly
+15-fold CPU gap to 3,899 durable echoes/s. It also couples the lifetime
+of three roles and requires a local History bootstrap seed. The typed
+path checks protobuf body limits. Source review found that it bypasses
+Hyper's separate 16 KiB HTTP/2 header-list limit, which can reject a
+request before History admission. The hosted SDK workloads used normal
+metadata sizes and did not establish equivalence at that boundary.
+Those limits and the gains measured here apply to the full prototype.
+
+```sh
+binary_source=b680e49839057ec20d99c22a786308a4c5756ddf
+for shape in echo activities profile mixed; do
+  gh workflow run local-history-benchmark.yml --ref t3/frontend-history-colocation \
+    -f "shape=$shape" -f artifact_run_id=48610801730 -f "binary_source=$binary_source"
+done
+```
