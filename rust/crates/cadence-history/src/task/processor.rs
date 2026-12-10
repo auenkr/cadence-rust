@@ -155,11 +155,11 @@ impl Daemon for ProcessorImpl {
 #[async_trait]
 impl Processor for ProcessorImpl {
     async fn submit(&self, task: Arc<dyn Task>) -> Result<()> {
-        self.priority_assigner.assign(task.as_ref()).await?;
+        self.priority_assigner.assign(task.as_ref())?;
         self.scheduler.submit(task).await
     }
     async fn try_submit(&self, task: Arc<dyn Task>) -> Result<bool> {
-        self.priority_assigner.assign(task.as_ref()).await?;
+        self.priority_assigner.assign(task.as_ref())?;
         self.scheduler.try_submit(task).await
     }
 }
