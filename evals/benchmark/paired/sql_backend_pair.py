@@ -140,7 +140,7 @@ persistence:
     template.write_text(before + persistence + boundary + after)
     compose = out / "sqlite-compose.yaml"
     compose.write_text("services:\n" + "".join(
-        f"  {role}:\n    image: cadence-rust:ci\n"
+        f"  {role}:\n    image: ${{CADENCE_IMAGE_{role.upper()}:-cadence-rust:ci}}\n"
         "    environment:\n"
         f"      SERVICES: {role}\n"
         "      CADENCE_AUTO_SETUP: 'false'\n"
