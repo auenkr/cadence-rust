@@ -24,7 +24,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || inputs.build_profile }}
+  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || inputs.build_profile }}-${{ inputs.shape }}
   cancel-in-progress: true
 
 jobs:

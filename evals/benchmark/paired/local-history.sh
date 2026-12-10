@@ -181,7 +181,7 @@ run_mixed() {
     wait_owner() {
         local address=$1 selector=$2 output=$3
         for ((attempt = 0; attempt < 45; attempt++)); do
-            if cli admin host describe --had "$address" --pf > "$output" 2>&1 &&
+            if cli admin history_host describe --had "$address" --pf > "$output" 2>&1 &&
                 jq -e --arg address "$address" --argjson expected "$selector" \
                     '(.address // .Address) == $address and (((.numberOfShards // .NumberOfShards) > 0) == $expected)' "$output" >/dev/null; then
                 return 0
@@ -219,7 +219,7 @@ run_mixed() {
     docker exec "$container" /bin/bash -c 'kill -KILL "$1"' stop "$first_pid"
     # Ringpop must remove the dead remote owner before the local-only arm.
     for ((attempt = 0; attempt < 65; attempt++)); do
-        if cli admin host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
+        if cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
             jq -e '(.numberOfShards // .NumberOfShards) == 16' "$cell/rust-owner-promoted.json" >/dev/null; then
             break
         fi
