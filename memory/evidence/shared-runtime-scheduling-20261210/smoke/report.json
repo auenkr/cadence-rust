@@ -1,0 +1,53 @@
+{
+  "1-split": {
+    "context_switches_per_success": 190.21666666666667,
+    "errors": 0,
+    "full_workflows_per_second": 27.460818790473873,
+    "middle_half_completed": 30,
+    "middle_half_elapsed_ns": 1109849088.0,
+    "middle_half_workflows_per_second": 27.030702033608375,
+    "migrations_per_success": 26.216666666666665,
+    "p95_ms": 273.931834,
+    "p99_ms": 306.834987,
+    "peak_memory_mib": 184.1875,
+    "peak_tokio_threads": 31,
+    "perf_cgroup_counts": true,
+    "runnable_average": 4.2727272727272725,
+    "stack_cpu_ms_per_success": 57.09391666666667,
+    "successful": 60
+  },
+  "2-isolated": {
+    "context_switches_per_success": 193.8,
+    "errors": 0,
+    "full_workflows_per_second": 18.91419065496804,
+    "middle_half_completed": 30,
+    "middle_half_elapsed_ns": 1520332544.0,
+    "middle_half_workflows_per_second": 19.732525044205065,
+    "migrations_per_success": 27.283333333333335,
+    "p95_ms": 412.668062,
+    "p99_ms": 550.819425,
+    "peak_memory_mib": 165.53515625,
+    "peak_tokio_threads": 35,
+    "perf_cgroup_counts": true,
+    "runnable_average": 2.875,
+    "stack_cpu_ms_per_success": 55.182233333333336,
+    "successful": 60
+  },
+  "3-shared": {
+    "context_switches_per_success": 128.33333333333334,
+    "errors": 0,
+    "full_workflows_per_second": 37.13248386344324,
+    "middle_half_completed": 30,
+    "middle_half_elapsed_ns": 795336704.0,
+    "middle_half_workflows_per_second": 37.71987367000731,
+    "migrations_per_success": 16.333333333333332,
+    "p95_ms": 132.790094,
+    "p99_ms": 146.05095,
+    "peak_memory_mib": 150.8984375,
+    "peak_tokio_threads": 16,
+    "perf_cgroup_counts": true,
+    "runnable_average": 3.111111111111111,
+    "stack_cpu_ms_per_success": 48.60185,
+    "successful": 60
+  }
+}
