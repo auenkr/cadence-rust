@@ -1,0 +1,93 @@
+total samples 19346731250
+== self ==
+  9.04% memcpy
+  4.31% finish_task_switch.isra.0
+  3.87% _raw_spin_unlock_irqrestore
+  1.92% _rjem_malloc
+  1.19% memcmp
+  1.12% do_syscall_64
+  0.96% _raw_spin_unlock_irq
+  0.94% _rjem_sdallocx
+  0.83% <alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<alloc::string::String, serde_json::value::Value, alloc::alloc::Global>
+  0.68% hyperv_flush_tlb_multi
+  0.62% core::str::converts::from_utf8
+  0.62% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+  0.60% _copy_to_iter
+  0.57% cadence_matching::tchannel::handle_call::{closure#0}
+  0.55% <cadence_frontend::workflow_backend::HandlerApi>::call_with::{closure#0}
+  0.55% <cadence_frontend::grpc_outbound::GrpcOutbound>::history::{closure#0}
+  0.52% <hyper::proto::h2::client::ConnTask<tonic::transport::channel::service::io::BoxedIo, http_body_util::combinators::box_body::UnsyncBoxBody<bytes::bytes::Bytes, tonic::status::Status>> as core::future::future::Future>::poll
+  0.47% trace_syscall_enter
+  0.47% x64_sys_call
+  0.47% <h2::frame::headers::HeaderBlock>::into_encoding
+  0.44% [[vdso]]
+  0.44% __libc_malloc_impl
+  0.44% sccp
+  0.44% <alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value>>::insert
+  0.44% <cadence_frontend::workflow_backend::ProductionBackend>::dispatch::{closure#0}
+  0.44% <h2::proto::streams::prioritize::Prioritize>::buffer_pending::<hyper::common::io::compat::Compat<tonic::transport::channel::service::io::BoxedIo>, hyper::proto::h2::SendBuf<bytes::bytes::Bytes>>
+  0.42% <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+  0.42% cadence_matching::tchannel::connection::{closure#0}
+  0.42% <h2::proto::connection::Connection<hyper::common::io::compat::Compat<tonic::transport::channel::service::io::BoxedIo>, h2::client::Peer, hyper::proto::h2::SendBuf<bytes::bytes::Bytes>>>::poll2
+  0.39% tokio::runtime::scheduler::multi_thread::worker::run
+== inclusive ==
+ 99.79% tokio-rt-worker
+ 93.77% start
+ 93.56% <std::thread::lifecycle::spawn_unchecked<<tokio::runtime::blocking::pool::Spawner>::spawn_thread::{closure#0}, 
+ 93.56% std::sys::backtrace::__rust_begin_short_backtrace::<<tokio::runtime::blocking::pool::Spawner>::spawn_thread::{closure#0}, 
+ 93.56% <std::sys::thread::unix::Thread>::new::thread_start
+ 78.78% tokio::runtime::task::raw::poll::<tokio::runtime::blocking::task::BlockingTask<<tokio::runtime::scheduler::multi_thread::worker::Launch>::launch::{closure#0}>, tokio::runtime::blocking::schedule::BlockingSchedule>
+ 78.68% tokio::runtime::scheduler::multi_thread::worker::run
+ 75.25% <tokio::runtime::scheduler::multi_thread::worker::Context>::run_task
+ 47.87% tokio::runtime::task::raw::poll::<cadence_matching::tchannel::connection::{closure#0}::{closure#5}, alloc::sync::Arc<tokio::runtime::scheduler::multi_thread::handle::Handle>>
+ 46.94% cadence_matching::tchannel::connection::{closure#0}::{closure#5}
+ 45.56% cadence_matching::tchannel::handle_call::{closure#0}
+ 32.60% <cadence_frontend::workflow_backend::HandlerApi>::call_with::{closure#0}
+ 31.32% <cadence_frontend::wrappers::clusterredirection::WorkflowRedirector<cadence_frontend::wrappers::redirection_runtime::FnRuntimeConfig, cadence_frontend::wrappers::redirection_runtime::DomainActiveClusterManager, cadence_frontend::wrappers::redirection_runtime::DomainCacheResolver> as cadence_frontend::handler_workflow::RequestRedirector>::invoke_with_headers::{closure#0}
+ 30.96% <cadence_frontend::wrappers::clusterredirection::WorkflowRedirector<cadence_frontend::wrappers::redirection_runtime::FnRuntimeConfig, cadence_frontend::wrappers::redirection_runtime::DomainActiveClusterManager, cadence_frontend::wrappers::redirection_runtime::DomainCacheResolver>>::route::<serde_json::value::Value, alloc::boxed::Box<dyn core::ops::function::FnMut<
+ 30.91% entry_SYSCALL_64_after_hwframe
+ 30.23% do_syscall_64
+ 28.65% <cadence_frontend::handler_workflow::Handler<cadence_frontend::wrappers::redirection_runtime::ForwardingBackend<cadence_frontend::workflow_backend::ProductionBackend>>>::dispatch_metered::{closure#0}
+ 27.82% x64_sys_call
+ 26.10% <cadence_frontend::handler_workflow::Handler<cadence_frontend::wrappers::redirection_runtime::ForwardingBackend<cadence_frontend::workflow_backend::ProductionBackend>>>::dispatch_operation_with::{closure#0}
+ 23.79% sccp
+ 22.16% tokio::runtime::task::raw::poll::<core::pin::Pin<alloc::boxed::Box<dyn core::future::future::Future<Output = 
+ 18.81% <cadence_frontend::wrappers::redirection_runtime::ForwardingBackend<cadence_frontend::workflow_backend::ProductionBackend> as cadence_frontend::handler_workflow::WorkflowBackend>::invoke_on_cluster::{closure#0}
+ 18.05% <cadence_frontend::workflow_backend::ProductionBackend>::dispatch::{closure#0}
+ 16.16% <hyper::proto::h2::client::ConnTask<tonic::transport::channel::service::io::BoxedIo, http_body_util::combinators::box_body::UnsyncBoxBody<bytes::bytes::Bytes, tonic::status::Status>> as core::future::future::Future>::poll
+ 13.92% tokio::runtime::task::raw::poll::<tokio::runtime::blocking::task::BlockingTask<<cadence_frontend::workflow_matching::HistoryAccess>::read_full_page::{closure#0}::{closure#0}>, tokio::runtime::blocking::schedule::BlockingSchedule>
+ 13.38% cadence_persistence::history_reader::read_history_branch
+ 10.70% __tcp_transmit_skb
+ 10.62% inet_sendmsg
+ 10.57% tcp_sendmsg
+ 10.49% ip_queue_xmit
+ 10.47% __ip_queue_xmit
+ 10.44% cadence_persistence::history_reader::read_branch_page
+ 10.44% ip_local_out
+ 10.31% tcp_sendmsg_locked
+ 10.16% cadence_persistence::history_reader::store_read
+ 10.03% <cadence_persistence::rate_limited::RateLimitedNodeStore as cadence_persistence::history_reader::HistoryNodeStore>::select_page
+  9.97% <cadence_persistence::history_sqlite_stores::SqliteReadStore as cadence_persistence::history_reader::HistoryNodeStore>::select_page
+  9.90% <cadence_persistence::history_sqlite_stores::SqliteReadStore as cadence_persistence::history_reader::HistoryNodeStore>::select_nodes
+  9.79% <cadence_persistence::history_sql_backend::SqlBackend>::autocommit_with_retries::<alloc::vec::Vec<alloc::vec::Vec<cadence_persistence::history_sql_backend::Value>>, <cadence_persistence::history_sqlite_stores::SqliteReadStore as cadence_persistence::history_reader::HistoryNodeStore>::select_nodes::{closure#0}>::{closure#0}
+  9.66% <cadence_persistence::history_sqlite_stores::SqliteReadStore as cadence_persistence::history_reader::HistoryNodeStore>::select_nodes::{closure#0}
+  9.64% <cadence_persistence::history_sql_sqlite::SqliteTx as cadence_persistence::history_sql_backend::SqlTx>::query
+  9.58% <cadence_frontend::workflow_backend::ProductionBackend>::call_with_timeout::{closure#0}
+  9.48% memcpy
+  9.19% tcp_push
+  9.14% __tcp_push_pending_frames
+  9.06% tcp_write_xmit
+  8.99% ip_output
+  8.91% ip_finish_output
+  8.83% __ip_finish_output
+  8.73% ip_finish_output2
+  8.65% neigh_hh_output
+  8.57% <rusqlite::row::Rows as fallible_streaming_iterator::FallibleStreamingIterator>::advance
+  8.57% __dev_queue_xmit
+  8.55% sqlite3_step
+  8.03% <h2::codec::framed_write::FramedWrite<hyper::common::io::compat::Compat<tonic::transport::channel::service::io::BoxedIo>, h2::proto::streams::prioritize::Prioritized<hyper::proto::h2::SendBuf<bytes::bytes::Bytes>>>>::flush
+  7.84% handle_softirqs
+  7.56% __local_bh_enable_ip
+  7.48% do_softirq.part.0
+  7.43% __do_softirq
+  7.38% net_rx_action

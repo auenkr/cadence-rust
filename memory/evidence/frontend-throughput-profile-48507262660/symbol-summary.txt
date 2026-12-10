@@ -1,0 +1,26 @@
+profile-00-profiled-c128-frontend.folded.gz | CPU-clock weight 18572862000 ns
+46.54%  TChannel call (including handlers)
+ 8.36%  TChannel framing
+ 0.49%  Thrift wire decode (inbound call)
+ 0.46%  Thrift wire encode (inbound call)
+ 1.46%  Workflow args conversion to JSON
+ 2.76%  Workflow result conversion from JSON
+ 2.38%  Header forwarding and context construction
+ 3.08%  Admission, authorization, version checks
+ 5.25%  History RPC methods and typed codec
+15.96%  Shared outbound HTTP/2 connection
+13.80%  Frontend-side History branch read
+ 0.22%  Local schedule callback drop
+profile-01-profiled-c128-frontend.folded.gz | CPU-clock weight 19346731250 ns
+45.56%  TChannel call (including handlers)
+ 8.34%  TChannel framing
+ 0.36%  Thrift wire decode (inbound call)
+ 0.34%  Thrift wire encode (inbound call)
+ 1.09%  Workflow args conversion to JSON
+ 2.10%  Workflow result conversion from JSON
+ 2.36%  Header forwarding and context construction
+ 2.88%  Admission, authorization, version checks
+ 5.32%  History RPC methods and typed codec
+16.16%  Shared outbound HTTP/2 connection
+13.38%  Frontend-side History branch read
+ 0.13%  Local schedule callback drop

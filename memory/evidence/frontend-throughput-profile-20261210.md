@@ -4,7 +4,7 @@ This lane starts from master `27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`. It reus
 
 ## Profile dispatch
 
-Hosted run [48507262660](https://github.com/auenkr/cadence-rust/actions/runs/48507262660) is running at `b5f5e52f8b6c1efeb3024b12b83d5a6f267b0224`. Reproduce from that workflow head with:
+Hosted run [48507262660](https://github.com/auenkr/cadence-rust/actions/runs/48507262660) succeeded at `b5f5e52f8b6c1efeb3024b12b83d5a6f267b0224`. Its Rust tree matches the pinned master control. Run the following from that workflow head.
 
 ```bash
 gh workflow run frontend-matching-benchmark.yml --ref t3/frontend-throughput-profile \
@@ -13,7 +13,35 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/frontend-throughput-pro
   -f sticky=false -f payload_bytes=1024
 ```
 
-Each cell provisions fresh workflow and visibility databases. Each pair uses the same symbolized, frame-pointer build for recorder-off and recorder-on cells. The profiler samples the Frontend container process tree with the software CPU clock at 199 Hz. The collector reports per-role cgroup CPU per successful workflow. Throughput and tails in the recorder-on cells quantify the tax of sampling relative to the recorder-off cells. Both builds use fat LTO and one codegen unit. Production candidate comparisons use the default release build without the profiling flags.
+Each cell used fresh workflow and visibility databases. Both arms used the same symbolized, frame-pointer build. The sampler attached to the Frontend container process tree with the software CPU clock at 199 Hz. The collector measured per-role cgroup CPU per successful workflow. The production candidate comparison uses the default release build without the profiling flags. Both build modes use fat LTO and one codegen unit.
+
+All 24,000 workflows succeeded. The AMD EPYC 9V74 runner assigned logical CPUs 0 and 1 to the cluster and CPUs 2 and 3 to the SDK and collector. No Cadence cgroup recorded quota throttling. The earlier 2.60 CPU-ms baseline was from an Intel Xeon runner using a release build without the profiling flags.
+
+| Pair | Recorder | Workflows/s | Middle-half workflows/s | p95 / p99 ms | Frontend CPU-ms/workflow | Stack CPU-ms/workflow | Peak stack MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Off | 127.81 | 123.68 | 1,954 / 2,355 | 3.138 | 11.483 | 366.04 |
+| 1 | On | 128.09 | 132.81 | 1,932 / 2,259 | 3.245 | 11.617 | 376.21 |
+| 2 | On | 133.10 | 136.12 | 1,878 / 2,110 | 3.296 | 11.761 | 368.90 |
+| 2 | Off | 124.33 | 130.06 | 2,062 / 2,478 | 3.104 | 11.403 | 369.28 |
+
+Recorder-on Frontend CPU increased by 3.4% and 6.2% in the two pairs. Measured throughput also increased by 0.2% and 7.1%. That spread limits throughput inference from the profiled cells. The cgroup CPU covers the full measurement interval, while perf represented 18.57 and 19.35 CPU-s from 3,696 and 3,850 samples.
+
+| Frontend symbol group | Pair 1 | Pair 2 |
+| --- | ---: | ---: |
+| TChannel call task, including downstream handlers | 46.54% | 45.56% |
+| TChannel frame assembly, parsing and writes | 8.36% | 8.34% |
+| Inbound Thrift wire decode / reply encode | 0.49% / 0.46% | 0.36% / 0.34% |
+| Workflow Thrift args to JSON / JSON results to Thrift | 1.46% / 2.76% | 1.09% / 2.10% |
+| Header forwarding and context construction | 2.38% | 2.36% |
+| Admission, authorization and version checks | 3.08% | 2.88% |
+| Outgoing History gRPC methods and typed codec | 5.25% | 5.32% |
+| Shared outbound HTTP/2 connection | 15.96% | 16.16% |
+| Frontend-side History branch read | 13.80% | 13.38% |
+| Local schedule callback drop | 0.22% | 0.13% |
+
+The shares are inclusive and may overlap. The History gRPC row counts History-specific symbols. The HTTP/2 row includes connections to other services and cannot be assigned to History from these stacks. The local History-read row runs in the Frontend process and is separate from the History process's CPU. The drop frame directly identifies the schedule callback. Fat LTO inlines parts of its construction and the visible generic clone frames also come from other request paths. The profile therefore cannot measure the full cost of the removed work.
+
+The archived runtime Frontend SHA-256 is `63185c58f157ffef60d19274c1c61e3a7175df6488f49fb3ec060de225ddc550`. The SDK driver SHA-256 is `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`, identical to the earlier reference. The download matched artifact SHA-256 `fb28f8fae2d5b1a7a755ff8784bde1f5dac808ddbcf54ce1c3afca7c758a7d40`. The artifact contains the two flamegraphs, raw benchmark results, commands and runtime identities. The adjacent evidence directory preserves folded stacks, symbol tables, per-cell resource summaries and hashes. [Profile artifact](https://github.com/auenkr/cadence-rust/actions/runs/48507262660/artifacts/16390552720)
 
 ## Candidate dispatches
 
