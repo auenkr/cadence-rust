@@ -137,6 +137,12 @@ def sqlite_environment(root, out, env, cpus, data, tag, run):
             f"sqlite-schema-{tag}-{store}")
     template_path = "/etc/cadence/config_template.yaml"
     base = (root / "go/docker/config_template.yaml").read_text()
+    # The SQLite-only executable explicitly rejects configured Kafka clients.
+    before_kafka, kafka, kafka_config = base.partition("\nkafka:\n")
+    _, public_client, after_kafka = kafka_config.partition("\npublicClient:\n")
+    if not kafka or not public_client:
+        raise RuntimeError("cannot locate the Kafka config in the SQLite template")
+    base = before_kafka + public_client + after_kafka
     before, _, remainder = base.partition("\npersistence:\n")
     _, boundary, after = remainder.partition("\nringpop:\n")
     if not boundary:
@@ -388,15 +394,14 @@ def write_summary(out, repetitions, concurrency, backends):
     for cell in cells:
         print(json.dumps(cell), flush=True)
 
-    if {"mysql", "compact", "full"} <= set(backends):
+    if {"mysql", "compact"} <= set(backends):
         paired = []
         for rep in range(1, repetitions + 1):
             for conc in concurrency:
                 group = {c["arm"]: c for c in cells if c["repetition"] == rep and c["concurrency"] == conc}
                 ratios = {"repetition": rep, "concurrency": conc}
-                for baseline in ("mysql", "full"):
-                    for metric in ("full_workflows_per_second", "middle_half_workflows_per_second",
-                                   "total_cpu_ms_per_success", "peak_total_sampled_cgroup_memory_bytes"):
-                        ratios[f"compact_over_{baseline}_{metric}"] = group["compact"][metric] / group[baseline][metric]
+                for metric in ("full_workflows_per_second", "middle_half_workflows_per_second",
+                               "total_cpu_ms_per_success", "peak_total_sampled_cgroup_memory_bytes"):
+                    ratios[f"compact_over_mysql_{metric}"] = group["compact"][metric] / group["mysql"][metric]
                 paired.append(ratios)
         (out / "paired-ratios.json").write_text(json.dumps(paired, indent=2) + "\n")

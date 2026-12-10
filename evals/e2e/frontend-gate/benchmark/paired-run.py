@@ -226,10 +226,10 @@ def main():
                 if compact_pair else
                 sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus, sqlite_pair)
                 if sql_pair else {})
-    sql_backends = (("mysql", "compact", "full") if compact_pair else
+    sql_backends = (("mysql", "compact") if compact_pair else
                     ("control", "rust") if sqlite_ab else
                     ("postgres", "sqlite") if sqlite_pair else tuple(sql_envs))
-    backends = {arm: ("sqlite" if sqlite_ab or arm in ("compact", "full") else arm)
+    backends = {arm: ("sqlite" if sqlite_ab or arm == "compact" else arm)
                 for arm in sql_backends}
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
@@ -245,7 +245,7 @@ def main():
         if sqlite_ab:
             images["control"] = args.control_image
         if compact_pair:
-            images = {"mysql": "cadence-rust:ci", "compact": "cadence-compact:ci", "full": "cadence-full:ci"}
+            images = {"mysql": "cadence-rust:ci", "compact": "cadence-compact:ci"}
     elif three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):

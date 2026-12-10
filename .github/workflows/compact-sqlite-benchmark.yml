@@ -1,8 +1,8 @@
-name: Compact SQLite two-CPU benchmark
+name: Compact peer pool against the frozen two-CPU control
 
 on:
   push:
-    branches: [t3/compact-sqlite-benchmark]
+    branches: [t3/compact-peer-pool-frozen-comparison]
     paths:
       - .github/workflows/compact-sqlite-benchmark.yml
       - evals/benchmark/paired/**
@@ -21,11 +21,11 @@ jobs:
   measure:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     env:
       STUDY_SHA: ee30505d7b9f228f50f60a61c9c4e827b264127d
-      PACKAGE_SOURCE: e156f73d5c84c3f1d8559e74a78a666b666710b7
-      PACKAGE_RUN: '48492381062'
+      PACKAGE_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+      PACKAGE_RUN: '48669912655'
       INPUTS_RUN: '48492606403'
       ALPINE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     steps:
@@ -95,41 +95,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          timeout 3400 gh run watch "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60
-          timeout 900 gh run watch "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60
+          timeout 2100 gh run watch "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 60
           gh run view "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > out/binaries-run.json
           gh run view "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > out/package-run.json
+          test "$(jq -r '.conclusion' out/binaries-run.json)" = success
           test "$(jq -r '.headSha' out/package-run.json)" = "$PACKAGE_SOURCE"
-          gh run download "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" -p 'benchmark-input-*' -D "$RUNNER_TEMP/inputs"
+          gh run download "$INPUTS_RUN" --repo "$GITHUB_REPOSITORY" \
+            -n benchmark-input-mysql-control -D "$RUNNER_TEMP/inputs/benchmark-input-mysql-control"
           gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -D "$RUNNER_TEMP/compact"
-          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n compact-relr-package-evidence -D "$RUNNER_TEMP/package-evidence"
+          gh run download "$PACKAGE_RUN" --repo "$GITHUB_REPOSITORY" -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/package-evidence"
           evidence="$RUNNER_TEMP/package-evidence"
           test "$(head -1 "$evidence/source.txt")" = "$PACKAGE_SOURCE"
-          test "$(head -1 "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/source.txt")" = "$PACKAGE_SOURCE"
           test "$(head -1 "$RUNNER_TEMP/inputs/benchmark-input-mysql-control/source.txt")" = "$STUDY_SHA"
-          test "$(sed -n '2p' "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/source.txt")" = "$(git rev-parse HEAD:rust)"
+          git fetch --depth=1 origin "$PACKAGE_SOURCE"
+          test "$(sed -n '2p' "$evidence/source.txt")" = "$(git rev-parse "$PACKAGE_SOURCE:rust")"
+          grep -Fxq "Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind" "$evidence/source.txt"
           cd "$RUNNER_TEMP/compact"
           awk '/\.tar\.xz$/ { sub(/^.*\//, "", $2); print }' "$evidence/binaries.sha256" | sha256sum -c -
           cp "$evidence/binaries.sha256" "$evidence/image.txt" "$GITHUB_WORKSPACE/out/"
       - name: Assemble the benchmark runtime images
         run: |
           set -euo pipefail
-          for arm in mysql-control full-sqlite; do
-            inputs="$RUNNER_TEMP/inputs/benchmark-input-$arm"
-            (
-              cd "$inputs"
-              sha256sum -c archive.sha256
-              tar xf binaries.tar.xz
-              sed 's|  target/|  src/rust/target/|' cadence-server.sha256 | sha256sum -c -
-            )
-            cp "$inputs/source.txt" "out/$arm-source.txt"
-            cp "$inputs/rustc-vV.txt" "out/$arm-rustc.txt"
-          done
+          inputs="$RUNNER_TEMP/inputs/benchmark-input-mysql-control"
+          (
+            cd "$inputs"
+            sha256sum -c archive.sha256
+            tar xf binaries.tar.xz
+            sed 's|  target/|  src/rust/target/|' cadence-server.sha256 | sha256sum -c -
+          )
+          cp "$inputs/source.txt" "out/mysql-control-source.txt"
+          cp "$inputs/rustc-vV.txt" "out/mysql-control-rustc.txt"
           args=(--builder default --load --pull=false --build-arg GO_IMAGE=cadence-go:ci --build-arg "ALPINE_IMAGE=$ALPINE")
           docker buildx build "${args[@]}" -f study/rust/Dockerfile --target final \
             --build-context "builder=$RUNNER_TEMP/inputs/benchmark-input-mysql-control" -t cadence-rust:ci study
-          docker buildx build "${args[@]}" -f rust/Dockerfile --target final \
-            --build-context "builder=$RUNNER_TEMP/inputs/benchmark-input-full-sqlite" -t cadence-full:ci .
           docker buildx build "${args[@]}" -f rust/Dockerfile --target runtime-base -t cadence-bench-runtime:ci .
           docker build --pull=false -t cadence-compact:ci -f - "$RUNNER_TEMP/compact" <<'DOCKER'
           FROM cadence-bench-runtime:ci
@@ -141,7 +139,7 @@ jobs:
             test cadence-server-real -ef cadence-history
             test cadence-server-real -ef cadence-worker
           '
-          for arm in rust compact full; do
+          for arm in rust compact; do
             image="cadence-$arm:ci"
             docker image inspect --format '{{.Id}} {{.Size}}' "$image" > "out/$arm-image.txt"
             docker run --rm --entrypoint sha256sum "$image" \
@@ -165,9 +163,7 @@ jobs:
           test "$(awk 'NR==1 {print $1}' out/compact-binary.sha256)" = "$(awk 'NR==1 {print $1}' out/binaries.sha256)"
           diff -u <(cut -d' ' -f1 "$RUNNER_TEMP/inputs/benchmark-input-mysql-control/cadence-server.sha256") \
             <(cut -d' ' -f1 out/rust-binary.sha256)
-          diff -u <(cut -d' ' -f1 "$RUNNER_TEMP/inputs/benchmark-input-full-sqlite/cadence-server.sha256") \
-            <(cut -d' ' -f1 out/full-binary.sha256)
-      - name: Run three alternating same-runner c128 pairs
+      - name: Run four alternating same-runner c128 pairs
         env:
           MYSQL_ARGS: none
         run: |
@@ -181,14 +177,14 @@ jobs:
           status=0
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --database compact-sqlite-compare --rust-services all --concurrency 128 \
-            --requests 6000 --warmup 200 --repetitions 3 --shape echo --payload-bytes 1024 \
+            --requests 6000 --warmup 200 --repetitions 4 --shape echo --payload-bytes 1024 \
             2>&1 | tee out/paired-runner.log || status=$?
           echo "$status" > out/paired-runner.exit
           exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-sqlite-two-cpu-evidence
+          name: compact-peer-pool-frozen-control
           path: |
             out/
             !out/cadence-benchmark
