@@ -108,3 +108,5 @@ The control package source is `9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8` from [4
 
 - Build and recover the compact candidate using `compact-relr.yml` at `t3/history-sqlite-timer-compact`. [48545309622](https://github.com/auenkr/cadence-rust/actions/runs/48545309622)
 - Dispatch `compact-sqlite-adapter-benchmark.yml` at the same branch with `candidate_run=48545309622` and `candidate_source=fa0c4b70f27269b503a148c0bc386ebfeb8c680d`. It reuses the pinned control above and measures the same four echo pairs and two activity pairs described earlier on one runner. [48545340522](https://github.com/auenkr/cadence-rust/actions/runs/48545340522)
+
+The separate mixed SQLite gate launches Rust History with the original Go Frontend, Matching and Worker on the same Go-schema workflow and visibility files. It uses the formatted candidate Rust tree and the existing hello-world/activity, timer, child and signal SDK samples. Dispatch `sqlite-e2e.yml` at `e3f747ead` with `mixed_go_peers=true`. [Mixed SQLite SDK run](https://github.com/auenkr/cadence-rust/actions/runs/48546851290)
