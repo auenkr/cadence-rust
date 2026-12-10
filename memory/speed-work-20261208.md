@@ -986,3 +986,16 @@ The next History execution experiment investigates work repeated across
 full decision and activity mutations. It starts by measuring repeated
 mutable-state materialization or fetches within a single authorized
 mutation, with the existing append, fencing and acknowledgment boundaries.
+
+The co-located History experiment's separate remote-compatibility gate
+passed 312 checks with Rust Frontend and Matching and the original Go
+History and Worker. It restarted Go History and completed an SDK workflow
+through the Rust Frontend restart. The artifact records Rust source
+`a4384688f`, harness `b680e4983`, and debug executable SHA-256
+`66fc82afbeac1ef1bf86dd94c3ccde32e32fb644389f35a19374713d35dd6ebf`.
+The downloaded artifact matched SHA-256
+`d8e5ed2b97f4b231a7fcf95da8d20a71f44cbc086258acbd6fac8f92747e8f61`.
+This gate covers remote peers. Local dispatch throughput, CPU and
+crash recovery are measured in the separate release benchmark.
+[Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48611178760/artifacts/16435294833) ·
+[Local dispatch benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48610801730)
