@@ -51,10 +51,11 @@ a controlled handler for post-cancellation commit timing.
 | [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact feature build, role aliases and invalid-topology rejection passed on `t3/frontend-metadata-parity-compact` |
 | [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Expected differential failure. Wire persisted zero oversized runs and typed persisted one |
 | [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Passed fresh Clippy and workspace tests with the multiplexed-connection differential |
-| [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Repeated the overly narrow allowlist on thin LTO |
+| [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Cancelled after compiling the superseded allowlist on thin LTO |
 | [48636367578](https://github.com/auenkr/cadence-rust/actions/runs/48636367578) | harness `1015bbc7b`, binary `7f5c5ec4d` | Rejected oversized starts without rows in both arms. SIGTERM tore down Matching before History. The typed Frontend count exposed the missing default headers |
 | [48637002116](https://github.com/auenkr/cadence-rust/actions/runs/48637002116) | `65e5cc354` | Fresh thin-LTO benchmark after adding the bounded SDK defaults |
 | [48637009285](https://github.com/auenkr/cadence-rust/actions/runs/48637009285) | `65e5cc354` | Fresh opt-in workspace gate for the same runtime source |
+| [48637942168](https://github.com/auenkr/cadence-rust/actions/runs/48637942168) | harness `d3a02cd97`, binary `7f5c5ec4d` | Bootstrap rejection replay using the same launcher and early allowlist |
 
 The fat-LTO release archive contains the same Rust server, Worker and
 Go SDK executables for all four jobs. Its source is
@@ -88,6 +89,10 @@ TChannel entry point forwards `as` and `cn` as gRPC metadata. The
 Go SDK also supplies `cadence-client-feature-flags`. These known
 fields use the same byte budget and deadline check in the follow-up
 candidate. This keeps the wire path for other metadata.
+[Wire results](strict-allowlist-wire.json) ·
+[Selected results](strict-allowlist-selected.json) ·
+[Graceful-stop order](strict-allowlist-graceful-stop.txt) ·
+[Replay artifact, ZIP SHA-256 `30070c7a802a9692ad6e227f6375ef8242e7007ce6feaebfdebe2940a0b4ad39`](https://github.com/auenkr/cadence-rust/actions/runs/48636367578/artifacts/16450428927)
 
 ## Transport boundary and compact results
 
