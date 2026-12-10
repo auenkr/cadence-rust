@@ -26,3 +26,35 @@ The four service memory caps total 896 MiB with zero cgroup swap. The diagnostic
 The exact Rust source tree is `cfe29815aab3dab05b81c2a77f2b0819e584e8b6`. It matches the release control built at `bb2d5c49caebc2828e37eb9ad77b74f5e62e8370`, including the Go and Go-overlay build inputs. Actions independently checks the source trees and verifies the pinned ZIP SHA-256 `2a6c0ef7a30c4167a29ee2ff75bcc1e59cc994219cf78fa442142fd29e35eff4` before using its ELFs. Both media use the same packaged image and the same separately built SDK driver. [Release control build job and archive](https://github.com/auenkr/cadence-rust/actions/runs/48615389216/artifacts/16445805155)
 
 Replay with `gh workflow run sqlite-media-wait.yml --ref t3/sqlite-media-wait-experiment -f binary_run=48640697536` while the packaged runtime artifact remains available. Without that input the workflow reconstructs the runtime from the pinned release control. Use `-f fresh_runtime=true` after the release control archive expires to rebuild the stock tree on Actions. [Immutable runtime archive](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16451309840)
+
+## Primary results on the Xeon 8573C runner
+
+The paired measurement job in run 48640697536 exited zero. All 31,200 measured SDK workflows completed without errors. Each of eight recovery checks reopened the same workflow and visibility inodes after SIGKILL and retrieved the same completed history. Stack and SDK CPU sets were 0–1 and 2–3. Container memory caps and cgroup sandboxes were equal in both arms. The SDK consumed 9.2–14.9% of its CPU set at the delivered rates. The downloaded archive matched registered SHA-256 `d0b4d637fa29079d6edae936208b78d8b396ddeb44648440d02821c89c604dc5`. [Paired job archive](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16453629805) · [Retained raw evidence](sqlite-media-wait-20261211/48640697536/paired-raw.zip) · [Summary](sqlite-media-wait-20261211/48640697536/summary.json)
+
+| Workload | Pair | ext4 → tmpfs workflows/s | Stack CPU-ms/flow | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Echo | 1 | 103.0 → 169.6 | 14.14 → 11.46 | 1,740 → 1,255 | 1,832 → 1,294 |
+| Echo | 2 | 104.4 → 168.6 | 14.03 → 11.51 | 2,230 → 1,071 | 2,621 → 1,114 |
+| Ten activities | 1 | 22.81 → 33.57 | 63.49 → 57.76 | 7,955 → 6,291 | 8,656 → 7,483 |
+| Ten activities | 2 | 22.70 → 33.78 | 62.94 → 57.66 | 7,733 → 5,821 | 8,569 → 6,071 |
+
+Echo gained 61.6–64.6% throughput, and ten activities gained 47.2–48.8%. Echo CPU fell 18.0–18.9%, and ten-activity CPU fell 8.4–9.0%. Echo tmpfs kept 1.94 stack cores busy on average. The two-core ceiling at its measured cost is 174–175 workflows/s, close to the observed 169–170/s and about 4.5% of the target. The faster filesystem changes VFS and kernel work in addition to wait. The 61.6–64.6% throughput gain cannot be assigned entirely to physical device wait.
+
+The ext4 mount was `/dev/sda1` with `journal_async_commit,nobarrier,commit=30,data=writeback`. The virtual device's physical persistence behavior is unknown. The tmpfs mount used `noswap,size=262144k`. Mount allocation peaked at 91.5 MiB for echo and 111.8 MiB for ten activities. The highest same-snapshot stack memory on tmpfs was 383.7 MiB. The conservative stack-plus-mount upper bound reached 493.5 MiB. The cgroup-shmem-adjusted estimate was 384.0 MiB at its peak. The physical memory envelope combines the 896 MiB service caps with up to 256 MiB of separate mount allocation. [Mount options and host memory](sqlite-media-wait-20261211/48640697536/conditions.json)
+
+The service process hashes before and after measurement and after restart matched the package across all cells. The SDK executable was hashed live as well.
+
+| Executable | SHA-256 |
+| --- | --- |
+| Frontend and Matching | `bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa` |
+| History | `a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962` |
+| Worker | `f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a` |
+| Go SDK driver | `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970` |
+
+## Decision
+
+Change the workflow execution structure first. The diagnostic removes the ext4/device path from commits, yet the remaining echo consumes 22.3–22.4 times the entire CPU budget. Reaching 3,899/s would require cutting roughly 95.5% of the remaining stack CPU. History alone took 5.79 ms per echo. Even if it took zero, Frontend, Matching and Worker would still consume 5.67–5.73 ms per echo, more than 11 times the target budget. This last calculation removes all History work, including work outside storage. It does not allocate the SQLite work inside the other roles. Matching CPU rose from 12.90–13.35 ms on ext4 to 19.10–19.15 ms on tmpfs for ten activities, even as total latency and CPU improved. The bottleneck shift matters for evaluating any single-stage savings.
+
+The strongest measured removable class is repeated inter-service work. The previous co-located History experiment removed about 1.60–2.40 stack CPU-ms per durable echo, including about 1.05 ms of reduced HTTP/2 sample weight in its diagnostic. The metadata-safe equivalent still needs its own qualification. The prior Frontend-to-Matching poll-only experiment removed about 0.55–0.66 stack CPU-ms per echo. These effects are from separate comparisons and may overlap. Neither implies that the remaining CPU is all transport. [History dispatch experiment](https://github.com/auenkr/cadence-rust/blob/33985424d/memory/evidence/frontend-history-colocation-20261210.md) · [Matching poll experiment](frontend-matching-local-poll-20261210.md)
+
+The next structural experiment should count each workflow transition across the local Frontend, Matching and History path, then compare a single admitted owner-side work item with the existing sequence of transport, queue and scheduler handoffs. Start with the repeated decision-complete → committed transfer task → Matching offer → decision-start path. Use the preexisting durable transfer row and queue read-level/fence as the source of truth. A local post-commit handoff can carry the committed task identity, avoid rematerialization only when the owning shard can certify that row and position, and fall back to the normal reader on gaps, backpressure, unknown commit outcome or ownership churn. Compare exact SDK histories, task IDs, acknowledgment and retry outcomes. Inject a crash after commit before notification and after dispatch before acknowledgment. Keep remote Go peer routing, admission, deadline and error behavior in the comparison. Count transport submissions, durable reads, wakeups and CPU per successful transition in both workload shapes before pursuing another SQLite statement or compiler change.

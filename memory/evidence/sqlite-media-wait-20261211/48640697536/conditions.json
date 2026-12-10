@@ -1,0 +1,32 @@
+{
+  "stack": [
+    0,
+    1
+  ],
+  "driver": [
+    2,
+    3
+  ],
+  "ext4": {
+    "target": "/",
+    "source": "/dev/sda1",
+    "fstype": "ext4",
+    "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+  },
+  "tmpfs": {
+    "target": "/home/runner/work/_temp/sqlite-media-utq04cj_/ram",
+    "source": "tmpfs",
+    "fstype": "tmpfs",
+    "options": "rw,nosuid,nodev,noexec,relatime,size=262144k,inode64,noswap"
+  },
+  "mount_budget_mib": 256,
+  "role_caps_mib": {
+    "frontend": 192,
+    "history": 384,
+    "matching": 192,
+    "worker": 128
+  },
+  "driver_cgroup": "max 100000",
+  "swaps": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/swapfile                               file\t\t3145724\t\t0\t\t-1\n",
+  "host_memory": "MemTotal:       16365616 kB\nMemFree:        13057832 kB\nMemAvailable:   15289952 kB\nBuffers:           53276 kB\nCached:          2440108 kB\nSwapCached:            0 kB\nActive:           762536 kB\nInactive:        2014108 kB\nActive(anon):     337460 kB\nInactive(anon):        0 kB\nActive(file):     425076 kB\nInactive(file):  2014108 kB\nUnevictable:       12448 kB\nMlocked:            9376 kB\nSwapTotal:       3145724 kB\nSwapFree:        3145724 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:               240 kB\nWriteback:             0 kB\nAnonPages:        295664 kB\nMapped:           352892 kB\nShmem:             47036 kB\nKReclaimable:     108536 kB\nSlab:             189896 kB\nSReclaimable:     108536 kB\nSUnreclaim:        81360 kB\nKernelStack:        4208 kB\nPageTables:         7292 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:    11328532 kB\nCommitted_AS:    2151132 kB\nVmallocTotal:   13743895347199 kB\nVmallocUsed:       39096 kB\nVmallocChunk:          0 kB\nPercpu:             2288 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nCmaTotal:              0 kB\nCmaFree:         1470464 kB\nUnaccepted:            0 kB\nBalloon:               0 kB\nGPUActive:             0 kB\nGPUReclaim:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:      128128 kB\nDirectMap2M:     4061184 kB\nDirectMap1G:    14680064 kB\n"
+}

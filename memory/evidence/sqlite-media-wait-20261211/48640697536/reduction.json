@@ -1,0 +1,50 @@
+{
+  "target_echo_per_second": 3899,
+  "budget_cpu_ms": 0.5129520389843549,
+  "paired": [
+    {
+      "shape": "echo",
+      "pair": 1,
+      "wp_s_ratio": 1.6457673461226896,
+      "stack_cpu_ms_ratio": 0.8108907234045523,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.2332117893783099,
+      "p99_ratio": 0.7061774325136567,
+      "tmpfs_cpu_budget_multiple": 22.345380520750002,
+      "tmpfs_peer_cpu_without_history_ms": 5.672124666666666,
+      "target_sdk_cores_at_tmpfs_cost": 6.00446
+    },
+    {
+      "shape": "echo",
+      "pair": 2,
+      "wp_s_ratio": 1.6156985356231468,
+      "stack_cpu_ms_ratio": 0.8203611761572611,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.2189752868172088,
+      "p99_ratio": 0.42511981995001513,
+      "tmpfs_cpu_budget_multiple": 22.44560269116667,
+      "tmpfs_peer_cpu_without_history_ms": 5.728538833333333,
+      "target_sdk_cores_at_tmpfs_cost": 6.088938333333333
+    },
+    {
+      "shape": "activities",
+      "pair": 1,
+      "wp_s_ratio": 1.4716562855983832,
+      "stack_cpu_ms_ratio": 0.9097239844227699,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.09923451192123,
+      "p99_ratio": 0.864465490701122,
+      "tmpfs_cpu_budget_multiple": 112.6044434938889,
+      "tmpfs_peer_cpu_without_history_ms": 35.034980555555556,
+      "target_sdk_cores_at_tmpfs_cost": 34.65777777777778
+    },
+    {
+      "shape": "activities",
+      "pair": 2,
+      "wp_s_ratio": 1.4879143293965604,
+      "stack_cpu_ms_ratio": 0.916154393294071,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.091519079447361,
+      "p99_ratio": 0.708546090946229,
+      "tmpfs_cpu_budget_multiple": 112.40713784805557,
+      "tmpfs_peer_cpu_without_history_ms": 34.97033166666667,
+      "target_sdk_cores_at_tmpfs_cost": 34.37618333333334
+    }
+  ]
+}
