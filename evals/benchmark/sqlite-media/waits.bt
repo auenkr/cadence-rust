@@ -1,0 +1,50 @@
+/* Track the same syscalls on ext4 and tmpfs. Counts cover the verified TGIDs. */
+BEGIN { printf("WAITS_READY\n"); }
+
+tracepoint:syscalls:sys_enter_fsync,tracepoint:syscalls:sys_enter_fdatasync
+/__TARGETS__/
+{
+  @start[tid] = nsecs;
+  @kind[tid] = 1;
+}
+
+tracepoint:syscalls:sys_enter_futex
+/(__TARGETS__) && ((args->op & 127) == 0 || (args->op & 127) == 9)/
+{
+  @start[tid] = nsecs;
+  @kind[tid] = 2;
+}
+
+tracepoint:sched:sched_switch
+/@kind[args->prev_pid] || @kind[args->next_pid]/
+{
+  $prev = args->prev_pid;
+  $next = args->next_pid;
+  if (@kind[$prev]) { @away_since[$prev] = nsecs; }
+  if (@away_since[$next]) {
+    @away[$next] += nsecs - @away_since[$next];
+    delete(@away_since[$next]);
+  }
+}
+
+tracepoint:syscalls:sys_exit_fsync,tracepoint:syscalls:sys_exit_fdatasync,tracepoint:syscalls:sys_exit_futex
+/@kind[tid]/
+{
+  $kind = @kind[tid];
+  $elapsed = nsecs - @start[tid];
+  $away = @away[tid];
+  @calls[pid, $kind, args->ret] = count();
+  @elapsed_ns[pid, $kind] = sum($elapsed);
+  @off_cpu_ns[pid, $kind] = sum($away);
+  @on_cpu_ns[pid, $kind] = sum($elapsed - $away);
+  delete(@start[tid]);
+  delete(@kind[tid]);
+  delete(@away[tid]);
+}
+
+END {
+  clear(@start);
+  clear(@kind);
+  clear(@away);
+  clear(@away_since);
+}

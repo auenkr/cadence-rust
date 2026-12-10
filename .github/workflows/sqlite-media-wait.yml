@@ -50,7 +50,7 @@ jobs:
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context "builder=$RUNNER_TEMP/rustbin" -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 ||
             { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}}' > bundle/rust-image.txt
-          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker,cadence-cli,cadence-sql-tool} > bundle/image-binaries.sha256
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker,cadence,cadence-sql-tool} > bundle/image-binaries.sha256
           cp "$RUNNER_TEMP/rustbin/rustc-vV.txt" bundle/
           (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$GITHUB_WORKSPACE/bundle/cadence-benchmark" ./benchmark)
           go version > bundle/go-version.txt
@@ -67,5 +67,79 @@ jobs:
         if: always()
         with:
           name: sqlite-media-build-evidence
+          path: out/
+          retention-days: 3
+  measure:
+    needs: build
+    if: >-
+      ${{ always() && github.repository == 'auenkr/cadence-rust' &&
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.binary_run != '')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [paired, profile]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        with:
+          name: sqlite-media-runtime
+          path: ${{ runner.temp }}/bundle
+          run-id: ${{ inputs.binary_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify and load the immutable runtime
+        run: |
+          mkdir -p out
+          bundle="$RUNNER_TEMP/bundle"
+          (cd "$bundle" && sha256sum -c runtime.sha256 && sha256sum -c driver.sha256)
+          git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > out/current-trees.txt
+          diff -u out/current-trees.txt <(tail -n +2 "$bundle/source-trees.txt")
+          zstd -dc "$bundle/runtime.tar.zst" | docker load
+          test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
+          runtime=$(docker create cadence-rust:ci)
+          for name in cadence cadence-server-real cadence-history cadence-worker; do
+            docker cp "$runtime:/usr/local/bin/$name" "$bundle/$name"
+          done
+          docker rm "$runtime"
+          chmod +x "$bundle/cadence" "$bundle/cadence-benchmark"
+          (cd "$bundle" && sed 's|/usr/local/bin/||' image-binaries.sha256 | grep -v 'cadence-sql-tool$' | sha256sum -c)
+          cp "$bundle"/*.sha256 "$bundle"/*.txt out/
+          git rev-parse HEAD > out/harness-head.txt
+          lscpu > out/lscpu.txt
+          uname -a > out/uname.txt
+          python3 -m py_compile evals/benchmark/sqlite-media/run.py
+      - name: Prepare optional on-CPU and syscall diagnostics
+        if: matrix.mode == 'profile'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -q bpftrace > out/bpf-install.log 2>&1 || tail -50 out/bpf-install.log
+          if ! sudo perf stat -e cpu-clock -- true > out/perf-preflight.log 2>&1; then
+            sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 ||
+              sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1 || tail -50 out/perf-install.log
+          fi
+          if sudo perf stat -e cpu-clock -- true >> out/perf-preflight.log 2>&1; then
+            for name in cadence-server-real cadence-history cadence-worker; do
+              sudo perf buildid-cache --add "$RUNNER_TEMP/bundle/$name"
+            done
+          fi
+      - name: Measure fresh SQLite stores
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          flags=()
+          if [[ "$MODE" == profile ]]; then flags+=(--profile); fi
+          status=0
+          python3 -u evals/benchmark/sqlite-media/run.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" "${flags[@]}" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -70 out/runner.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: sqlite-media-${{ matrix.mode }}
           path: out/
           retention-days: 3
