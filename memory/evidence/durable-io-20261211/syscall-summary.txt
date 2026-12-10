@@ -1,0 +1,2 @@
+fdatasync: 2 x 4096-byte pwrite64, 3 fdatasync including 1 startup sync
+odsync: 2 x 4096-byte pwrite64, 1 fdatasync including 1 startup sync

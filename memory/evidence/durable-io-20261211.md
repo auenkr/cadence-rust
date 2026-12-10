@@ -21,3 +21,45 @@ To reproduce publicly, use the branch's push trigger for changes under the eval 
 - [48636749399](https://github.com/auenkr/cadence-rust/actions/runs/48636749399), `4dedab98d929877cbc40a62f1be6f558a6497543`, failure. Working checkpoint typed against the new journal API before the fault harness had been adapted. No measurements.
 - [48637228685](https://github.com/auenkr/cadence-rust/actions/runs/48637228685), `cc519fdc4927a67ba2dc08ca870fbddd50e9cb6a`, failure. Go build passed. A padded device number from `findmnt` failed lookup before the fault or timing cells. The following revision uses raw output and the whole block device for Linux flush counters. The hosted format diff was applied as part of that revision.
 - [48637498300](https://github.com/auenkr/cadence-rust/actions/runs/48637498300), `aa9acf53191be1d3e938d3fdf2c14007df1592f9`, failure. The runner exposed the resolved block device and had no cgroup v2 `cpu.max` file. The following revision records available cgroup v1 or v2 quota files. No measurements.
+- [48637754426](https://github.com/auenkr/cadence-rust/actions/runs/48637754426), `8218e1373823465f76f8f45198c4c94ef1923654`, **success**. Hosted `gofmt -d`, `go vet` and the standalone Go build passed. Replay binary SHA-256 `4e2a4ce8594fb66c1f01974b9c3c857090638d6000a47409aafb559cf8172b6f`. GitHub lists artifact SHA-256 `3b2fa254ee222954fc38b3e4b38fdb9fb3cd9c2e0b4455458ab662d3e547663a`. [Workflow artifact](https://github.com/auenkr/cadence-rust/actions/runs/48637754426/artifacts/16450944947) · [Source and runner](durable-io-20261211/source.txt) · [Binary and source hashes](durable-io-20261211/sha256.txt)
+
+The terminal runner exposed an Intel Xeon 6973P-C VM and used logical CPUs 0 and 1. The data directory was on `/dev/nvme0n1p1`, mounted ext4 with `rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback`. All timed cells showed zero additional completed whole-device flush requests in the Linux block counters. `nobarrier` disables ext4's journal barriers and the virtual device's underlying cache behavior is unknown. Successful syscalls and recovery on this mount leave power-loss durability unverified. A deployment would need filesystem ordering and a device or hypervisor providing the advertised flush or persistence guarantees. [Runner settings](durable-io-20261211/source.txt) · [Linux open(2) data-integrity semantics](https://man7.org/linux/man-pages/man2/open.2.html) · [Linux ext4 documentation](https://docs.kernel.org/admin-guide/ext4.html) · [Linux block statistics](https://docs.kernel.org/block/stat.html)
+
+## Fault and syscall results
+
+All 31 cases passed, 16 for `fdatasync` and 15 for `O_DSYNC`. The syscall trace separately confirmed the `O_DSYNC` open flag, two successful 4,096-byte `pwrite64` operations per arm, two explicit operation `fdatasync` calls in the control and zero in the candidate. Each arm also synced the file and directory at startup. [Fault JSONL](durable-io-20261211/faults.jsonl) · [Syscall summary](durable-io-20261211/syscall-summary.txt) · [Trace](durable-io-20261211/syscalls.txt)
+
+| Case | Result |
+| --- | --- |
+| Append, execution and renew | Missing prerequisites and duplicate mutations rejected. A valid execution succeeds. A renewed fence rejects the stale B execution even after reopening. The initial B append remains and execution with the renewed fence succeeds. |
+| B-only EIO with known or unknown write outcome | A acknowledges while B is paused. Certified zero-byte B failure allows subsequent work. Ambiguous B error stops the shard. If the B frame had reached durability before the error, reopening finds B and retry returns duplicate. If B was absent, retry writes it. |
+| Positive short B write | The remaining bytes use the original next offset. B can acknowledge once the full frame is durable, or stop with unknown after injected EIO. Replay trims the short tail and retry succeeds. |
+| Full B frame before reply | B's result remains pending and the in-memory view waits while A acknowledges on another shard. B succeeds after the write/barrier path returns. |
+| Shared device error model | Both operations report unknown whether A's record survives or both records disappear. Separate application-level requests permit independent success when one operation succeeds. They cannot infer A's durability when the shared device produces errors for both. |
+| Full-length corrupt frame | Recovery fails closed at both middle and tail offsets. |
+| SIGKILL | Previously acknowledged A always reopens. B is absent before its first write or after a short tail, and can be retried. A complete B after durable I/O reopens as duplicate even before reply. The control's complete buffered frame before explicit sync also reappears on the still-live mount. |
+
+## Hosted performance
+
+Every reported completion replayed all 12 operations. The timed interval covers the 12-second admission window and drain for each multi-client cell. CPU is process user plus system time, excluding work attributed to other kernel threads. The 10 ms samples observe commits occupying shard writers, including time in their syscalls. They describe application concurrency rather than the hardware queue. Whole-device counters include other runner traffic and cannot attribute every device write to the probe. [Raw measurements](durable-io-20261211/measure.jsonl)
+
+| Cell | Method | Shards / clients | Recovered | Echoes/s | Ops/s | CPU-ms/echo | p50 / p95 / p99 ms | Active mean / peak |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Calibration 1 | fdatasync | 4 / 1 | 384 | 144.8 | 1,738 | 0.434 | 5.6 / 7.3 / 38.4 | 1.0 / 1 |
+| Calibration 2 | O_DSYNC | 4 / 1 | 384 | 198.6 | 2,383 | 0.443 | 4.7 / 5.4 / 21.5 | 1.0 / 1 |
+| Matched 1 | fdatasync | 4 / 32 | 6,998 | 581.4 | 6,977 | 0.446 | 52.9 / 81.8 / 99.6 | 3.6 / 4 |
+| Matched 2 | O_DSYNC | 4 / 32 | 5,856 | 485.3 | 5,824 | 0.440 | 52.4 / 150.1 / 387.8 | 3.7 / 4 |
+| Matched 3 | O_DSYNC | 4 / 32 | 7,415 | 613.8 | 7,366 | 0.405 | 12.5 / 189.3 / 203.6 | 3.7 / 4 |
+| Matched 4 | fdatasync | 4 / 32 | 7,224 | 597.6 | 7,171 | 0.425 | 12.6 / 197.7 / 205.2 | 3.6 / 4 |
+| Depth 1 | O_DSYNC | 32 / 64 | 11,779 | 976.0 | 11,712 | 0.330 | 41.2 / 204.6 / 317.1 | 27.2 / 32 |
+| Depth 2 | fdatasync | 32 / 64 | 9,165 | 759.8 | 9,117 | 0.345 | 59.3 / 236.0 / 350.1 | 27.4 / 32 |
+| Depth 3 | fdatasync | 32 / 64 | 10,398 | 862.7 | 10,352 | 0.353 | 50.4 / 208.2 / 316.7 | 27.7 / 32 |
+| Depth 4 | O_DSYNC | 32 / 64 | 10,663 | 885.3 | 10,623 | 0.346 | 47.4 / 210.2 / 367.0 | 27.7 / 32 |
+
+The four-shard candidate ran at 0.83× and 1.03× the adjacent matched controls. Middle-half rates were 415.9 and 598.8/s versus 565.1 and 596.6/s. The depth arm reached 1.28× and 1.03× the adjacent controls with mean occupancy over 27 independent shard writers. Its middle-half rates were 979.2 and 894.8/s versus 744.4 and 865.8/s. Its p99 improved by 33 ms in the first pair and worsened by 50 ms in the second.
+
+In the best cell, 141,348 positioned writes submitted 578,961,408 journal bytes, about 48.0 MB/s, with zero explicit operation `fdatasync` calls. The whole device completed approximately 13,458 writes/s and recorded 244.7 MB/s of writes in that interval. The other 32-shard candidate cell submitted 127,956 writes and 524,107,776 bytes. Both controls issued exactly 12 positioned writes and 12 explicit operation barriers per completion. The candidate requests exactly 12 individual data-sync writes. A syscall reduction leaves each of the 12 durability boundaries in place.
+
+## Decision
+
+Stop this mechanism for the 3,899 SDK workflows/s objective. The best two-CPU replay delivered about 25.0% of the required logical operation rate and would need 3.99× its measured throughput. The other 32-shard candidate cell needs 4.40×. At 0.330–0.346 process CPU-ms per echo, the depth candidate spends roughly 64–67% of the entire server CPU budget on the replay alone and leaves 0.167–0.183 CPU-ms for all remaining work. The extrapolated CPU-only replay ceiling of 5,776–6,060/s assumes I/O waits vanish and excludes server and kernel-thread work. The observed results are synthetic closed-loop replay rates, with no Go SDK throughput claim. The process-crash and injected-error checks show independent success under confined errors. Shared-device failure isolation and physical power-loss durability remain unqualified. Capacity and durability evidence do not warrant a production follow-on.

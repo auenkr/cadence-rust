@@ -1,0 +1,31 @@
+{"arm":"fdatasync","case":"ordering_fence_duplicate","stale_fence_rejected_after_reopen":true}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":false,"b_result":"write EIO","b_retry":"ok","case":"certified_unwritten"}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":false,"b_result":"unknown write","b_retry":"ok","case":"ambiguous_before_io"}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":true,"b_result":"unknown sync","b_retry":"duplicate","case":"ambiguous_after_durable_io"}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":true,"b_result":"ok","b_retry":"duplicate","case":"short_retry"}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":false,"b_result":"unknown write","b_retry":"ok","case":"short_eio"}
+{"a_acknowledged_while_b_blocked":true,"arm":"fdatasync","b_recovered_before_retry":true,"b_result":"ok","b_retry":"duplicate","case":"full_before_ack"}
+{"a_recovered":false,"a_result":"unknown write","arm":"fdatasync","b_result":"unknown write","case":"shared_device_eio_model"}
+{"a_recovered":true,"a_result":"unknown write","arm":"fdatasync","b_result":"unknown write","case":"shared_device_eio_model"}
+{"action":"fail_closed","arm":"fdatasync","case":"torn_complete_slot","tail":false}
+{"action":"fail_closed","arm":"fdatasync","case":"torn_complete_slot","tail":true}
+{"a_recovered":true,"arm":"fdatasync","b_acknowledged":false,"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"before_write"}
+{"a_recovered":true,"arm":"fdatasync","b_acknowledged":false,"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"partial_tail"}
+{"a_recovered":true,"arm":"fdatasync","b_acknowledged":false,"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"after_durable_io_before_ack"}
+{"a_recovered":true,"arm":"fdatasync","b_acknowledged":true,"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"after_ack"}
+{"a_recovered":true,"arm":"fdatasync","b_acknowledged":false,"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"complete_before_sync"}
+{"arm":"odsync","case":"ordering_fence_duplicate","stale_fence_rejected_after_reopen":true}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":false,"b_result":"write EIO","b_retry":"ok","case":"certified_unwritten"}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":false,"b_result":"unknown write","b_retry":"ok","case":"ambiguous_before_io"}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":true,"b_result":"unknown write","b_retry":"duplicate","case":"ambiguous_after_durable_io"}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":true,"b_result":"ok","b_retry":"duplicate","case":"short_retry"}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":false,"b_result":"unknown write","b_retry":"ok","case":"short_eio"}
+{"a_acknowledged_while_b_blocked":true,"arm":"odsync","b_recovered_before_retry":true,"b_result":"ok","b_retry":"duplicate","case":"full_before_ack"}
+{"a_recovered":false,"a_result":"unknown write","arm":"odsync","b_result":"unknown write","case":"shared_device_eio_model"}
+{"a_recovered":true,"a_result":"unknown write","arm":"odsync","b_result":"unknown write","case":"shared_device_eio_model"}
+{"action":"fail_closed","arm":"odsync","case":"torn_complete_slot","tail":false}
+{"action":"fail_closed","arm":"odsync","case":"torn_complete_slot","tail":true}
+{"a_recovered":true,"arm":"odsync","b_acknowledged":false,"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"before_write"}
+{"a_recovered":true,"arm":"odsync","b_acknowledged":false,"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"partial_tail"}
+{"a_recovered":true,"arm":"odsync","b_acknowledged":false,"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"after_durable_io_before_ack"}
+{"a_recovered":true,"arm":"odsync","b_acknowledged":true,"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"after_ack"}
