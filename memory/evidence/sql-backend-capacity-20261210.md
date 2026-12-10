@@ -137,3 +137,20 @@ Focused CI passed at formatted head `653b52972`.
 [Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48470303829/artifacts/16372912674) ·
 [Recovery gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198) ·
 [Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48470472322)
+
+### Current-source rerun inputs
+
+At `3cc8bd947`, `git diff 25ff26c0..653b52972 -- rust/ | git apply --check`
+succeeds. That range contains the measured patch and hosted formatting
+correction. It does not include the older benchmark workflow or evidence
+commits. The cache moves from checkout to idle storage with its physical
+PostgreSQL client and starts empty for each new connection. Closed and
+expired connections are discarded by the existing pool logic. Both the
+autocommit and transaction paths preserve server-derived parameter types.
+Use the existing History-only image substitution pattern from
+`dee9567b61d7b03aaa4d9cb62e27bee026712132` and the shared CPU and memory
+limits from `0b458f9f6f71dc0856dd08d1f58548c0cab7c6c0`, with PostgreSQL
+in both arms. Keep the stock Frontend, Matching, and Worker executables
+byte-identical. Verify the cache against a warmed connection after a
+rolled-back transaction and reconnect after DB restart, and verify
+mixed Go SDK recovery without retrying an ambiguous write.
