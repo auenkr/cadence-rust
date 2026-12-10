@@ -1086,3 +1086,27 @@ The follow-up durable I/O evaluation tests individually acknowledged
 data-synchronous writes. It measures whether removing the separate
 flush syscall improves the independent-shard replay enough to warrant a
 runtime follow-up. The failure checks and two-CPU budget still apply.
+
+## Per-write durability replay stopped below the target
+
+The `O_DSYNC` replay at `8218e1373` passed 31 injected fault and
+SIGKILL cases. With 32 shard writers, it recovered 885–976 synthetic
+completions/s on two logical CPUs, with 12 data-synchronous writes per
+completion and no separate operation flush syscall. The best cell
+reached 11,712 operations/s, one quarter of the 46,788 operations/s
+implied by the SDK target. Replay process CPU alone used 0.330–0.346
+ms per completion. A confined write error allowed independent success
+on another shard. The shared-device fault model still produced
+ambiguous outcomes. The ext4 `nobarrier` runner qualified same-mount
+process recovery, with power-loss durability unmeasured. No runtime
+change was retained. The downloaded archive matched SHA-256
+`3b2fa254ee222954fc38b3e4b38fdb9fb3cd9c2e0b4455458ab662d3e547663a`.
+[Run artifact](https://github.com/auenkr/cadence-rust/actions/runs/48637754426/artifacts/16450944947) ·
+[Method and results](https://github.com/auenkr/cadence-rust/blob/c132622ee/memory/evidence/durable-io-20261211.md)
+
+The next two experiments keep the existing gRPC and SDK paths. One
+measures whether sharing a Tokio executor across co-located services
+improves scheduling and throughput. The other isolates physical storage
+latency with a RAM-backed SQLite diagnostic and compares it with the
+same disk-backed WAL/FULL workload. That arm measures remaining
+execution cost and cannot qualify durable production throughput.
