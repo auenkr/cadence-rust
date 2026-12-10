@@ -1,0 +1,205 @@
+name: Compact Cadence MongoDB-free RELR qualification
+
+on:
+  push:
+    branches: [t3/compact-mysql-runtime]
+    paths:
+      - .github/workflows/compact-relr.yml
+      - rust/Dockerfile
+      - evals/e2e/gates/run-compact-sqlite-restart.sh
+      - evals/e2e/gates/run-release-image-smoke.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-relr-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    outputs:
+      elf_sha: ${{ steps.measure.outputs.elf_sha }}
+      archive_sha: ${{ steps.measure.outputs.archive_sha }}
+    env:
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+      ARCHIVE: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the opt-in compact image
+        run: |
+          mkdir -p out
+          {
+            git rev-parse HEAD
+            sha256sum rust/Cargo.lock
+            echo 'Container build op: compact, COMPACT_LLD_RELR=1, panic=unwind'
+          } > out/source.txt
+          status=0
+          docker build --no-cache --progress=plain --target compact --platform linux/amd64 -f rust/Dockerfile \
+            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            --build-arg COMPACT_LLD_RELR=1 -t cadence-compact-relr-base:ci . 2>&1 |
+            tee out/build.log || status=$?
+          echo "$status" > out/build.exit
+          test "$status" = 0
+          docker build --build-arg RUST_IMAGE=cadence-compact-relr-base:ci \
+            -f rust/docker/Dockerfile.auto-setup -t cadence-compact-relr:ci .
+          docker image inspect --format '{{.Id}}' cadence-compact-relr:ci > out/image.txt
+      - name: Verify ELF, hard links and launch names, and measure installed and archive bytes
+        id: measure
+        run: |
+          docker run --rm --entrypoint sh cadence-compact-relr:ci -ec '
+            cd /usr/local/bin
+            for role in cadence-server-real cadence-history cadence-worker; do
+              test cadence-server-real -ef "$role"
+              "./$role" --help >/dev/null
+            done
+            sha256sum -c /etc/cadence/cadence-server.sha256
+            sha256sum cadence-server-real
+          ' | tee out/image-executables.txt
+          id=$(docker create cadence-compact-relr:ci)
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          mkdir "$RUNNER_TEMP/compact"
+          docker cp "$id:/usr/local/bin/cadence-server-real" "$RUNNER_TEMP/compact/"
+          (
+            cd "$RUNNER_TEMP/compact"
+            tail -n 1 "$GITHUB_WORKSPACE/out/image-executables.txt" | sha256sum -c
+            ln cadence-server-real cadence-history
+            ln cadence-server-real cadence-worker
+            tar --mtime=@0 --owner=0 --group=0 -cf - cadence-server-real cadence-history cadence-worker |
+              xz -T1 -6 > "$ARCHIVE"
+          )
+          elf="$RUNNER_TEMP/compact/cadence-server-real"
+          file "$elf" | tee out/file.txt
+          readelf -h -lW -dW "$elf" > out/elf-layout.txt
+          size -A -d "$elf" > out/sections.txt
+          grep -E 'Type:.*DYN|Flags:.*PIE|\(RELR\)|GNU_EH_FRAME' out/elf-layout.txt
+          grep -q 'Type:.*DYN' out/elf-layout.txt
+          grep -q 'Flags:.*PIE' out/elf-layout.txt
+          grep -q '(RELR)' out/elf-layout.txt
+          grep -q 'GNU_EH_FRAME' out/elf-layout.txt
+          if grep -Eq '\(NEEDED\)|^[[:space:]]+INTERP[[:space:]]' out/elf-layout.txt; then
+            echo 'Expected a static PIE' >&2
+            exit 1
+          fi
+          for section in .relr.dyn .eh_frame .gcc_except_table; do
+            awk -v section="$section" '$1 == section && $2 > 0 { found=1 } END { exit !found }' out/sections.txt
+          done
+          tar -tvf "$ARCHIVE" > out/archive.txt
+          sha256sum "$elf" "$ARCHIVE" | tee out/binaries.sha256
+          {
+            echo "elf_sha=$(sha256sum "$elf" | cut -d' ' -f1)"
+            echo "archive_sha=$(sha256sum "$ARCHIVE" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+          elf_bytes=$(stat -c %s "$elf")
+          budget_bytes=35578183
+          {
+            echo "Unique installed ELF bytes $elf_bytes"
+            echo "Tool-free tar.xz bytes $(stat -c %s "$ARCHIVE")"
+            echo "Installed ELF budget bytes $budget_bytes"
+            echo "Installed ELF bytes over budget $((elf_bytes - budget_bytes)) (negative means under)"
+          } | tee out/sizes.txt "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: cadence-compact-relr-linux-amd64
+          path: ${{ env.ARCHIVE }}
+          retention-days: 3
+      - name: Qualify the exact image with the existing TChannel SDK on MySQL
+        env:
+          COMPACT_ELF_SHA: ${{ steps.measure.outputs.elf_sha }}
+        run: |
+          status=0
+          bash evals/e2e/gates/run-release-image-smoke.sh cadence-compact-relr:ci --mysql-only 2>&1 |
+            tee out/mysql-smoke.log || status=$?
+          echo "$status" > out/mysql-smoke.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-relr-package-evidence
+          path: out/
+          retention-days: 3
+
+  standalone:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPACT_ELF_SHA: ${{ needs.package.outputs.elf_sha }}
+      COMPACT_ARCHIVE_SHA: ${{ needs.package.outputs.archive_sha }}
+      SAMPLES_SHA: cc365fe999740e61b1bca45816fedd5b6adaa876
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: cadence-compact-relr-linux-amd64
+          path: ${{ runner.temp }}/compact-artifact
+      - name: Verify and extract the archive built in this run
+        run: |
+          mkdir -p out "$RUNNER_TEMP/compact"
+          git rev-parse HEAD > out/source.txt
+          archive="$RUNNER_TEMP/compact-artifact/cadence-compact-relr-linux-amd64.tar.xz"
+          printf '%s  %s\n' "$COMPACT_ARCHIVE_SHA" "$archive" | sha256sum -c | tee out/archive-check.txt
+          tar -xf "$archive" -C "$RUNNER_TEMP/compact"
+          (
+            cd "$RUNNER_TEMP/compact"
+            for binary in cadence-server-real cadence-history cadence-worker; do
+              test cadence-server-real -ef "$binary"
+              printf '%s  %s\n' "$COMPACT_ELF_SHA" "$binary" | sha256sum -c
+            done
+            file cadence-server-real
+            readelf -lW -dW cadence-server-real
+          ) | tee out/executables.txt
+      - name: Build the SQLite schema tool, CLI and existing SDK drivers
+        run: |
+          cd go
+          go build -p 2 -o ../out/cadence-sql-tool ./cmd/tools/sql
+          go build -p 2 -o ../out/cadence-cli ./cmd/tools/cli
+          cd ../evals/e2e/frontend-gate
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark
+          git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+          cd "$RUNNER_TEMP/samples"
+          git checkout -q "$SAMPLES_SHA"
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/signalcounter" ./cmd/samples/recipes/signalcounter
+          cd "$GITHUB_WORKSPACE"
+          sha256sum out/{cadence-sql-tool,cadence-cli,cadence-benchmark,signalcounter} > out/tools.sha256
+          git -C go rev-parse HEAD > out/go-source.txt
+          git -C "$RUNNER_TEMP/samples" rev-parse HEAD > out/samples-source.txt
+      - name: Exercise SQLite crash recovery directly on Ubuntu
+        run: |
+          status=0
+          bash evals/e2e/gates/run-compact-sqlite-restart.sh "$RUNNER_TEMP/compact" \
+            "$RUNNER_TEMP/cadence-db" "$RUNNER_TEMP/samples" || status=$?
+          echo "$status" > out/restart.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-relr-sqlite-evidence
+          path: |
+            out/*.txt
+            out/*.sha256
+            out/*.log
+            out/*.json
+            out/*.exit
+          retention-days: 3
