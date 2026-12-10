@@ -2,7 +2,7 @@ name: Packaged tool footprint
 on:
   push:
     branches: [t3/measure-packaged-tool-stripping]
-    paths: ['.github/workflows/packaged-tool-footprint.yml']
+    paths: ['.github/workflows/packaged-tool-footprint.yml', 'rust/Dockerfile']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,19 +24,51 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
-      - name: Compare stripped tooling from the published Linux amd64 image
+      - name: Assemble both variants from the same published Linux amd64 binaries
         run: |
           mkdir -p out/tool-footprint
           report="$PWD/out/tool-footprint"
-          cd "$RUNNER_TEMP"
-          mkdir original stripped
           docker pull --platform linux/amd64 "$BASE_IMAGE"
           docker image inspect "$BASE_IMAGE" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' > "$report/image.txt"
-          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$report/source.txt"
-          strip --version > "$report/strip-version.txt"
+          git rev-parse HEAD > "$report/source.txt"
+          builder="$RUNNER_TEMP/builder"
+          mkdir -p "$builder/src/rust/target/release"
           container=$(docker create "$BASE_IMAGE")
           trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker cp "$container:/etc/cadence/cadence-server.sha256" "$builder/cadence-server.sha256"
+          docker cp "$container:/usr/local/bin/cadence-server-real" "$builder/src/rust/target/release/cadence-server"
+          for binary in cadence-history cadence-worker; do
+            docker cp "$container:/usr/local/bin/$binary" "$builder/src/rust/target/release/$binary"
+          done
+          for variant in original stripped; do
+            strip=0
+            if [[ "$variant" == stripped ]]; then strip=1; fi
+            docker buildx build --builder default --load --pull=false -f rust/Dockerfile \
+              --build-context "builder=$builder" --build-arg "GO_IMAGE=$BASE_IMAGE" \
+              --build-arg "STRIP_PACKAGED_TOOLS=$strip" -t "cadence-tools-base:$variant" .
+            docker build --build-arg "RUST_IMAGE=cadence-tools-base:$variant" \
+              -f rust/docker/Dockerfile.auto-setup -t "cadence-tool-footprint:$variant" .
+          done
+      - name: Measure archives, image layers and the allocated ELF contents
+        run: |
+          report="$PWD/out/tool-footprint"
+          command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
+          cd "$RUNNER_TEMP"
+          mkdir original stripped
+          strip --version > "$report/strip-version.txt"
           tools=(cadence cadence-cassandra-tool cadence-sql-tool dockerize)
+          for variant in original stripped; do
+            image="cadence-tool-footprint:$variant"
+            container=$(docker create "$image")
+            for tool in "${tools[@]}"; do
+              docker cp "$container:/usr/local/bin/$tool" "$variant/$tool"
+            done
+            docker rm "$container"
+            skopeo copy --dest-compress "docker-daemon:$image" "dir:$variant-image"
+            cp "$variant-image/manifest.json" "$report/$variant.manifest.json"
+            jq '[.layers[].size] | add' "$report/$variant.manifest.json" > "$report/$variant.image-layer.bytes"
+            rm -rf "$variant-image"
+          done
           allocated_sections() {
             readelf -WS "$1" | sed -n 's/^ *\[[^]]*\] *//p' |
               awk '$7 ~ /A/ { print $1, $2, $3, $5, $7, $10 }' | sort
@@ -47,8 +79,6 @@ jobs:
           }
           printf 'tool\tfull_bytes\tstripped_bytes\n' | tee "$report/sizes.tsv"
           for tool in "${tools[@]}"; do
-            docker cp "$container:/usr/local/bin/$tool" "original/$tool"
-            strip --strip-all -o "stripped/$tool" "original/$tool"
             diff -u <(program_layout "original/$tool") <(program_layout "stripped/$tool")
             diff -u <(allocated_sections "original/$tool") <(allocated_sections "stripped/$tool")
             objcopy -O binary "original/$tool" original.bin
@@ -61,14 +91,10 @@ jobs:
             tar --sort=name --mtime=@0 --owner=0 --group=0 -C "$variant" -cf - "${tools[@]}" |
               gzip -n -9 | wc -c > "$report/$variant.tar.gz.bytes"
           done
-          docker build --build-arg BASE_IMAGE="$BASE_IMAGE" -t cadence-tool-footprint:stripped -f- stripped <<'DOCKERFILE'
-          ARG BASE_IMAGE
-          FROM ${BASE_IMAGE}
-          COPY --chown=1000:1000 --chmod=0755 cadence cadence-cassandra-tool cadence-sql-tool dockerize /usr/local/bin/
-          DOCKERFILE
-          for image in "$BASE_IMAGE" cadence-tool-footprint:stripped; do
+          for image in "$BASE_IMAGE" cadence-tool-footprint:original cadence-tool-footprint:stripped; do
             docker run --rm --entrypoint sha256sum "$image" /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker
           done > "$report/rust.sha256"
+          diff -u <(head -n 3 "$report/rust.sha256") <(sed -n '4,6p' "$report/rust.sha256")
           diff -u <(head -n 3 "$report/rust.sha256") <(tail -n 3 "$report/rust.sha256")
           docker run --rm --entrypoint cadence-cassandra-tool cadence-tool-footprint:stripped --help > "$report/cassandra-help.txt"
       - name: Exercise stripped tooling with the packaged SDK gate
