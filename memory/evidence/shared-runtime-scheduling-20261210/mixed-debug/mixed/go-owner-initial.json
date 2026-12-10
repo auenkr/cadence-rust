@@ -1,0 +1,20 @@
+{
+  "numberOfShards": 9,
+  "shardIDs": [
+    0,
+    4,
+    6,
+    8,
+    11,
+    3,
+    9,
+    13,
+    15
+  ],
+  "domainCache": {
+    "numOfItemsInCacheByID": 3,
+    "numOfItemsInCacheByName": 3
+  },
+  "shardControllerStatus": "started",
+  "address": "127.0.0.1:17934"
+}
