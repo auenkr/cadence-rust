@@ -180,3 +180,9 @@ measurements above apply to the exact packaging-only source
 `0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8`.
 [Targeted profiler recheck](https://github.com/auenkr/cadence-rust/actions/runs/48468991864)
 at `445f5d87a848fd9e9ad2ac616ac8bab958cb21b8`.
+
+The targeted recheck passed. CI checked both jemalloc and system
+heap-profiler builds, ran the system heap-profiler unit test, then ran
+the normal cadence-server Clippy and test steps on a fresh target.
+The full-feature stripped packaging result is ready for review. Full
+workspace qualification remains blocked by the MongoDB test stall.
