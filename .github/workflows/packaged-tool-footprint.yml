@@ -1,0 +1,73 @@
+name: Packaged tool footprint
+on:
+  push:
+    branches: [t3/measure-packaged-tool-stripping]
+    paths: ['.github/workflows/packaged-tool-footprint.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: packaged-tool-footprint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BASE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Compare stripped tooling from the published Linux amd64 image
+        run: |
+          mkdir -p out/tool-footprint
+          report="$PWD/out/tool-footprint"
+          cd "$RUNNER_TEMP"
+          mkdir original stripped
+          docker pull --platform linux/amd64 "$BASE_IMAGE"
+          docker image inspect "$BASE_IMAGE" --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoDigests}}' > "$report/image.txt"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > "$report/source.txt"
+          strip --version > "$report/strip-version.txt"
+          container=$(docker create "$BASE_IMAGE")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          tools=(cadence cadence-cassandra-tool cadence-sql-tool dockerize)
+          printf 'tool\tfull_bytes\tstripped_bytes\n' | tee "$report/sizes.tsv"
+          for tool in "${tools[@]}"; do
+            docker cp "$container:/usr/local/bin/$tool" "original/$tool"
+            strip --strip-all -o "stripped/$tool" "original/$tool"
+            # Compare program headers and the bytes objcopy emits from the loaded sections.
+            diff -u <(readelf -Wl "original/$tool") <(readelf -Wl "stripped/$tool")
+            objcopy -O binary "original/$tool" original.bin
+            objcopy -O binary "stripped/$tool" stripped.bin
+            cmp original.bin stripped.bin
+            printf '%s\t%s\t%s\n' "$tool" "$(stat -c %s "original/$tool")" "$(stat -c %s "stripped/$tool")" | tee -a "$report/sizes.tsv"
+          done
+          for variant in original stripped; do
+            (cd "$variant" && sha256sum "${tools[@]}") > "$report/$variant.sha256"
+            tar --sort=name --mtime=@0 --owner=0 --group=0 -C "$variant" -cf - "${tools[@]}" |
+              gzip -n -9 | wc -c > "$report/$variant.tar.gz.bytes"
+          done
+          docker build --build-arg BASE_IMAGE="$BASE_IMAGE" -t cadence-tool-footprint:stripped -f- stripped <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          COPY --chown=1000:1000 --chmod=0755 cadence cadence-cassandra-tool cadence-sql-tool dockerize /usr/local/bin/
+          DOCKERFILE
+          for image in "$BASE_IMAGE" cadence-tool-footprint:stripped; do
+            docker run --rm --entrypoint sha256sum "$image" /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker
+          done > "$report/rust.sha256"
+          diff -u <(head -n 3 "$report/rust.sha256") <(tail -n 3 "$report/rust.sha256")
+          docker run --rm --entrypoint cadence-cassandra-tool cadence-tool-footprint:stripped --help > "$report/cassandra-help.txt"
+      - name: Exercise stripped tooling with the packaged SDK gate
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-tool-footprint:stripped | tee out/tool-footprint/smoke.log
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: packaged-tool-footprint
+          path: out/tool-footprint/
+          retention-days: 3
