@@ -436,10 +436,16 @@ CI and packaged MySQL SDK smoke. The installed ELF is 62.08 MiB and the
 tool-free archive is 18.12 MiB. The compact target excludes DynamoDB.
 Native Ubuntu qualification of that exact archive passed the SQLite
 restart gate, where the original workflow advanced after all four
-processes were killed. The paired two-CPU MySQL workload is still running.
+processes were killed. The paired two-CPU MySQL workload completed
+36,000 workflows with zero errors. Against the same-source split
+executables, the compact profile changed full-window throughput by
+−5.3%, middle-half throughput by −10.5%, p99 by +36.6%, and CPU per
+workflow by +5.7% at the median pair. Sampled stack memory differed by
+less than 7 MiB in every pair. The profile comparison includes
+optimization level, role linkage, and the Worker allocator.
 [Compact package evidence](evidence/compact-cadence-binary-20261210.md) ·
 [SQLite restart gate](https://github.com/auenkr/cadence-rust/actions/runs/48485247088) ·
-[MySQL performance comparison](https://github.com/auenkr/cadence-rust/actions/runs/48484345674)
+[MySQL performance comparison](evidence/compact-mysql-runtime-20261210.md)
 
 The opt-in build without MongoDB measured 57.08 MiB installed and
 16.68 MiB compressed, leaving 23.15 MiB to cut to the installed-size
