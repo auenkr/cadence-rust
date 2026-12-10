@@ -40,6 +40,10 @@ on:
         description: Also run the async workflow (Kafka) acceptance steps
         type: boolean
         default: true
+      local_matching:
+        description: Co-locate Rust Frontend and Matching and verify local gRPC polls with Go History and Worker
+        type: boolean
+        default: false
       go_matching:
         description: In the single-cluster lane, replace only Go Frontend
         type: boolean
@@ -193,6 +197,9 @@ jobs:
           MATCHING_ARGS=()
           if [ "${{ inputs.go_matching }}" = true ]; then
             MATCHING_ARGS=(--go-matching)
+          fi
+          if [ "${{ inputs.local_matching }}" = true ]; then
+            MATCHING_ARGS+=(--local-matching)
           fi
           if [ "${{ inputs.database }}" = postgres-scan-count ]; then
             MATCHING_ARGS=(--go-matching --scan-count-parity)
