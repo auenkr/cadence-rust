@@ -1,0 +1,36 @@
+# History SQLite adapter integration
+
+Integration branch `t3/sqlite-adapter-integration` starts at master `c71a2ee8bf177dfde6b255bfe35e566d7dac85e0`. Commit `f23906b28d124552eafe02d55647e82db4b8cc9c` transplants the Rust file from `cf00f2f49` and `22f7f8f29`. The whole Rust tree is `cfe29815aab3dab05b81c2a77f2b0819e584e8b6`, identical to the verified workspace and recovery head `22f7f8f29`, benchmark head `e38ad09f3`, and evidence head `ff63ca525`. The Go gitlink, evals, and overlay scripts also match the recovery head. [Original measurements and recovery evidence](low-end-sqlite-adapter-20261210.md)
+
+The adapter preserves the order of SQL substitutions and the limited-delete rewrite. Unchanged statements follow the original query path with borrowed SQL. Both execute and query stream borrowed text or blob values to rusqlite, preserving SQLite storage classes even for empty values and embedded NULs. Timestamps continue to allocate formatted DATETIME text using the original nanosecond and Go zero-time convention. The production open path configures a bounded 64-entry statement cache per serialized connection. The injected-connection constructor still uses the caller's cache configuration. The existing tests cover SQL overrides and unchanged DELETE fallback, date formatting and zero-time handling, and execute/query inside and outside a transaction. The focused test covers reuse of one prepared statement with embedded-NUL and empty binds.
+
+| Hosted lane | Head | Run |
+| --- | --- | --- |
+| Fresh workspace formatting, uncached Clippy then workspace tests | `f23906b28` | [48523276768](https://github.com/auenkr/cadence-rust/actions/runs/48523276768) |
+| v0.5.0 data reopen on the integration head | `f23906b28` | [48523324962](https://github.com/auenkr/cadence-rust/actions/runs/48523324962) |
+| Native SDK SIGKILL with the identical Rust, Go and fixture inputs | `22f7f8f29` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703), success |
+| Smallest compact package build and native SIGKILL recovery | `9795a6f2b` | [48523451292](https://github.com/auenkr/cadence-rust/actions/runs/48523451292) |
+| Same-runner compact echo A/B | `6e490144c` | [48523672102](https://github.com/auenkr/cadence-rust/actions/runs/48523672102) |
+
+The tested SIGKILL workflow adds an explicit all-four-process kill, a nonempty workflow WAL assertion and device/inode comparisons. Its original debug History SHA256 was `5d54b7605247faa8dd27bd5c48cba373db6e89b18f6c72b093cd1629d43d2dcd`. The integration branch retains a single Rust source commit and reuses this precise gate evidence. The integration-head upgrade dispatch exercises the existing master workflow with the same pinned v0.5.0 image and SDK samples.
+
+## Compact package lane
+
+Experiment branch `t3/sqlite-adapter-compact` starts from exact accepted package head `14fce2a342f0d6f0cf89b336172a2a17001b48c6` and carries the same Rust adapter as commit `34c28ffd9be12a3370466d7affa905f764802095`. Its Rust tree is `e1f8c8cf830a201c8eb9fd719f5f17bb8559cde5`. The package build uses the accepted pinned Rust image, compact target, `COMPACT_FEATURES=sqlite-only`, `COMPACT_LLD_RELR=1`, stripped packaged tools, and the original native recovery gate. The paired workflow uses the accepted control package from [48495313431](https://github.com/auenkr/cadence-rust/actions/runs/48495313431), with control ELF SHA256 `38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db` and archive SHA256 `e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8`. The packages use the same profile and differ in the SQLite adapter. [Accepted control evidence](compact-sqlite-driver-pruning-20261210.md)
+
+The benchmark imports the tested SQLite A/B runner and SDK workload at `e38ad09f3`. It verifies both archive and ELF checksums and uses one runtime base for both images. It runs a 20-workflow smoke on each package, then four reversed-order pairs with a fresh durable SQLite workflow and visibility database in each cell. The c128 TChannel echo workload uses 200 warmups, 6,000 measured completions and a 1,024-byte payload with sticky execution off. The four Cadence processes share two logical CPUs and 896 MiB of memory caps with swap disabled. Collection records both database WAL modes, the linked ELF, actual cgroup constraints, CPU per completion, aggregate sampled peak memory, p99, errors, and package sizes.
+
+Reproduce the fresh integration runs while the branch refers to the same Rust tree.
+
+```sh
+gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref t3/sqlite-adapter-integration -f clean_target=true
+gh workflow run sqlite-e2e.yml --repo auenkr/cadence-rust --ref t3/sqlite-adapter-integration -f sqlite_v050_upgrade=true
+```
+
+Rerun the original package runs to restore the pinned artifacts after their three-day retention. Then rerun the benchmark.
+
+```sh
+gh run rerun 48495313431 --repo auenkr/cadence-rust
+gh run rerun 48523451292 --repo auenkr/cadence-rust
+gh run rerun 48523672102 --repo auenkr/cadence-rust
+```
