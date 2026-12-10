@@ -1,0 +1,1 @@
+Workflow signal_counter_ee2268df-9a25-4279-8fa4-d7f35617c953 run 48bed32d-47ee-402f-8065-4ecc91c3ecb9 processed its persisted signal after SIGKILL and restart
