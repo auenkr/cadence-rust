@@ -1,0 +1,1 @@
+signal_counter_c96945d0-6551-43cf-b10b-efbab6a3ec85 0192f6b3-8971-432f-a9b9-90c4f772fa82 resumed after all four Rust processes were killed. DecisionTaskCompleted count 1 -> 2.
