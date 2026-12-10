@@ -901,3 +901,22 @@ this work.
 [Split-WAL benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48604605908) ·
 [Durable operation boundaries](evidence/history-mysql-durable-write-bound.md) ·
 [Earlier single-hop experiment](evidence/frontend-matching-local-poll-20261210.md)
+
+The stock wire captures identify the first set of calls for an
+end-to-end co-located History dispatch experiment. Each echo sent about
+five Frontend-to-History requests (start, two decision completions,
+activity completion and mutable-state poll) and about two
+Matching-to-History decision starts. The three-role profile attributed
+approximately 0.47–0.50 CPU-ms per workflow to named History transport
+frames after scaling each role's share by its own measured CPU. That
+estimate covers visible stacks and misses work such as cross-thread
+wakeups. It limits the case for another single-link cache or socket
+change. A broader candidate should route typed calls to the existing
+History service only after resolving exact local shard ownership, with
+normal gRPC on redirects and remote peers. Retain caller metadata,
+admission, deadlines, cancellation, message limits, error mapping and
+the same History handler. Measure removed encode/decode, wakeups, stack
+CPU and workflow tails against a same-process control that keeps gRPC.
+With the current measured CPU gap, durable storage work remains the
+first priority.
+[Wire and CPU profiles](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md)
