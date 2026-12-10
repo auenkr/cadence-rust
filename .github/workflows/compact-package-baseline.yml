@@ -1,0 +1,61 @@
+name: Compact package size control
+
+on:
+  push:
+    branches: [t3/compact-package-baseline]
+    paths: [.github/workflows/compact-package-baseline.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-package-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BASELINE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify the published executables and measure identical archive encoding
+        shell: bash
+        run: |
+          mkdir -p out
+          docker pull --platform linux/amd64 "$BASELINE_IMAGE"
+          docker image inspect "$BASELINE_IMAGE" > out/image.json
+          jq -e '.[0] | .Os == "linux" and .Architecture == "amd64" and
+            .Config.Labels["org.opencontainers.image.revision"] ==
+              "a66533a4959aaade2a209ef8a8789b04c36be6a8"' out/image.json
+          container=$(docker create "$BASELINE_IMAGE")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          root="$RUNNER_TEMP/baseline"
+          mkdir -p "$root"
+          tools=(cadence-server-real cadence-history cadence-worker)
+          for name in "${tools[@]}"; do
+            docker cp "$container:/usr/local/bin/$name" "$root/$name"
+          done
+          sed -e 's|target/release/||' -e 's| cadence-server$| cadence-server-real|' \
+            memory/evidence/release-footprint-20261210/published/release-binary.sha256 \
+            > out/original.sha256
+          results="$PWD/out"
+          cd "$root"
+          sha256sum -c "$results/original.sha256"
+          printf 'variant\tinstalled_elf_bytes\tarchive_xz_bytes\n' | tee "$results/size.tsv"
+          for variant in published stripped; do
+            if [[ "$variant" == stripped ]]; then strip --strip-all "${tools[@]}"; fi
+            sha256sum "${tools[@]}" > "$results/$variant.sha256"
+            stat -c '%n %s' "${tools[@]}" > "$results/$variant.sizes"
+            installed=$(awk '{ bytes += $2 } END { print bytes }' "$results/$variant.sizes")
+            archive=$(tar --mtime=@0 --owner=0 --group=0 -cf - "${tools[@]}" | xz -T1 -6 | wc -c)
+            printf '%s\t%s\t%s\n' "$variant" "$installed" "$archive" | tee -a "$results/size.tsv"
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-size-control
+          path: out/
+          retention-days: 3
