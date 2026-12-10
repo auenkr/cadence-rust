@@ -4,16 +4,18 @@ The test branch is `t3/compact-sqlite-benchmark`. Its Rust tree is `e891d86ccaf4
 
 ## Hosted validation
 
-| Run | Head | Scope | Status at dispatch |
+| Run | Head | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48492381062](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) | `e156f73d5` | Integrated package, unsupported-backend checks, native SQLite SIGKILL and reopen | In progress |
 | [48492380863](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) | `e156f73d5` | Fresh uncached default workspace, formatting, Clippy then tests | In progress |
-| [48492533259](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) | `e156f73d5` | Single-cluster MySQL with Rust Frontend and Go Matching, History and Worker | In progress |
+| [48492533259](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) | `e156f73d5` | Single-cluster MySQL with Rust Frontend and Go Matching, History and Worker | Success, 299 checks |
 | [48492537543](https://github.com/auenkr/cadence-rust/actions/runs/48492537543) | `e156f73d5` | Two-cluster MySQL redirection with separate TChannel and gRPC forwarding phases | In progress |
 | [48492606403](https://github.com/auenkr/cadence-rust/actions/runs/48492606403) | `7c2e9ebff` | Optimized control binaries at original study head and full-feature binaries at integrated head | In progress |
 | [48493670238](https://github.com/auenkr/cadence-rust/actions/runs/48493670238) | `3096763fb` | Same-runner alternating MySQL control, compact SQLite and full-feature SQLite | In progress |
 
 The first benchmark submission, [48493110554](https://github.com/auenkr/cadence-rust/actions/runs/48493110554), stopped at the SDK hash check before taking measurements. The study applied `gofmt` and exported `GOFLAGS=-buildvcs=false` before the SDK build. The replacement workflow reproduces both settings. The intermediate [48493514082](https://github.com/auenkr/cadence-rust/actions/runs/48493514082) was superseded before measurement.
+
+The integrated single-cluster gate exited 0 with all 299 checks passing. The fresh build and running Frontend both recorded SHA256 `c2e07690d5513d64f1e2db5e898f0f890ce77bc5237a369b4723deb70710ab7c`. [Single-cluster artifact](https://github.com/auenkr/cadence-rust/actions/runs/48492533259/artifacts/16375801907)
 
 The historical two-cluster Go peer rejects reserved application metadata on TChannel-forwarded schedule create and pause. The two follow-on assertions query the missing schedule. The gate sends the schedule CLI calls to Rust Frontend over inbound gRPC while its selected forwarding phase uses outbound TChannel. The shared TChannel forwarding source has the same Git blob `a253ff7fd1ea7f5f59275f679ed7d7cadaaaa724` in the historical control and the integration. Its outbound Thrift call passes selected inbound fields as application headers, and the default forwarding rules allow `rpc-*` names. A later phase configures outbound gRPC and checks cross-cluster workflow start, signal, terminate, describe, history, list and query. The same four schedule rows failed on both the Frontend transport control and candidate, with all other 47 rows passing. The prior single-cluster mixed gate passed all 299 assertions. [Control](https://github.com/auenkr/cadence-rust/actions/runs/48489411416) · [Frontend transport candidate](https://github.com/auenkr/cadence-rust/actions/runs/48487503716) · [Prior green mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48489467156)
 
