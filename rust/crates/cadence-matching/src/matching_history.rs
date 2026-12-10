@@ -285,10 +285,7 @@ impl MatchingHistoryClient {
             .map(|resolver| resolver.host_address(address))
             .transpose()
     }
-    fn connection_for_peer(
-        &self,
-        peer: &str,
-    ) -> Result<(HistoryConnection, Arc<Channel>), Status> {
+    fn connection_for_peer(&self, peer: &str) -> Result<(HistoryConnection, Arc<Channel>), Status> {
         let slot = {
             let mut peers = self.peer_channels.lock().expect("History peer channels");
             let entry = match peers.iter().position(|entry| entry.address == peer) {

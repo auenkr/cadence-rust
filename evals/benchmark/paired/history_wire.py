@@ -143,7 +143,7 @@ class HistoryWire:
                         else:
                             counts[role]["ambiguous_request_headers"] += 1
         for measurement, (_, _, result) in zip(measurements, windows):
-            _, _, finished, counts, connections, links, elapsed, pending, peak = measurement
+            start, end, finished, counts, connections, links, elapsed, pending, peak = measurement
             tail = result.name.removeprefix("result-")
             per_link = {}
             for role in self.callers.values():
@@ -151,9 +151,13 @@ class HistoryWire:
                 counts[role]["tcp_connections_with_requests"] = len(links[role])
                 ordered = sorted(links[role].values(), reverse=True)
                 per_link[role] = {
+                    "requests_per_second": sum(ordered) / (end - start),
+                    "task_starts_per_second": sum(
+                        counts[role][name] for name in ("RecordDecisionTaskStarted", "RecordActivityTaskStarted")
+                    ) / (end - start),
                     "busiest_16_request_counts": ordered[:16],
                     "request_count_distribution": Counter(ordered),
-                    "peak_unanswered_streams_per_connection": max(peak[role].values(), default=0),
+                    "peak_observed_unanswered_streams_per_connection": max(peak[role].values(), default=0),
                     "timed_headers_without_observed_response": sum(
                         len(requests) for requests in pending[role].values()
                     ),
