@@ -1,0 +1,163 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+func emit(fields ...any) {
+	row := make(map[string]any, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		row[fields[i].(string)] = fields[i+1]
+	}
+	must(json.NewEncoder(os.Stdout).Encode(row))
+}
+
+func cpuMillis() float64 {
+	var usage syscall.Rusage
+	must(syscall.Getrusage(syscall.RUSAGE_SELF, &usage))
+	return float64(usage.Utime.Nano()+usage.Stime.Nano()) / 1e6
+}
+
+type replayLane struct {
+	journal *journal
+	gate sync.Mutex
+}
+
+type completion struct {
+	latency time.Duration
+	at time.Duration
+}
+
+func replay(root, tag string, parallel bool, clients, total int, interval time.Duration) {
+	dir, err := os.MkdirTemp(root, "measure-")
+	must(err)
+	defer os.RemoveAll(dir)
+	var lanes [shards]replayLane
+	var global sync.Mutex
+	for i := range lanes {
+		lanes[i].journal = opened(filepath.Join(dir, fmt.Sprintf("shard-%d", i)))
+	}
+	samples := make([][]completion, clients)
+	var next atomic.Uint32
+	var workers sync.WaitGroup
+	cpu := cpuMillis()
+	start := time.Now()
+	for i := 0; i < clients; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			frame := make([]byte, slot)
+			for total > 0 || time.Since(start) < interval {
+				key := next.Add(1) - 1
+				if total > 0 && uint64(key) >= uint64(total) {
+					return
+				}
+				lane := &lanes[key%shards]
+				gate := &global
+				if parallel {
+					gate = &lane.gate
+				}
+				before := time.Now()
+				for step := byte(1); step <= 6; step++ {
+					gate.Lock()
+					require(lane.journal.commit(operation{appendNode, step, key, 0}, frame), "ok")
+					gate.Unlock()
+					gate.Lock()
+					require(lane.journal.commit(operation{execution, step, key, 7}, frame), "ok")
+					gate.Unlock()
+				}
+				end := time.Now()
+				samples[i] = append(samples[i], completion{end.Sub(before), end.Sub(start)})
+			}
+		}()
+	}
+	workers.Wait()
+	elapsed := time.Since(start)
+	cpu = cpuMillis() - cpu
+	latencies := make([]time.Duration, 0, total)
+	buckets := make([]int, int(elapsed/time.Second)+1)
+	middle := 0
+	for _, client := range samples {
+		for _, sample := range client {
+			latencies = append(latencies, sample.latency)
+			buckets[sample.at/time.Second]++
+			if sample.at >= elapsed/4 && sample.at < 3*elapsed/4 {
+				middle++
+			}
+		}
+	}
+	count := len(latencies)
+	if count == 0 || (total > 0 && total != count) {
+		panic("unexpected completion count")
+	}
+	sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
+	percentile := func(p int) float64 {
+		rank := (p*count + 99)/100 - 1
+		return float64(latencies[rank]) / float64(time.Millisecond)
+	}
+	var flushes uint64
+	recovered := 0
+	for i, lane := range &lanes {
+		j := lane.journal
+		flushes += j.syncs
+		path := j.file.Name()
+		must(j.file.Close())
+		reopened, err := openJournal(path, false)
+		must(err)
+		for workflow, state := range reopened.state.workflows {
+			if int(workflow%shards) != i || int(workflow) >= count || state != (workflowState{nodes: 126, executed: 6}) {
+				panic(fmt.Sprintf("unexpected recovered workflow %d: %+v", workflow, state))
+			}
+			recovered++
+		}
+		must(reopened.file.Close())
+	}
+	require(recovered, count)
+	require(flushes, uint64(12*count))
+	arm := "eager_serial"
+	if parallel {
+		arm = "eager_parallel_shards"
+	}
+	cpuPerEcho := cpu / float64(count)
+	const target = 3899
+	const cpuBudgetMs = 0.513
+	emit("case", "replay", "tag", tag, "arm", arm, "clients", clients, "completions", count,
+		"seconds", elapsed.Seconds(), "workflow_per_s", float64(count)/elapsed.Seconds(),
+		"middle_half_workflow_per_s", float64(middle)/(elapsed.Seconds()/2), "completions_by_elapsed_second", buckets,
+		"cpu_ms_per_workflow", cpuPerEcho, "p50_ms", percentile(50), "p95_ms", percentile(95), "p99_ms", percentile(99),
+		"fdatasyncs", flushes, "fdatasyncs_per_workflow", float64(flushes)/float64(count),
+		"journal_bytes_per_workflow", 12*slot, "target_fdatasyncs_per_second", 12*target,
+		"remaining_cpu_ms_per_target_echo", cpuBudgetMs-cpuPerEcho, "replay_cpu_only_ceiling_workflow_per_s", 2000/cpuPerEcho)
+}
+
+func main() {
+	mode, root := os.Args[1], os.Args[2]
+	if mode == "child" {
+		crashChild(root, os.Args[3])
+		return
+	}
+	must(os.MkdirAll(root, 0700))
+	require(runtime.GOMAXPROCS(0), 2)
+	switch mode {
+	case "faults":
+		fault(root)
+		crashes(root)
+	case "measure":
+		replay(root, "1-client-eager", false, 1, 384, 0)
+		replay(root, "1-client-parallel", true, 1, 384, 0)
+		for i, parallel := range []bool{false, true, true, false} {
+			replay(root, fmt.Sprintf("paired-%d", i+1), parallel, 32, 0, 15*time.Second)
+		}
+	default:
+		panic(mode)
+	}
+}

@@ -1,0 +1,81 @@
+name: Independent durable append replay
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["t3/independent-durable-append-eval"]
+    paths:
+      - ".github/workflows/independent-durable-append.yml"
+      - "evals/benchmark/independent-durable-append/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-durable-append-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  durable-replay:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.5'
+          cache: false
+      - name: Build standalone probe and record identities
+        shell: bash
+        run: |
+          probe=evals/benchmark/independent-durable-append
+          evidence="$RUNNER_TEMP/durable-append-evidence"
+          mkdir -p "$evidence" "$RUNNER_TEMP/durable-append-data"
+          gofmt -d "$probe"/*.go > "$evidence/gofmt.diff"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/append-replay" "$probe"/*.go
+          sha256sum "$RUNNER_TEMP/append-replay" "$probe"/*.go > "$evidence/sha256.txt"
+          {
+            git rev-parse HEAD HEAD:rust HEAD:go
+            go version
+            uname -a
+            lscpu
+            findmnt -n -T "$RUNNER_TEMP/durable-append-data"
+          } > "$evidence/source.txt"
+          cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:2])))')
+          [[ "$cpus" == *,* ]]
+          printf '%s\n' "APPEND_REPLAY_CPUS=$cpus" >> "$GITHUB_ENV"
+          printf 'Probe CPU IDs: %s\n' "$cpus" >> "$evidence/source.txt"
+      - name: Prove framing, failure boundaries and SIGKILL recovery
+        shell: bash
+        run: |
+          GOMAXPROCS=2 taskset -c "$APPEND_REPLAY_CPUS" "$RUNNER_TEMP/append-replay" \
+            faults "$RUNNER_TEMP/durable-append-data/faults" |
+            tee "$RUNNER_TEMP/durable-append-evidence/faults.jsonl"
+      - name: Record the matching FULL WAL SQLite control on the same CPU set
+        shell: bash
+        run: |
+          previous=e4da3774eaa2635ae8200d8b4a5cb3497eb73517
+          git fetch --no-tags origin "$previous"
+          old="$RUNNER_TEMP/sqlite-control"
+          mkdir -p "$old"
+          for file in hosted.sh replay.py wal-observer.c; do
+            git show "$previous:evals/benchmark/sqlite-write-batching/$file" > "$old/$file"
+          done
+          cd "$old"
+          taskset -c "$APPEND_REPLAY_CPUS" bash hosted.sh \
+            "$RUNNER_TEMP/durable-append-evidence/sqlite" "$GITHUB_WORKSPACE"
+      - name: Compare serial and independent file barriers in alternating order
+        shell: bash
+        run: |
+          GOMAXPROCS=2 taskset -c "$APPEND_REPLAY_CPUS" "$RUNNER_TEMP/append-replay" \
+            measure "$RUNNER_TEMP/durable-append-data/measure" |
+            tee "$RUNNER_TEMP/durable-append-evidence/measure.jsonl"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: independent-durable-append
+          path: ${{ runner.temp }}/durable-append-evidence
+          retention-days: 3
