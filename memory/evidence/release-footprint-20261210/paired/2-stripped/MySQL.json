@@ -1,0 +1,24 @@
+{
+  "concurrency": 16,
+  "elapsed_seconds": 126.840219894,
+  "endpoint": "127.0.0.1:7933",
+  "errors": [],
+  "failed": 0,
+  "label": "MySQL",
+  "latency_ms": {
+    "p50": 339.93313600000005,
+    "p95": 482.984411,
+    "p99": 535.796392
+  },
+  "measured_end_utc": "2026-12-10T03:33:42.092540847Z",
+  "measured_start_utc": "2026-12-10T03:31:35.25231654Z",
+  "payload_bytes": 1024,
+  "requests": 6000,
+  "shape": "echo",
+  "sticky_execution": false,
+  "successful": 6000,
+  "successful_workflows_per_second": 47.303607680703976,
+  "target_rate": 0,
+  "transport": "tchannel",
+  "warmup": 100
+}

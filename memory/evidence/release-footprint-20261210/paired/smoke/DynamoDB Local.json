@@ -1,0 +1,24 @@
+{
+  "concurrency": 1,
+  "elapsed_seconds": 0.267533114,
+  "endpoint": "127.0.0.1:7933",
+  "errors": [],
+  "failed": 0,
+  "label": "DynamoDB Local",
+  "latency_ms": {
+    "p50": 267.52162200000004,
+    "p95": 267.52162200000004,
+    "p99": 267.52162200000004
+  },
+  "measured_end_utc": "2026-12-10T03:29:03.593947953Z",
+  "measured_start_utc": "2026-12-10T03:29:03.326409648Z",
+  "payload_bytes": 1024,
+  "requests": 1,
+  "shape": "echo",
+  "sticky_execution": false,
+  "successful": 1,
+  "successful_workflows_per_second": 3.737855045487939,
+  "target_rate": 0,
+  "transport": "tchannel",
+  "warmup": 1
+}
