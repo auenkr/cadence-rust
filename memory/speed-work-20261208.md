@@ -1191,3 +1191,29 @@ progress under load.
 [Qualification record](https://github.com/auenkr/cadence-rust/blob/06ecc265e/memory/evidence/isolated-executor-qualification-20261211.md) ·
 [Stock crossover](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) ·
 [80/s repeat](https://github.com/auenkr/cadence-rust/actions/runs/48650257521)
+
+## Post-commit decision transfer, 2026-12-11
+
+Stock History already supplies typed transfer tasks from the committed
+execution update to its immediate queue cache. The steady-state trace
+recorded no cache misses. Three opt-in prototypes reused the virtual
+slice tail, batched covered cache pages, or skipped repeated offer and
+diagnostic formatting. Batching removed 2.0 in-memory reads per echo
+and 5.3 per ten-activity workflow. Its paired full-throughput changes
+were +0.6% to +3.2% for echo and +3.9% to +4.7% for ten activities,
+with mixed p99. Tail reuse increased ten-activity p99 in both pairs.
+Offer preparation improved echo p99 in both pairs, with mixed stack
+CPU. The experiments remain opt-in.
+
+All 101,700 measured SDK workflows and 36 same-file SIGKILL checks
+passed. Both queue prototypes recovered the original 11-event histories
+after targeted crash and stale-range cases. Fresh workspace Clippy and
+tests and the original Go peer gates passed. The fastest candidate echo
+reached 183.49/s full and 182.38/s in the middle half. It used 9.32
+server CPU-ms per echo, including 4.13 ms in peers alone, against the
+whole-server budget of 0.513 ms at 3,899/s. WAL/FULL recovery was measured
+after process loss. Physical power-loss durability was outside the test.
+[Evidence and executable hashes](https://github.com/auenkr/cadence-rust/blob/2a2779ac6/memory/evidence/durable-transfer-handoff-20261211.md) ·
+[Cache pages](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) ·
+[Tail reuse](https://github.com/auenkr/cadence-rust/actions/runs/48649236766) ·
+[Offer preparation](https://github.com/auenkr/cadence-rust/actions/runs/48657784007)
