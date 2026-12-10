@@ -58,14 +58,23 @@ published SHA-256 digests. The binary file sizes come from the tar headers
 of the corresponding OCI layers. The compressed sizes come from the
 manifest's layer descriptors.
 
-| Installed Rust executable | File bytes | Compressed layer bytes |
-| --- | ---: | ---: |
-| `/usr/local/bin/cadence-server-real` | 179,713,192 | 56,457,905 |
-| `/usr/local/bin/cadence-history` | 189,658,696 | 59,856,141 |
-| `/usr/local/bin/cadence-worker` | 137,343,192 | 44,497,272 |
-| **Total** | **506,715,080** | **160,811,318** |
+| Installed Rust executable | File bytes | Executable gzip -9 bytes | Compressed OCI layer bytes |
+| --- | ---: | ---: | ---: |
+| `/usr/local/bin/cadence-server-real` | 179,713,192 | 54,779,261 | 56,457,905 |
+| `/usr/local/bin/cadence-history` | 189,658,696 | 58,086,942 | 59,856,141 |
+| `/usr/local/bin/cadence-worker` | 137,343,192 | 43,139,051 | 44,497,272 |
+| **Total** | **506,715,080** | **156,005,254** | **160,811,318** |
 
 All compressed image layers total 264,052,793 bytes. This includes the
-base image, installed Go tools, and configuration and schema files. File
-size and layer size measure storage and transfer. Runtime memory is
+base image, installed Go tools, and configuration and schema files. The
+checksum manifest adds another 320 compressed bytes to the executable
+layers. The Go-tool-only layers account for 95,635,853 compressed bytes.
+File size and layer size measure storage and transfer. Runtime memory is
 measured separately in the low-end throughput comparison.
+
+The hosted footprint job verified all three executable checksums. Its ELF
+reports show 150,982,329 bytes in `.symtab` and `.strtab` across the three
+files, or 29.8% of their raw size. This is the symbol footprint before
+stripping. The stripped deliverable's size and behavior require the
+packaging comparison.
+[Published footprint artifact](https://github.com/auenkr/cadence-rust/actions/runs/48459743012/artifacts/16361205961)
