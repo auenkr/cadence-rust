@@ -23,8 +23,10 @@ Candidate `b142df6a3ed320b0a667aaf8763f758e35734031` defers construction of the 
 | --- | --- | --- |
 | Four alternating release A/B pairs, same runner | [48508200100](https://github.com/auenkr/cadence-rust/actions/runs/48508200100) | Running |
 | Fresh clippy, then workspace tests | [48508194707](https://github.com/auenkr/cadence-rust/actions/runs/48508194707) | Running |
-| Fresh MySQL SDK gate with Rust Frontend and Go Matching, History, and Worker | [48508198444](https://github.com/auenkr/cadence-rust/actions/runs/48508198444) | Running |
+| Fresh MySQL SDK gate with Rust Frontend and Go Matching, History, and Worker | [48508198444](https://github.com/auenkr/cadence-rust/actions/runs/48508198444) | Success |
 
 The initial candidate `8df0b173f81407ff010e7759ca07600997c4c979` failed the workspace formatting check before clippy. The corrected candidate applies the runner's rustfmt output. The original A/B and mixed runs were cancelled to keep the comparison and validation on the corrected SHA. [Formatting check](https://github.com/auenkr/cadence-rust/actions/runs/48507904966)
 
 For A/B, use the benchmark dispatch above with `profile=0`, `repetitions=4`, `fresh_build=true`, and `control_ref=27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`. Only the Frontend runtime image varies. All other services run from the control image throughout. The SDK driver and SQLite schema tool are shared. The candidate pairs also record each service process's lifetime high-water RSS through the end of its cell, including startup and warmup. The cgroup memory peaks cover the measured interval.
+
+The MySQL gate passed all 299 steps. Its built and running debug Frontend SHA-256 both read `c8099daa5d141d6c137a868863f236d4afbf4476c6a13ff4d540de0c56f73b6a`. The archived service inventory confirms Go History, Matching, and Worker and one Rust Frontend. The download matched the registered artifact SHA-256 `3c5be46cefa86f70fa68a350caab207e241d83908c831972e5c54c6e59ad0006`. Reproduce with `gh workflow run frontend-mixed-gate.yml --ref t3/frontend-throughput-profile -f rust_ref=b142df6a3ed320b0a667aaf8763f758e35734031 -f fresh=true -f go_matching=true -f database=mysql -f kafka=false`. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48508198444/artifacts/16385940144)
