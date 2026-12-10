@@ -12,7 +12,7 @@ import tempfile
 
 MEDIA_PIN = "b1a99c65a7d29914e82874ee1e85133b7677628b"
 ROOT = Path(__file__).resolve().parents[3]
-EXPERIMENT = "CADENCE_EXPERIMENT_TRANSFER_REUSE_TAIL"
+EXPERIMENT = "CADENCE_EXPERIMENT_TRANSFER_CACHE_PAGES"
 
 
 def load_media(out):
@@ -45,6 +45,10 @@ def collect_counts(media, cell, requests):
             stage = re.search(r"DTRACE .*?stage=(\w+)|HOPTRACE .*?boundary=(\w+)", line)
             if stage:
                 counts[f"{role}.{stage[1] or stage[2]}"] += 1
+                if stage[1] == "transfer_cached_page_batch":
+                    ranges = int(line.split("ranges=", 1)[1].split()[0])
+                    counts["history.transfer_cache_ranges_batched"] += ranges
+                    counts["history.transfer_cache_reads_avoided"] += ranges - 1
             if role == "history" and "cached-immediate-queue-reader" in line:
                 if "cache hit " in line:
                     counts["history.transfer_cache_hit"] += 1
@@ -60,8 +64,9 @@ def collect_counts(media, cell, requests):
                 if "got tasks from virtual queue counter=" in line:
                     counts["history.transfer_loaded"] += int(line.split("counter=", 1)[1].split()[0])
 
-    for key in ("history.transfer_range_advance", "history.transfer_cache_hit",
-                "history.d_add_decision_sent", "history.transfer_loaded"):
+    if not counts["history.transfer_cache_hit"] and not counts["history.transfer_cached_page_batch"]:
+        raise RuntimeError("transfer cache trace is missing")
+    for key in ("history.transfer_range_advance", "history.d_add_decision_sent", "history.transfer_loaded"):
         if not counts[key]:
             raise RuntimeError(f"missing required transfer trace {key}")
     return {"counts": dict(counts), "per_workflow": {key: n / requests for key, n in counts.items()}}

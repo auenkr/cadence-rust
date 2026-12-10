@@ -38,10 +38,24 @@ pub struct GetTaskResponse {
     pub progress: GetTaskProgress,
 }
 
+pub struct CachedTransferPage {
+    pub tasks: Vec<PTask>,
+    pub consumed_ranges: usize,
+}
+
 #[async_trait]
 pub trait QueueReader: Send + Sync {
     async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError>;
     async fn look_ahead(&self, req: &LookAHeadRequest) -> Result<LookAHeadResponse, DepError>;
+
+    fn try_read_transfer_page(
+        &self,
+        _progress: &[GetTaskProgress],
+        _predicate: &Predicate,
+        _page_size: usize,
+    ) -> Option<CachedTransferPage> {
+        None
+    }
 }
 
 pub struct SimpleQueueReader {

@@ -6,9 +6,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::deps::*;
+use super::predicate::Predicate;
 use super::queue_mem::InMemQueue;
 use super::queue_reader::{
-    GetTaskRequest, GetTaskResponse, LookAHeadRequest, LookAHeadResponse, QueueReader,
+    CachedTransferPage, GetTaskProgress, GetTaskRequest, GetTaskResponse, LookAHeadRequest,
+    LookAHeadResponse, QueueReader,
 };
 use super::queue_reader_cached_base::*;
 use super::virtual_queue::{
@@ -17,6 +19,7 @@ use super::virtual_queue::{
 
 pub struct CachedImmediateQueueReader {
     b: CachedQueueReaderBase,
+    combine_transfer_pages: bool,
 }
 
 pub fn new_cached_immediate_queue_reader(
@@ -66,6 +69,9 @@ pub fn new_cached_immediate_queue_reader_with_options(
             metrics_scope,
             options,
         ),
+        combine_transfer_pages: std::env::var("CADENCE_EXPERIMENT_TRANSFER_CACHE_PAGES")
+            .as_deref()
+            == Ok("1"),
     })
 }
 
@@ -102,6 +108,60 @@ impl CachedImmediateQueueReader {
 
 #[async_trait]
 impl QueueReader for CachedImmediateQueueReader {
+    fn try_read_transfer_page(
+        &self,
+        progress: &[GetTaskProgress],
+        predicate: &Predicate,
+        page_size: usize,
+    ) -> Option<CachedTransferPage> {
+        const MAX_RANGES: usize = 16;
+        const MAX_TASKS: usize = 128;
+        if !self.combine_transfer_pages || !matches!(predicate, Predicate::Universal) {
+            return None;
+        }
+        let start = progress.first()?.range.inclusive_min_task_key;
+        let mut end = start;
+        let mut consumed_ranges = 0;
+        for entry in progress.iter().take(MAX_RANGES) {
+            if entry.next_page_token.is_some()
+                || entry.range.inclusive_min_task_key != end
+                || entry.next_task_key != end
+                || !end.less(&entry.range.exclusive_max_task_key)
+            {
+                break;
+            }
+            end = entry.range.exclusive_max_task_key;
+            consumed_ranges += 1;
+        }
+        if consumed_ranges < 2 || !self.b.is_enabled() || self.b.periodic_shadow_sample_due() {
+            return None;
+        }
+        let g = self.b.mu.try_lock().ok()?;
+        let range_id = self.b.shard.get_range_id();
+        if range_id <= 0
+            || range_id != g.last_range_id
+            || !CachedQueueReaderBase::is_range_covered(&g, start, end)
+        {
+            return None;
+        }
+        let read_limit = page_size.min(MAX_TASKS);
+        let (tasks, _) = g.queue.get_tasks(start, end, predicate, read_limit as i64);
+        // A full result can leave later ranges unread in the original reader.
+        // Only replace a strict underfill, which consumes the whole prefix.
+        if tasks.len() >= read_limit || self.b.shard.get_range_id() != range_id {
+            return None;
+        }
+        drop(g);
+        self.b
+            .metrics
+            .add_counter(metric::CACHED_QUEUE_HITS_COUNTER, consumed_ranges as i64);
+        crate::pump_trace!("transfer_cached_page_batch", "ranges={consumed_ranges}");
+        Some(CachedTransferPage {
+            tasks,
+            consumed_ranges,
+        })
+    }
+
     async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError> {
         self.b.get_task(req).await
     }

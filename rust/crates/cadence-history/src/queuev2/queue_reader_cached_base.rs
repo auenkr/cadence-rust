@@ -399,6 +399,15 @@ impl CachedQueueReaderBase {
         Ok(cache_resp)
     }
 
+    pub(super) fn periodic_shadow_sample_due(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        let interval = (self.options.shadow_sample_interval)();
+        !interval.is_zero()
+            && time_unix_nano(&self.clock.now())
+                - self.last_shadow_sample_unix_nano.load(Ordering::SeqCst)
+                >= interval.as_nanos() as i64
+    }
+
     fn is_periodic_shadow_sample(&self) -> bool {
         use std::sync::atomic::Ordering;
         let interval = (self.options.shadow_sample_interval)();

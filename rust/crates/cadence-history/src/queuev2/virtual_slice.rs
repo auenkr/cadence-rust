@@ -154,6 +154,14 @@ pub fn new_virtual_slice(
 }
 
 impl VirtualSliceImpl {
+    fn track_read_tasks(&self, inner: &mut Inner, raw_tasks: Vec<PTask>, tasks: &mut Vec<HTask>) {
+        for task in raw_tasks {
+            let task = (self.task_initializer)(task);
+            tasks.push(task.clone());
+            inner.pending_task_tracker.add_task(task);
+        }
+    }
+
     fn build(
         &self,
         state: VirtualSliceState,
@@ -395,7 +403,18 @@ impl VirtualSlice for VirtualSliceImpl {
         let mut tasks: Vec<HTask> = Vec::with_capacity(page_size);
         while tasks.len() < page_size {
             let (progress0, predicate) = {
-                let inner = self.inner.lock().unwrap();
+                let mut inner = self.inner.lock().unwrap();
+                if inner.progress.len() > 1 {
+                    if let Some(page) = self.queue_reader.try_read_transfer_page(
+                        &inner.progress,
+                        &inner.state.predicate,
+                        page_size - tasks.len(),
+                    ) {
+                        self.track_read_tasks(&mut inner, page.tasks, &mut tasks);
+                        inner.progress.drain(..page.consumed_ranges);
+                        continue;
+                    }
+                }
                 match inner.progress.first() {
                     None => break,
                     Some(p) => (p.clone(), inner.state.predicate.clone()),
@@ -420,11 +439,7 @@ impl VirtualSlice for VirtualSliceImpl {
             };
 
             let mut inner = self.inner.lock().unwrap();
-            for t in resp.tasks {
-                let task = (self.task_initializer)(t);
-                tasks.push(task.clone());
-                inner.pending_task_tracker.add_task(task);
-            }
+            self.track_read_tasks(&mut inner, resp.tasks, &mut tasks);
             if inner.progress.is_empty() {
                 break;
             }

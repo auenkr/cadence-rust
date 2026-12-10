@@ -1,7 +1,7 @@
-name: Durable transfer handoff benchmark
+name: Durable transfer cache page benchmark
 on:
   push:
-    branches: [t3/durable-transfer-handoff]
+    branches: [t3/durable-transfer-cache-pages]
     paths: [".github/workflows/transfer-handoff.yml", "evals/benchmark/transfer-handoff/**", "rust/**"]
   workflow_dispatch:
     inputs:
@@ -69,7 +69,7 @@ jobs:
           bundle="$RUNNER_TEMP/bundle"
           candidate="$RUNNER_TEMP/candidate"
           docker tag cadence-rust:ci cadence-rust:transfer-stock
-          docker build -t cadence-rust:ci -f - "$candidate/src/rust/target/release" <<'DOCKER'
+          docker buildx build --builder default --load -t cadence-rust:ci -f - "$candidate/src/rust/target/release" <<'DOCKER'
           FROM cadence-rust:transfer-stock
           COPY --chown=cadence:cadence cadence-history /usr/local/bin/cadence-history
           DOCKER
