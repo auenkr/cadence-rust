@@ -3,7 +3,6 @@ use cadence_service_core::cli::{Cli, Command};
 use tokio::{
     runtime::Runtime,
     sync::{oneshot, watch},
-    task::JoinHandle,
 };
 
 const BIN: &str = "cadence-server";
