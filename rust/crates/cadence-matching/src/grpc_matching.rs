@@ -4199,9 +4199,11 @@ impl LocalMatchingGrpc {
         request: Request<m::PollForDecisionTaskRequest>,
         timeout: std::time::Duration,
     ) -> Result<Response<m::PollForDecisionTaskResponse>, Status> {
-        tokio::time::timeout(timeout, self.client().poll_for_decision_task(request))
-            .await
-            .map_err(|_| Status::cancelled("Timeout expired"))?
+        let mut client = self.client();
+        run_local_poll(timeout, async move {
+            client.poll_for_decision_task(request).await
+        })
+        .await
     }
 
     pub async fn poll_for_activity_task(
@@ -4209,10 +4211,34 @@ impl LocalMatchingGrpc {
         request: Request<m::PollForActivityTaskRequest>,
         timeout: std::time::Duration,
     ) -> Result<Response<m::PollForActivityTaskResponse>, Status> {
-        tokio::time::timeout(timeout, self.client().poll_for_activity_task(request))
-            .await
-            .map_err(|_| Status::cancelled("Timeout expired"))?
+        let mut client = self.client();
+        run_local_poll(timeout, async move {
+            client.poll_for_activity_task(request).await
+        })
+        .await
     }
+}
+
+async fn run_local_poll<T: Send + 'static>(
+    timeout: std::time::Duration,
+    poll: impl std::future::Future<Output = Result<Response<T>, Status>> + Send + 'static,
+) -> Result<Response<T>, Status> {
+    struct AbortOnDrop(tokio::task::AbortHandle);
+
+    impl Drop for AbortOnDrop {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+
+    // The network path runs Matching on a separate task. Keep its stack and
+    // task-local context separate from the Frontend request here as well.
+    let task = tokio::spawn(poll);
+    let _abort = AbortOnDrop(task.abort_handle());
+    tokio::time::timeout(timeout, task)
+        .await
+        .map_err(|_| Status::cancelled("Timeout expired"))?
+        .map_err(|error| Status::unknown(error.to_string()))?
 }
 
 async fn serve_with_listener_tls_inner(
