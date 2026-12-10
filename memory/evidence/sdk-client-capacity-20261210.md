@@ -112,8 +112,8 @@ Removing the shared result accumulator and closed-loop dispatch channel
 did not produce consistent CPU savings in these single runs. The tagged
 closed-loop SDK costs project about 8.13–8.19 client CPU equivalents at
 3,899 completions/s. The two logical client CPUs on this runner remain
-insufficient at the measured cost. Five two-CPU shards provision about
-18% budget above observed projected use. The Rust/SQLite estimate from
+insufficient at the measured cost. Five two-CPU shards leave about
+18% of their CPU budget free at the projected cost. The Rust/SQLite estimate from
 the frozen driver remains 6.27–6.30 CPU equivalents for that specific
 backend and workload.
 
