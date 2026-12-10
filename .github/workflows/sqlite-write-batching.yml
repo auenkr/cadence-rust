@@ -1,6 +1,11 @@
 name: History SQLite durable write replay
 on:
   workflow_dispatch:
+  push:
+    branches: ["t3/sqlite-safe-write-batching"]
+    paths:
+      - ".github/workflows/sqlite-write-batching.yml"
+      - "evals/benchmark/sqlite-write-batching/**"
 
 permissions:
   contents: read
@@ -11,6 +16,7 @@ concurrency:
 
 jobs:
   replay:
+    if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
