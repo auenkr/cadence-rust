@@ -1,0 +1,4 @@
+a3c56160c0db890538d87f3d3b38a3fc3b811dba
+dce9987610392ad4ec16c5893ad480554f2720a3
+9ff76d07d437c47950871514c09fa9cc8146b0ccc0f9dad9d62f968a4ba1f132  rust/Cargo.lock
+lto=thin codegen-units=16 rust-strip=1 tools-strip=1

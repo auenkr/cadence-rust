@@ -1,0 +1,3 @@
+cc2cfffa11d39f75518c46ba3ece683743fbc9551be1e56da0f812dcc79ffe69  target/release/cadence-server
+ff398d85ff4f80fee3b99bd22686064d719031f05c392f1e71586239ff119159  target/release/cadence-history
+3aa5abfb28e734d9a97872ca72426237204b495a29b9f67336fbbbc9a31d1f12  target/release/cadence-worker
