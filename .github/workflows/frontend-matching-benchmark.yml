@@ -1,5 +1,5 @@
 name: Frontend + Matching paired benchmark
-run-name: Benchmark ${{ inputs.service || 'matching' }} source ${{ inputs.source_ref || github.sha }}
+run-name: Benchmark ${{ inputs.service || 'matching' }} ${{ inputs.shape }} source ${{ github.sha }}
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       source_ref:
-        description: Exact migrated source commit (empty uses workflow head)
+        description: Exact SDK source commit, or a release artifact run ID for a paired SQLite replay
         default: ''
       capacity_rates:
         description: Comma separated capacity starts/s (suite mode); capacity_only skips fixed/recovery
@@ -82,9 +82,6 @@ on:
         default: '0'
       control_ref:
         description: Enables three-arm mode (Go, Rust control built from this ref, Rust candidate = dispatched ref), same job/runner, interleaved. Empty = two-arm. Use 'origin/master' for A/B. Suffix '+aa' adds a 4th arm (candidate again, A/A).
-        default: ''
-      reuse_candidate_run:
-        description: Reuse a release binary archive from this repository for the exact same Rust, Go and overlay trees
         default: ''
       sticky:
         description: Enable SDK worker sticky execution in both benchmark arms
@@ -322,16 +319,16 @@ jobs:
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
       - name: Download previously built release binaries
-        if: ${{ inputs.reuse_candidate_run != '' && !inputs.fresh_build && inputs.profile == '0' && inputs.heap_profile == '0' && inputs.database == 'sqlite-frontend' }}
+        if: ${{ inputs.source_ref != '' && !inputs.fresh_build && inputs.profile == '0' && inputs.heap_profile == '0' && inputs.database == 'sqlite-frontend' }}
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.reuse_candidate_run }}
+          run-id: ${{ inputs.source_ref }}
           name: rust-candidate-benchmark-binaries
           path: /tmp/candidate
       - name: Build optimized Rust server image
         env:
-          REUSE_CANDIDATE: ${{ inputs.reuse_candidate_run }}
+          REUSE_CANDIDATE: ${{ inputs.source_ref }}
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
         run: |
@@ -357,7 +354,7 @@ jobs:
             tar -C /tmp/rustbin -xzf /tmp/candidate/bin.tgz
           else
             docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
-            "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+              "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
             if [[ "${{ inputs.database }}" == sqlite-frontend && "$PROFILE_BUILD" == 0 && "${{ inputs.heap_profile }}" == 0 ]]; then
               mkdir -p /tmp/candidate
               git rev-parse HEAD > /tmp/candidate/candidate-head.txt
@@ -372,7 +369,7 @@ jobs:
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-worker >> out/rust-binary.sha256
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.reuse_candidate_run == '' && inputs.profile == '0' && inputs.heap_profile == '0' && inputs.database == 'sqlite-frontend' }}
+        if: ${{ inputs.source_ref == '' && inputs.profile == '0' && inputs.heap_profile == '0' && inputs.database == 'sqlite-frontend' }}
         with:
           name: rust-candidate-benchmark-binaries
           path: /tmp/candidate/
