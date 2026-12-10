@@ -35,7 +35,13 @@ export DURABLE_IO_DISK_STAT="$block/stat"
 test -r "$DURABLE_IO_DISK_STAT"
 {
   printf 'Block stat: %s\n' "$DURABLE_IO_DISK_STAT"
-  cat /sys/fs/cgroup/cpu.max
+  cat /proc/self/cgroup
+  for setting in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu/cpu.cfs_{quota,period}_us; do
+    if [[ -r "$setting" ]]; then
+      printf '%s: ' "$setting"
+      cat "$setting"
+    fi
+  done
   cat "$DURABLE_IO_DISK_STAT"
 } >> "$evidence/source.txt"
 
