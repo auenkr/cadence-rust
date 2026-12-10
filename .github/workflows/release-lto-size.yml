@@ -1,0 +1,82 @@
+name: Release LTO size
+on:
+  push:
+    branches: [t3/measure-release-lto-split]
+    paths: ['.github/workflows/release-lto-size.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-lto-size-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        lto: ['off', thin]
+    env:
+      BASE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+      RELEASE_LTO: ${{ matrix.lto }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build one stripped full-feature variant on a fresh runner
+        run: |
+          mkdir -p out/lto
+          git rev-parse HEAD > out/lto/source.txt
+          git rev-parse HEAD:rust >> out/lto/source.txt
+          sha256sum rust/Cargo.lock >> out/lto/source.txt
+          printf 'lto=%s codegen-units=16 rust-strip=1 tools-strip=1\n' "$RELEASE_LTO" >> out/lto/source.txt
+          docker pull --platform linux/amd64 "$BASE_IMAGE"
+          docker build --pull=false --platform linux/amd64 -f rust/Dockerfile \
+            --build-arg "GO_IMAGE=$BASE_IMAGE" --build-arg "RELEASE_LTO=$RELEASE_LTO" \
+            --build-arg RELEASE_CODEGEN_UNITS=16 --build-arg DISTRIBUTION_STRIP=1 \
+            --build-arg STRIP_PACKAGED_TOOLS=1 \
+            --build-arg RUST_EXTRA_FEATURES=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb \
+            -t cadence-lto-base:ci . 2>&1 | tee out/lto/build.log
+          docker build --build-arg RUST_IMAGE=cadence-lto-base:ci \
+            -f rust/docker/Dockerfile.auto-setup -t cadence-lto:ci .
+      - name: Measure raw executables, deterministic archive and compressed layers
+        run: |
+          report="$PWD/out/lto"
+          command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
+          skopeo copy --dest-compress docker-daemon:cadence-lto:ci "dir:$RUNNER_TEMP/oci"
+          cp "$RUNNER_TEMP/oci/manifest.json" "$report/manifest.json"
+          jq '[.layers[].size] | add' "$report/manifest.json" | tee "$report/image-layer.bytes"
+          docker run --rm --entrypoint sh cadence-lto:ci -ec '
+            cd /usr/local/bin
+            sed -e "s|target/release/||" -e "s| cadence-server$| cadence-server-real|" \
+              /etc/cadence/cadence-server.sha256 | sha256sum -c -
+            sha256sum cadence cadence-sql-tool cadence-cassandra-tool dockerize
+          ' > "$report/tool-hashes.txt"
+          docker run --rm --entrypoint cat cadence-lto:ci /etc/cadence/cadence-server.sha256 > "$report/rust.sha256"
+          id=$(docker create cadence-lto:ci)
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          mkdir "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          files=(cadence-server-real cadence-history cadence-worker)
+          for binary in "${files[@]}"; do
+            docker cp "$id:/usr/local/bin/$binary" "$binary"
+            stat -c '%n %s' "$binary"
+          done | tee "$report/executables.bytes"
+          tar --mtime=@0 --owner=0 --group=0 -cf - "${files[@]}" | gzip -n -9 | wc -c | tee "$report/rust.tar.gz.bytes"
+      - name: Check the packaged SDK on MySQL and DynamoDB Local
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-lto:ci 2>&1 | tee out/lto/smoke.log
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: release-lto-${{ matrix.lto }}
+          path: out/lto/
+          retention-days: 3
