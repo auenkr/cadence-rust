@@ -1,0 +1,54 @@
+{
+  "runner_os": "Linux",
+  "runner_arch": "X64",
+  "github_runner": "ubuntu26",
+  "requests": 6000,
+  "warmup": 200,
+  "repetitions": 4,
+  "payload_bytes": 1024,
+  "concurrency": [
+    128
+  ],
+  "sticky_execution": false,
+  "shape": "echo",
+  "order": "alternates by repetition; each arm gets a new database",
+  "target_rate": 0,
+  "control_image": "cadence-rust-control:ci",
+  "cpu_profile_services": [],
+  "sql_digest": false,
+  "database": {
+    "sqlite": "bundled SQLite"
+  },
+  "rust_services": [
+    "frontend",
+    "history",
+    "matching",
+    "worker"
+  ],
+  "service_images": {
+    "control": {
+      "frontend": "cadence-rust-control:ci",
+      "matching": "cadence-rust-control:ci",
+      "history": "cadence-rust-control:ci",
+      "worker": "cadence-rust-control:ci"
+    },
+    "candidate": {
+      "frontend": "cadence-rust-control:ci",
+      "matching": "cadence-rust:ci",
+      "history": "cadence-rust-control:ci",
+      "worker": "cadence-rust-control:ci"
+    }
+  },
+  "transport": "TChannel",
+  "low_end_cpu_sets": {
+    "stack": [
+      0,
+      1
+    ],
+    "sdk_and_sampler": [
+      2,
+      3
+    ]
+  },
+  "cpu_memory_limits": "Two shared CPUs, 896 MiB total, no swap"
+}

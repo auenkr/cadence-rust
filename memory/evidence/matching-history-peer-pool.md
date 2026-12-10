@@ -65,3 +65,18 @@ The mechanism job published the [candidate release archive](https://github.com/a
 Each pooled cell used four warm connections. Their request counts were 3,264, 1,740, 156 and 17 in the first pair and 3,168, 1,832, 188 and 26 in the second. The stock cells used 5,181 and 5,195 request-bearing connections with one History RPC on each. Matching's TCP segment counts fell by about 77% in each pair. Every observed Matching request was matched to response HEADERS and the maximum observed unanswered streams per connection was one. The candidate distributed calls across independent connections, while this measured workload did not exercise multiple outstanding streams on any candidate connection. Matching wire p95 was 13.48 → 13.81 ms and 13.32 → 19.54 ms. Wire p99 was 46.17 → 36.00 ms and 51.27 → 48.91 ms.
 
 Full echo throughput was 107.64 → 108.15 and 120.60 → 106.02. Middle-half rates moved 118.27 → 101.89 and 127.29 → 104.70. Runner-wide I/O full pressure over each measurement changed 2.98 → 2.69 seconds and 2.51 → 3.14 seconds. History's cgroup I/O full pressure moved in the same direction. The pool removed warm redials and saved 11.5–12.8% Matching CPU, with zero cluster CPU benefit in these recorder-on pairs. The two recorder-free comparisons determine workflow throughput and tails.
+
+## Recorder-free release echo
+
+[Run 48667344448](https://github.com/auenkr/cadence-rust/actions/runs/48667344448) passed all 48,000 measured echoes on the same AMD EPYC 9V45 runner. The [result ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48667344448/artifacts/16467261229) matched SHA-256 `724a80143feb28d83a891e3155eeacbe32ae7f2c3f90e164c43bb375caa10a2e`. Every role's live hash matched the mechanism experiment. The warmup, SDK, two CPU stack placement and both WAL stores stayed fixed across arms. There was no CPU quota throttling or OOM. [Release echo evidence](matching-history-peer-pool/release-echo/)
+
+| Pair | Full echoes/s | Middle-half echoes/s | Matching CPU-ms/echo | Stack CPU-ms/echo | Workflow p95 / p99, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 181.94 → 191.61 | 176.52 → 187.00 | 1.478 → 1.093 | 8.630 → 7.931 | 1,124 / 1,479 → 1,398 / 1,642 |
+| 2 | 178.47 → 191.53 | 175.40 → 188.93 | 1.462 → 1.118 | 8.566 → 7.920 | 1,368 / 1,461 → 1,134 / 1,242 |
+| 3 | 182.80 → 195.46 | 182.15 → 190.72 | 1.449 → 1.095 | 8.541 → 7.914 | 1,493 / 2,050 → 1,182 / 1,575 |
+| 4 | 178.61 → 198.61 | 176.24 → 199.28 | 1.472 → 1.073 | 8.587 → 7.874 | 1,378 / 1,653 → 1,281 / 1,577 |
+
+Values are stock → pool. Execution order was reversed in pairs 2 and 4. Median paired changes were +7.12% full and +6.82% middle-half throughput, −25.27% Matching CPU, −7.82% stack CPU, −45.99% Matching system CPU, −9.40% runner system CPU, −12.10% p95 and −9.80% p99. The first pair regressed at both tail percentiles. Runner I/O full pressure moved 1.39 → 1.50, 1.85 → 1.41, 1.31 → 1.33 and 1.46 → 1.28 seconds. Both throughput measures and stack CPU improved in every order, including both pairs where I/O full pressure increased.
+
+The best full echo rate was 198.61/s, 5.09% of 3,899/s. At the corresponding 7.874 stack CPU-ms per echo, saturating two CPUs would allow about 254 echoes/s before other bottlenecks. The target needs at most 0.513 CPU-ms per workflow on two CPUs. [Fresh workspace validation dispatched after echo replication](https://github.com/auenkr/cadence-rust/actions/runs/48669678502)
