@@ -565,12 +565,17 @@ All 24,000 workflows passed. [Startup and capacity evidence](evidence/frontend-m
 The local Matching dispatch candidate removes the loopback socket and
 HTTP/2 from decision and activity polls when Ringpop routes them to the
 co-located Matching service. The candidate uses the existing gRPC codecs,
-metadata middleware, and Matching handler. The replacement benchmark,
-workspace CI, and mixed SDK gate were dispatched at `abd05a7bfb28432473ed58774d61456533e9ed99`.
-The original benchmark was cancelled during the build before measurement.
-[Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48501493928) ·
-[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
-[Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48501506704)
+metadata middleware, and Matching handler. The initial runnable source
+`abd05a7bfb28432473ed58774d61456533e9ed99` passed fresh workspace CI.
+The mixed gate's Rust Frontend log recorded a Tokio worker stack
+overflow. Commit `a275680da86c3e8ec73f91e2a37fe5bdf0065749` runs the
+local handler on a separate cancellable Tokio task. The corrected
+candidate is under hosted validation.
+[First workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
+[Stack overflow logs](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117) ·
+[Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247) ·
+[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48504876065) ·
+[Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48504881470)
 
 The compiler-policy build compared two compact packages at Rust source
 `da97f8500a0b45c76318eed2692212b047e9e460` and workflow head
