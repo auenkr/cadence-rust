@@ -12,6 +12,13 @@ pub struct MockHandler {
     pub prepared: AtomicBool,
     pub closed_shard: AtomicI32,
     pub removed: AtomicUsize,
+    pub start_probe: Option<StartProbe>,
+}
+
+#[derive(Default)]
+pub struct StartProbe {
+    pub admitted: AtomicUsize,
+    pub committed: AtomicUsize,
 }
 
 #[async_trait]
@@ -304,7 +311,36 @@ impl Handler for MockHandler {
         &self,
         request: Option<&crate::engine::types::HistoryStartWorkflowExecutionRequest>,
     ) -> HResult<cadence_api::types::StartWorkflowExecutionResponse> {
-        Err(HistoryError::internal("mock"))
+        let Some(probe) = &self.start_probe else {
+            return Err(HistoryError::internal("mock"));
+        };
+        probe.admitted.fetch_add(1, Ordering::SeqCst);
+        let domain = &request.unwrap().domain_uuid;
+        if domain == "redirect" {
+            return Err(cadence_api::errors::ShardOwnershipLostError::with_owner(
+                "shard moved",
+                "127.0.0.1:7934",
+            )
+            .into());
+        }
+        if domain == "unknown" {
+            return Err(HistoryError::Other("unknown outcome".into()));
+        }
+        if domain == "slow" {
+            assert!(crate::min_timeout::CALL_DEADLINE.try_with(|_| ()).is_ok());
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        }
+        probe.committed.fetch_add(1, Ordering::SeqCst);
+        if let Some(size) = domain.strip_prefix("error:") {
+            return Err(HistoryError::internal("x".repeat(size.parse().unwrap())));
+        }
+        Ok(cadence_api::types::StartWorkflowExecutionResponse {
+            run_id: if domain == "body" {
+                "x".repeat(2048)
+            } else {
+                "probe-run".into()
+            },
+        })
     }
     async fn sync_activity(
         &self,
