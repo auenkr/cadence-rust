@@ -1,6 +1,6 @@
 profile-00-profiled-c128-frontend.folded.gz
 Group                                                 CPU-ms  % Frontend   % Branch
-Frontend                                            18572.86      100.00           
+Frontend                                            18572.86      100.00
 Branch read                                          2562.81       13.80     100.00
 SQLite row advancement                               1723.62        9.28      67.25
   SQLite sqlite3_step                                1713.57        9.23      66.86
@@ -14,7 +14,7 @@ Branch and store paging outside selector               75.38        0.41       2
 Reader self and unattributed descendants               35.18        0.19       1.37
 profile-01-profiled-c128-frontend.folded.gz
 Group                                                 CPU-ms  % Frontend   % Branch
-Frontend                                            19346.73      100.00           
+Frontend                                            19346.73      100.00
 Branch read                                          2587.94       13.38     100.00
 SQLite row advancement                               1658.29        8.57      64.08
   SQLite sqlite3_step                                1653.27        8.55      63.88

@@ -67,7 +67,7 @@ def summarize(path):
         "Reader self and unattributed descendants",
     ):
         branch_share = f'{100 * count[group] / count["Branch read"]:.2f}' if group != "Frontend" and count["Branch read"] else ""
-        print(f'{group:49} {count[group] / 1e6:10.2f} {100 * count[group] / count["Frontend"]:11.2f} {branch_share:>10}')
+        print(f'{group:49} {count[group] / 1e6:10.2f} {100 * count[group] / count["Frontend"]:11.2f} {branch_share:>10}'.rstrip())
 
 
 if __name__ == "__main__":
