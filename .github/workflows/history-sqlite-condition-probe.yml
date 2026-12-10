@@ -1,0 +1,40 @@
+name: History SQLite execution condition probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [t3/history-state-materialization]
+    paths:
+      - .github/workflows/history-sqlite-condition-probe.yml
+      - evals/benchmark/history-sqlite-condition/probe.py
+permissions:
+  contents: read
+concurrency:
+  group: history-sqlite-condition-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Replay durable execution condition with stock schema
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          lscpu > out/cpu.txt
+          findmnt -n -T "${TMPDIR:-/tmp}" -o SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          test "$(findmnt -n -T "${TMPDIR:-/tmp}" -o FSTYPE)" != tmpfs
+          status=0
+          python3 evals/benchmark/history-sqlite-condition/probe.py > out/report.json 2> out/probe.log || status=$?
+          echo "$status" > out/probe.exit
+          cat out/report.json out/probe.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-sqlite-condition
+          path: out/
+          retention-days: 3
