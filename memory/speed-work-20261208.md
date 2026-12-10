@@ -709,3 +709,15 @@ the current durability and acknowledgment guarantees.
 [Connection and WAL contention evidence](evidence/sqlite-contention-20261210.md) ·
 [Kernel observation](https://github.com/auenkr/cadence-rust/actions/runs/48521447226/artifacts/16392333889) ·
 [Low/high concurrency control](https://github.com/auenkr/cadence-rust/actions/runs/48525964117/artifacts/16398317976)
+
+A two-CPU SQLite replay tested whether independent History writes could
+share a commit through savepoints. It reduced WAL syncs from about 12.1
+to 3.1 per synthetic workflow and reached up to 1.75× eager throughput.
+A fault triggered by workflow B's payload preserved workflow A's eager
+commit, while shared commit returned errors to both callers and lost
+both operations on reopen. Savepoints preserved statement-level conflict
+handling but could not isolate an outer commit failure. The experiment
+was rejected for runtime use. Its SIGKILL checks cover process loss,
+and the replay establishes no SDK throughput gain.
+[Replay and fault evidence](evidence/sqlite-write-batching-20261210.md) ·
+[Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534124727/artifacts/16400517351)
