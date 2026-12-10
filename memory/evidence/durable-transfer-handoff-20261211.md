@@ -30,3 +30,10 @@ The two untraced cells completed 7,800 workflows with zero errors. The separate 
 | RecordDecisionTaskStarted calls received and returned | 2.000 | 7.469 |
 
 A second owner-side cache would duplicate a reader that already handles the steady-state ranges. The activity trace had one advance without a corresponding logged cache hit. Startup, shadows, invalidations, and range changes can require the durable reader independently of the debug miss message. The selected prototype instead extends an existing root virtual slice in place for contiguous universal ranges with bounded, normalized unread progress. It retains the original pending tracker and read requests. It rejects old range IDs, pagination, discontinuities, periodic force append, backpressure and contended locks, leaving those cases to the stock path. It keeps the existing notification path, so a measured reduction would be in slice construction and merging with its associated bookkeeping.
+
+## Prototype checks
+
+| Run | Head | Result |
+| --- | --- | --- |
+| [48649236766](https://github.com/auenkr/cadence-rust/actions/runs/48649236766) | `1ba10d451e83ae136e35862f1d6c1fa2a83355cd` | Running reverse-order release comparison of stock and in-place ranges on the same binary. |
+| [48649245335](https://github.com/auenkr/cadence-rust/actions/runs/48649245335) | `1ba10d451e83ae136e35862f1d6c1fa2a83355cd` | Running fresh-target History Clippy and tests. |

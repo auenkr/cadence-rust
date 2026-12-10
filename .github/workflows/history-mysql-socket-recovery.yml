@@ -9,6 +9,11 @@ on:
       - evals/e2e/gates/run-history-mysql-socket.py
       - evals/compat/go-sdk/mixed_matching.go
   workflow_dispatch:
+    inputs:
+      transfer_slice_experiment:
+        description: Exercise the bounded transfer-slice prototype in standalone History
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,6 +70,10 @@ jobs:
           (cd evals/compat/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" "$RUNNER_TEMP"/socket-go-{server,sdk} | tee out/binaries.sha256
       - name: Recover original SDK runs across History and MySQL restarts and TCP fallback
+        env:
+          CADENCE_EXPERIMENT_TRANSFER_REUSE_TAIL: ${{ inputs.transfer_slice_experiment && '1' || '0' }}
+          CADENCE_TRACE_DECISION: ${{ inputs.transfer_slice_experiment && '1' || '0' }}
+          RUST_LOG: warn,cadence_history::launcher=info,decision_trace=info
         run: |
           result=0
           evals/e2e/gates/run-frontend-mysql-lane.sh out/gate \

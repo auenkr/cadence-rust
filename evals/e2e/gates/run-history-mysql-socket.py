@@ -101,7 +101,8 @@ def main():
     go_config = configure(out, tcp, unix, root_password)
     env = {**os.environ, "CADENCE_ENVIRONMENT": "development", "CADENCE_TCHANNEL_PEER": "127.0.0.1:7933"}
     processes = []
-    results = {"goServices": GO_SERVICES.split(","), "historyHosts": 1, "phases": {}}
+    results = {"goServices": GO_SERVICES.split(","), "historyHosts": 1, "phases": {},
+               "executables": {}}
 
     def save():
         (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
@@ -117,6 +118,13 @@ def main():
         with (out / f"{name}.log").open("w") as log:
             process = subprocess.Popen(command, cwd=out, env=process_env, stdout=log, stderr=subprocess.STDOUT)
         processes.append(process)
+        if name != "strace":
+            executable = subprocess.check_output(
+                ["sha256sum", f"/proc/{process.pid}/exe"], text=True).split()[0]
+            expected = subprocess.check_output(["sha256sum", command[0]], text=True).split()[0]
+            assert executable == expected, (name, executable, expected)
+            results["executables"][name] = {"pid": process.pid, "sha256": executable}
+            save()
         return process
 
     def start_history(name, protocol):
@@ -274,6 +282,11 @@ def main():
         finish("carried")
         wait_for(lambda: snapshot("fallback", "tcp"), "TCP default store, visibility and peer sessions")
         assert history.poll() is None and go.poll() is None
+        if env.get("CADENCE_EXPERIMENT_TRANSFER_REUSE_TAIL") == "1":
+            extensions = {path.name: path.read_text().count("stage=transfer_tail_extended")
+                          for path in out.glob("history-*.log")}
+            assert sum(extensions.values()) > 0, extensions
+            results["transferSliceExtensions"] = extensions
         results["conclusion"] = "passed"
         save()
     finally:
