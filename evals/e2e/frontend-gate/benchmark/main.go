@@ -117,19 +117,19 @@ func bigFlow(ctx workflow.Context, payload string) (string, error) {
 }
 
 type sample struct {
-	Seq       int     `json:"seq"`
-	StartUnix int64   `json:"start_unix_nano"`
-	LatencyMs float64 `json:"latency_ms"`
-	WorkflowID string `json:"workflow_id"`
-	RunID     string  `json:"run_id"`
+	Seq        int     `json:"seq"`
+	StartUnix  int64   `json:"start_unix_nano"`
+	LatencyMs  float64 `json:"latency_ms"`
+	WorkflowID string  `json:"workflow_id"`
+	RunID      string  `json:"run_id"`
 }
 
 // historyGaps fetches a workflow history and returns named gaps (ms) between consecutive milestone events.
 func historyGaps(c client.Client, id, runID string) map[string]float64 {
 	it := c.GetWorkflowHistory(context.Background(), id, runID, false, shared.HistoryEventFilterTypeAllEvent)
 	type ev struct {
-		t    shared.EventType
-		ts   int64
+		t  shared.EventType
+		ts int64
 	}
 	var evs []ev
 	for it.HasNext() {
