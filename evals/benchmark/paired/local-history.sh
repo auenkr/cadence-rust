@@ -178,17 +178,21 @@ run_mixed() {
         docker exec "$container" sha256sum "/proc/$pid/exe" > "$cell/$phase-go-history.sha256"
         test "$(cut -d' ' -f1 "$cell/$phase-go-history.sha256")" = "$(cut -d' ' -f1 "$out/go-history-built.sha256")"
     }
-    wait_owner() {
-        local address=$1 selector=$2 output=$3
+    wait_split() {
+        local phase=$1
         for ((attempt = 0; attempt < 45; attempt++)); do
-            if cli admin history_host describe --had "$address" --pf > "$output" 2>&1 &&
-                jq -e --arg address "$address" --argjson expected "$selector" \
-                    '(.address // .Address) == $address and (((.numberOfShards // .NumberOfShards) > 0) == $expected)' "$output" >/dev/null; then
+            if cli admin history_host describe --had "$remote" --pf > "$cell/go-owner-$phase.json" 2>&1 &&
+                cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-$phase.json" 2>&1 &&
+                jq -es --arg remote "$remote" --arg local "$local_addr" '
+                    .[0].address == $remote and .[1].address == $local
+                    and (.[0].shardIDs | length) > 0 and (.[1].shardIDs | length) > 0
+                    and ([.[].shardIDs[]] | sort) == [range(16)]
+                ' "$cell/"{go,rust}"-owner-$phase.json" >/dev/null; then
                 return 0
             fi
             sleep 2
         done
-        cat "$output"
+        cat "$cell/"{go,rust}"-owner-$phase.json"
         return 1
     }
     start_hits() {
@@ -213,25 +217,23 @@ run_mixed() {
 
     start_go_history initial
     first_pid=$(cat "$cell/initial-go-history.pid")
-    wait_owner "$remote" true "$cell/go-owner-initial.json"
-    wait_owner "$local_addr" true "$cell/rust-owner-initial.json"
+    wait_split initial
     run_phase with-go-history split
     docker exec "$container" /bin/bash -c 'kill -KILL "$1"' stop "$first_pid"
     # Ringpop must remove the dead remote owner before the local-only arm.
     for ((attempt = 0; attempt < 65; attempt++)); do
         if cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
-            jq -e '(.numberOfShards // .NumberOfShards) == 16' "$cell/rust-owner-promoted.json" >/dev/null; then
+            jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json" >/dev/null; then
             break
         fi
         sleep 2
     done
-    jq -e '(.numberOfShards // .NumberOfShards) == 16' "$cell/rust-owner-promoted.json"
+    jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json"
     run_phase local-after-go-kill local
     start_go_history restarted
     second_pid=$(cat "$cell/restarted-go-history.pid")
     test "$first_pid" != "$second_pid"
-    wait_owner "$remote" true "$cell/go-owner-restarted.json"
-    wait_owner "$local_addr" true "$cell/rust-owner-restarted.json"
+    wait_split restarted
     run_phase with-go-history-restarted split
     check_databases > "$cell/db-after.txt"
     cmp "$cell/db-before.txt" "$cell/db-after.txt"
