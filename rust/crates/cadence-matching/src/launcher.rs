@@ -537,7 +537,7 @@ pub async fn run(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(Cli::parse_as(bin_name), only, false, None, None).await
+    run_with_lifecycle(bin_name, Cli::parse_as(bin_name), only, false, None, None).await
 }
 
 /// Run the shared launcher with Go Frontend's readiness and request-drain
@@ -546,7 +546,7 @@ pub async fn run_frontend(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(Cli::parse_as(bin_name), only, true, None, None).await
+    run_with_lifecycle(bin_name, Cli::parse_as(bin_name), only, true, None, None).await
 }
 
 /// Inputs the Frontend gets when it builds its production WorkflowService.
@@ -569,7 +569,7 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(Cli::parse_as(bin_name), only, true, Some(factory), None).await
+    run_with_lifecycle(bin_name, Cli::parse_as(bin_name), only, true, Some(factory), None).await
 }
 
 pub async fn run_supervised(
@@ -577,7 +577,7 @@ pub async fn run_supervised(
     frontend: Option<FrontendHookFactory>,
     stop: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(cli, None, frontend.is_some(), frontend, Some(stop)).await
+    run_with_lifecycle("cadence-server", cli, None, frontend.is_some(), frontend, Some(stop)).await
 }
 
 async fn launcher_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> anyhow::Result<()> {
@@ -640,6 +640,7 @@ fn run_schema_helper(_setup_option: &[String]) -> anyhow::Result<()> {
 }
 
 async fn run_with_lifecycle(
+    bin_name: &'static str,
     cli: Cli,
     only: Option<&'static [service::ServiceName]>,
     frontend_lifecycle: bool,
