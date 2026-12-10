@@ -1110,3 +1110,21 @@ improves scheduling and throughput. The other isolates physical storage
 latency with a RAM-backed SQLite diagnostic and compares it with the
 same disk-backed WAL/FULL workload. That arm measures remaining
 execution cost and cannot qualify durable production throughput.
+
+The first matched media comparison at `ae6f3257d` completed 31,200 SDK
+workflows without errors across eight cells on one Xeon 8573C runner.
+In reverse-order pairs, disk-backed echo ran at 103.0 and 104.4
+workflows/s versus 169.6 and 168.6 on tmpfs. Ten-activity throughput
+rose from 22.8 and 22.7 to 33.6 and 33.8 workflows/s. RAM-backed echo
+still used 11.46–11.51 aggregate server CPU-ms per completion. History
+alone used 5.78–5.79 ms, Frontend about 3.50 ms, and Matching
+2.15–2.20 ms. Each role alone exceeds the entire 0.513 ms target.
+The isolated SDK stayed below 15% of its CPU allocation.
+
+The paired job passed and its downloaded archive matched SHA-256
+`d0b4d637fa29079d6edae936208b78d8b396ddeb44648440d02821c89c604dc5`.
+The run's separate profiling job failed and is being repeated along
+with independent confirmation of the primary comparison. The tmpfs
+arm answers a latency and CPU question without establishing durable
+production throughput.
+[Primary paired artifact](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16453629805)
