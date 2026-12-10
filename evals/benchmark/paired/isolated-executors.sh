@@ -133,8 +133,12 @@ start_cluster() {
                     isolated)
                         start_role server cadence-server frontend,matching,history 7833 isolated
                         ;;
-                    stock)
-                        start_role history cadence-history history 7834
+                    stock|stock-wide-pool)
+                        if [[ "$PROBE_LAYOUT" == stock-wide-pool ]]; then
+                            CADENCE_HISTORY_MAX_BLOCKING_THREADS=512 start_role history cadence-history history 7834
+                        else
+                            start_role history cadence-history history 7834
+                        fi
                         start_role matching cadence-server matching 7835
                         start_role frontend cadence-server frontend 7833
                         ;;
@@ -152,13 +156,30 @@ start_cluster() {
         sleep 1
     done
     local expected="$out/rust-binaries.sha256"
-    if [[ "$mode" == stock ]]; then expected="$out/stock-live-expected.sha256"; fi
+    if [[ "$mode" == stock || "$mode" == stock-wide-pool ]]; then
+        expected="$out/stock-live-expected.sha256"
+    fi
     diff -u <(sort "$expected") <(cut -d' ' -f1-3 "$cell/$phase-binaries.sha256" | sort -u)
     docker top "$container" -eo pid,args > "$cell/$phase-processes.txt"
     docker inspect --format '{{json .HostConfig}}' "$container" > "$cell/$phase-container-config.json"
     jq -e --arg cpus "$server_cpus" '.CpusetCpus == $cpus and .Memory == 939524096 and .MemorySwap == .Memory and .NanoCpus == 0' \
         "$cell/$phase-container-config.json" > /dev/null
     grep -q 'outbound transport to History/Matching: Grpc' "$cell/$phase-"*.log
+    if [[ "$cohort" == stock-policy ]]; then
+        local pid configured_cap
+        pid=$(cat "$cell/$phase-history.pid")
+        configured_cap=$(
+            docker exec "$container" cat "/proc/$pid/environ" \
+                | tr '\0' '\n' \
+                | sed -n 's/^CADENCE_HISTORY_MAX_BLOCKING_THREADS=//p'
+        )
+        if [[ "$mode" == stock-wide-pool ]]; then
+            test "$configured_cap" = 512
+        else
+            test -z "$configured_cap"
+        fi
+        printf '%s\n' "${configured_cap:-64 (default)}" > "$cell/$phase-history-cap.txt"
+    fi
     if [[ "$cohort" == allocator ]]; then
         local arenas=2
         if [[ "$mode" == split-one-arena ]]; then arenas=1; fi
@@ -278,6 +299,7 @@ measure_cells() {
         forward:placement|forward:diagnostic|forward:fixed-echo) modes=(split isolated isolated split) ;;
         reverse:placement|reverse:fixed-echo) modes=(isolated split split isolated) ;;
         forward:allocator) modes=(split split-one-arena split-one-arena split) ;;
+        forward:stock-policy) modes=(stock stock-wide-pool stock-wide-pool stock) ;;
         forward:stock) modes=(stock split isolated isolated split stock) ;;
         reverse:stock) modes=(isolated split stock stock split isolated) ;;
         *) exit 2 ;;

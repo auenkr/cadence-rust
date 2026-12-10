@@ -56,6 +56,7 @@ def summarize(folder):
         ("diagnostic", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "reverse"): ["isolated", "split", "split", "isolated"],
+        ("stock-policy", "forward"): ["stock", "stock-wide-pool", "stock-wide-pool", "stock"],
         ("stock", "forward"): ["stock", "split", "isolated", "isolated", "split", "stock"],
         ("stock", "reverse"): ["isolated", "split", "stock", "stock", "split", "isolated"],
     }[design["cohort"], design["order"]]
@@ -82,10 +83,15 @@ def summarize(folder):
         arena_logs = sorted((folder / name).glob("initial-*-arena.txt"))
         if arena_logs:
             cell["arena_config"] = {log.name: log.read_text().splitlines() for log in arena_logs}
+        history_cap = folder / name / "initial-history-cap.txt"
+        if history_cap.exists():
+            cell["history_runtime_blocking_thread_cap"] = history_cap.read_text().strip()
         cell["database_identity"] = (folder / name / "db-after.txt").read_text().splitlines()
     contrasts = [("split", "isolated")]
     if design["cohort"] == "allocator":
         contrasts = [("split", "split-one-arena")]
+    if design["cohort"] == "stock-policy":
+        contrasts = [("stock", "stock-wide-pool")]
     if design["cohort"] == "stock":
         contrasts.extend([("stock", "split"), ("stock", "isolated")])
     half = len(names) // 2
