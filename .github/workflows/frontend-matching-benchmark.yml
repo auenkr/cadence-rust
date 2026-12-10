@@ -429,14 +429,19 @@ jobs:
         if: ${{ inputs.trace_decision == 'sqlite-executor-ab' }}
         env:
           MYSQL_ARGS: none
+          ECHO_REQUESTS: ${{ inputs.requests }}
+          ECHO_REPETITIONS: ${{ inputs.repetitions }}
         run: |
           test "${{ inputs.database }}" = sqlite-compare
           test "${{ needs.build-control.outputs.same }}" = 0
           test "${{ inputs.profile }}" = 0
+          activity_requests=$((ECHO_REQUESTS / 4))
+          activity_pairs=$((ECHO_REPETITIONS < 3 ? ECHO_REPETITIONS : 3))
+          test "$activity_requests" -ge 8
           set +e
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --database sqlite-compare --rust-services all --control-image cadence-rust-control:ci \
-            --history-role-ab --shape activities --requests 1500 --warmup 80 --concurrency 128 --repetitions 3 \
+            --history-role-ab --shape activities --requests "$activity_requests" --warmup 80 --concurrency 128 --repetitions "$activity_pairs" \
             --target-rate 15 --output-dir out/activity-benchmark 2>&1 | tee out/activity-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/activity-runner.exit
