@@ -1,0 +1,4 @@
+variant: control
+as-built ELF bytes: 65093488 (62.08 MiB)
+tool-free tar.xz bytes (3 hardlinked roles): 18999852
+sha256: f72d88dae520f5ca1e9994a5e94e4f7e01383d86fe1256eb435acba3428a1c6f
