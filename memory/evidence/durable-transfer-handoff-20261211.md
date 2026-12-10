@@ -43,7 +43,7 @@ A second owner-side cache would duplicate a reader that already handles the stea
 | [48650862958](https://github.com/auenkr/cadence-rust/actions/runs/48650862958) | `05b6a353dc396ecf733f702e8c9dcbd9c9a1e6f3` | Hosted formatter check failed. The follow-up applied the formatter's reported line wrapping. |
 | [48651154068](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running the separate covered-cache-page comparison. |
 | [48651153439](https://github.com/auenkr/cadence-rust/actions/runs/48651153439) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running fresh-target whole-workspace formatting, Clippy and tests. |
-| [48651944138](https://github.com/auenkr/cadence-rust/actions/runs/48651944138) | `8075e5180af5be93682d13eb4a32d4fc1c8e43be` | Running the Go peer gate for the cache-page experiment, including a concurrent SDK burst to exercise the branch. |
+| [48651944138](https://github.com/auenkr/cadence-rust/actions/runs/48651944138) | `8075e5180af5be93682d13eb4a32d4fc1c8e43be` | Success. Recovered five original SDK runs and completed all 256 SDK burst workflows. Observed 76 cache-page batches. |
 | [48652788587](https://github.com/auenkr/cadence-rust/actions/runs/48652788587) | `b7eed436ccdf3236157cb3edb24c69148b33007c` | Running exact-boundary injection with tail reuse enabled. |
 | [48652950388](https://github.com/auenkr/cadence-rust/actions/runs/48652950388) | `2ec130abb0b1bcaf7329e343d8541eb3c0f12b6b` | Running the same faults with only cache-page batching enabled. |
 
@@ -52,6 +52,8 @@ The MySQL mixed gate completed five original SDK workflows across carried state,
 The ten-activity workflow's original SDK also uses Cadence activity local dispatch when requested and admitted. Those activities skip the transfer task, which explains why the activity-heavy workload can complete ten SDK activities with fewer than ten activity transfers. The transfer load counter includes all transfer types and does not separate activity and close tasks.
 
 The covered-cache-page experiment combines at most 16 contiguous unread ranges under the existing immediate cache's lock. It accepts a read only when the whole range is covered in the same local ownership range and the result fits strictly within the existing page budget, with an additional 128-task bound. It falls back on a full page, a gap, a pagination token, cache invalidation, ownership change, or a due shadow sample. The ordinary reader then performs its existing validation and retry. The variant retains the queue's notification and permit, and keeps task initialization and pending acknowledgments in the same virtual slice. It isolates page coalescing by leaving the tail-reuse switch off in both arms.
+
+The second mixed run used the same original Go peers and the same five lifecycle cases. It also completed 256 c64 SDK echoes with zero failures and observed 76 successful batch reads. Every Rust History launch had live SHA-256 `57cec163901c0d4f4ed4a342ab23bfba981ebb1229daa02c9c3744242baefa0f`. The burst used the stock Go SDK driver SHA-256 `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`. The action archive matched SHA-256 `7fbfd1e2ade6a0037b006dfd61fbd4f5c916cd8f9b65da2949c3b292491c9571`. [Live mixed results](durable-transfer-handoff-20261211/cache-mixed-results.json) · [SDK burst](durable-transfer-handoff-20261211/cache-mixed-sdk.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48651944138/artifacts/16456914466)
 
 ## Source audit
 

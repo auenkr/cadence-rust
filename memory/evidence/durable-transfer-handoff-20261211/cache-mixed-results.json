@@ -1,0 +1,177 @@
+{
+  "goServices": [
+    "frontend",
+    "matching",
+    "worker"
+  ],
+  "historyHosts": 1,
+  "phases": {
+    "carried": {
+      "domain": "socket-carried-1a0e20ee6e31",
+      "workflowId": "echo-20d0a6676a404b2aa37474a72da264a3",
+      "runId": "063f6de7-24e2-4f6d-a28a-c1b0e2efa54e",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "sigkill": {
+      "domain": "socket-sigkill-4db9a4c41404",
+      "workflowId": "echo-ad496eaf7ac94d648f70ceb015d86e4e",
+      "runId": "9928e1cc-76ad-4bc3-803c-15b7bb663839",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "sigterm": {
+      "domain": "socket-sigterm-32efc1b5cb58",
+      "workflowId": "echo-56790ab3e00d4bcbac814859db835a09",
+      "runId": "c1289c50-6b2d-43a9-84c7-b214a31dbaae",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "mysql": {
+      "domain": "socket-mysql-95c32ff5f734",
+      "workflowId": "echo-aa813bfe3d304393b6ca5d7aeddd94a4",
+      "runId": "f89ec8b5-5276-464b-9df6-d98a036af0b8",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "fallback": {
+      "domain": "socket-fallback-706ce7424870",
+      "workflowId": "echo-1867cfcee048441694224e9979047930",
+      "runId": "8ddcc03d-314c-4389-a274-bab91d3482a3",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    }
+  },
+  "executables": {
+    "go-peers": {
+      "pid": 24433,
+      "sha256": "66a1cedb2e587e9ef6effe55e70fbf447d5719435d37f70bc9432c6dd779c909"
+    },
+    "history-initial": {
+      "pid": 24472,
+      "sha256": "57cec163901c0d4f4ed4a342ab23bfba981ebb1229daa02c9c3744242baefa0f"
+    },
+    "sdk-carried-seed": {
+      "pid": 24514,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-sigkill-seed": {
+      "pid": 24550,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "history-after-kill": {
+      "pid": 24584,
+      "sha256": "57cec163901c0d4f4ed4a342ab23bfba981ebb1229daa02c9c3744242baefa0f"
+    },
+    "sdk-sigkill-recovery": {
+      "pid": 24633,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-sigterm-seed": {
+      "pid": 24723,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "history-after-term": {
+      "pid": 24763,
+      "sha256": "57cec163901c0d4f4ed4a342ab23bfba981ebb1229daa02c9c3744242baefa0f"
+    },
+    "sdk-sigterm-recovery": {
+      "pid": 24812,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-mysql-seed": {
+      "pid": 24904,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-mysql-recovery": {
+      "pid": 25338,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-fallback-seed": {
+      "pid": 25560,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "history-fallback": {
+      "pid": 25602,
+      "sha256": "57cec163901c0d4f4ed4a342ab23bfba981ebb1229daa02c9c3744242baefa0f"
+    },
+    "sdk-fallback-recovery": {
+      "pid": 25651,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "sdk-carried-recovery": {
+      "pid": 25713,
+      "sha256": "38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51"
+    },
+    "cache-page-sdk": {
+      "pid": 25804,
+      "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+    }
+  },
+  "mysqlSettings": [
+    "8.0.46",
+    "/cadence-mysql-server/mysql.sock",
+    "1",
+    "1",
+    "1"
+  ],
+  "socketBefore": {
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o2750",
+      "inode": 9556842
+    },
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o777",
+      "inode": 9556929
+    }
+  },
+  "mysqlImage": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "mounts": [
+    {
+      "Type": "bind",
+      "Source": "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket",
+      "Destination": "/cadence-mysql-server",
+      "Mode": "",
+      "RW": true,
+      "Propagation": "rprivate"
+    },
+    {
+      "Type": "volume",
+      "Name": "cadence-rust-gate-mysql-lane-20261210T213811-23726-data",
+      "Source": "/var/lib/docker/volumes/cadence-rust-gate-mysql-lane-20261210T213811-23726-data/_data",
+      "Destination": "/var/lib/mysql",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "mysqlLimits": [
+    1500000000,
+    1887436800,
+    1887436800,
+    2048
+  ],
+  "failedSocketConnect": "24770 connect(32, {sa_family=AF_UNIX, sun_path=\"/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock\"}, 78) = -1 ENOENT (No such file or directory)",
+  "mysqlRecoveryHistoryPid": 24763,
+  "socketAfter": {
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o2750",
+      "inode": 9556842
+    },
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o777",
+      "inode": 9556931
+    }
+  },
+  "transferCachePageBatches": 76,
+  "conclusion": "passed"
+}
