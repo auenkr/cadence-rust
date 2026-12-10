@@ -1,0 +1,10 @@
+# Low-end Cadence optimization checkpoint, 2026-12-10
+
+The throughput target is 100× on a matched, durable SDK workload with a low-end resource budget. The historical benchmarks used other configurations and give no cumulative estimate for that target.
+
+- The published Linux amd64 v0.5.1 has 506,715,080 raw bytes across its three executables. The tested full-feature stripped build used 355,736,392 bytes, 29.8% below its same-build control. Its Rust tar.gz fell 18.3%. Packaged MySQL and DynamoDB Local SDK smoke passed. The two paired throughput samples used identical mapped executable sections and showed a 2.0% lower mean for the stripped arm. See the [paired release evidence](release-footprint-20261210.md).
+- The next full-feature package test isolates ThinLTO. It compares `off` against `thin` with 16 codegen units and stripping in both arms. The job measures three ELF files and OCI layers, verifies executable checksums and unchanged Go tools, runs MySQL and DynamoDB Local SDK smoke, and alternates four MySQL measurement cells under equal quotas. The [hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48466706243) uses source `3b709dd4e9b707ac4d5bd9696d35bdb37a3e3a45`. The result is pending.
+- Repeated fresh workspace runs stalled in the MongoDB lazy-connect test. Its [focused retry](https://github.com/auenkr/cadence-rust/actions/runs/48466423082) uses source `1fd4c808b`, which retains both assertions and the driver's normal drop cleanup. The production `close` implementation still calls explicit driver shutdown. The result is pending.
+- The [one-worker constrained workflow benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48459862965) compares the same binary across six cells under two shared logical CPUs and 1,920 MiB of combined limits. The [matched MySQL and PostgreSQL retry](https://github.com/auenkr/cadence-rust/actions/runs/48463155544) keeps stock durability and corrected the PostgreSQL preflight query. Both remain in progress.
+
+The unwind tables are a sizable part of each ELF. History, Matching, and Worker all catch panics in runtime paths. Keep unwinding enabled when comparing size profiles.
