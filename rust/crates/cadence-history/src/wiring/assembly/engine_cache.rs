@@ -781,6 +781,22 @@ impl EngineExecutionContext {
         }
         match write_result {
             Ok(()) => {
+                #[cfg(feature = "transfer-fault-injection")]
+                if let Some(task) = txn
+                    .transfer
+                    .iter()
+                    .find(|task| task.task_type == 0 && task.schedule_id > 2)
+                {
+                    crate::transfer_fault_injection::checkpoint(
+                        "commit",
+                        shard.shard_id(),
+                        task.task_id,
+                        task.schedule_id,
+                        &task.workflow_id,
+                        &task.run_id,
+                    )
+                    .await;
+                }
                 // Go notifyingExecutionManager notifies (cache inject) before updateMaxReadLevelLocked.
                 let traced = crate::decision_trace::enabled()
                     && txn.transfer.iter().any(|t| t.task_type == 0);

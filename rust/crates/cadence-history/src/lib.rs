@@ -20,6 +20,8 @@ pub mod queue;
 pub mod service;
 pub mod shard;
 pub mod shard_context;
+#[cfg(feature = "transfer-fault-injection")]
+mod transfer_fault_injection;
 pub mod wiring;
 
 pub const SERVICE_NAME: &str = "history";
