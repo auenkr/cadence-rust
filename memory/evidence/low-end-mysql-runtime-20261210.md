@@ -14,3 +14,7 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/low-end-throughput-memo
 ```
 
 Full-window and middle-half successful workflows per second, p95/p99 latency and failures come from the SDK. CPU per success comes from cumulative cgroup CPU deltas over the synchronized measurement window. The stack memory peak is the maximum observed sum of the five cgroups' memory charges at one sample and includes their charged file pages and kernel memory. Per-process RSS is sampled in that window, alongside the kernel's lifetime high-water mark and peak observed thread counts. Independent process or container peaks have different timestamps. Raw reports retain the configuration, cgroup memory events, MySQL session types and status counters, and binary SHA256s.
+
+## Hosted evidence
+
+[48459862965](https://github.com/auenkr/cadence-rust/actions/runs/48459862965) is running at `ee30505d7b9f228f50f60a61c9c4e827b264127d`. This is the fresh uncached optimized image build and six-cell c128 comparison.

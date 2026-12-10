@@ -40,6 +40,30 @@ class ResourceCounterTests(unittest.TestCase):
             self.assertEqual(snapshot({"history": (base, "v2")})["history"],
                              {"cpu_ns": 42000, "memory_bytes": 100, "anon_bytes": 25, "file_bytes": 60})
 
+    def test_total_peak_uses_one_sample_and_process_hwm_is_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            output = base / "report.json"
+            names = ["history", "mysql"]
+            snapshots = [
+                {name: {"cpu_ns": cpu, "memory_bytes": memory, "anon_bytes": memory, "file_bytes": 0}
+                 for name, memory in zip(names, readings)}
+                for cpu, readings in ((1000, (100, 300)), (2000, (200, 150)), (3000, (180, 250)))
+            ]
+            statuses = [{"pid": 17, "rss_bytes": rss, "hwm_bytes": hwm, "threads": threads}
+                        for rss, hwm, threads in ((40, 80, 1), (75, 80, 4), (45, 90, 2))]
+            with patch("collect_resources._container_cgroups", return_value=dict.fromkeys(names, (base, "v2"))), \
+                 patch("collect_resources.snapshot", side_effect=snapshots), \
+                 patch("collect_resources.process_status", side_effect=statuses), \
+                 patch("collect_resources.time.monotonic", side_effect=(0, 0, 1, 1)), \
+                 patch("collect_resources.time.sleep"):
+                collect(0.05, output, names, duration=1, process_pids={"history": 17})
+            result = json.loads(output.read_text())
+            self.assertEqual(result["peak_total_sampled_cgroup_memory_bytes"], 430)
+            self.assertEqual(result["processes"]["history"]["peak_sampled_rss_bytes"], 75)
+            self.assertEqual(result["processes"]["history"]["peak_sampled_threads"], 4)
+            self.assertEqual(result["processes"]["history"]["after"]["hwm_bytes"], 90)
+
     def test_unified_cgroup_uses_container_path(self):
         self.assertEqual(parse_cgroups(["0::/system.slice/docker-abc.scope"]),
                          {"": "system.slice/docker-abc.scope"})
