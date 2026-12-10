@@ -181,7 +181,7 @@ def main():
               if os.environ.get("BENCH_TRACE_DECISION") == "true" else "")
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
-    def dyn_files(extra, tag):
+    def dyn_files(extra, tag, services=sql_backend_pair.SERVICES):
         # Diagnostic: dynamic config for an arm; extra top-level keys replace base keys.
         base = subprocess.check_output(["docker", "run", "--rm", "--entrypoint", "cat", "cadence-go:ci",
                                         "/etc/cadence/dynamicconfig/development.yaml"], text=True)
@@ -198,7 +198,7 @@ def main():
         dyn_override = OUT / f"dynamic-config-override{tag}.yaml"
         dyn_override.write_text("services:\n" + "".join(
             f"  {name}:\n    volumes:\n      - {dyn.resolve()}:/etc/cadence/dynamicconfig/development.yaml:ro\n"
-            for name in ("frontend", "matching", "history", "worker")))
+            for name in services))
         return (str(COMPOSE), str(override), str(dyn_override))
 
     raw_extra = os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA", "")
@@ -206,14 +206,19 @@ def main():
         (not sqlite_frontend and (three or os.environ.get("PROFILE", "0") != "0")) or args.sql_digest
         or os.environ.get("BENCH_HEAP_PROFILE", "0") not in ("", "0")
         or os.environ.get("BENCH_TRACE_DECISION") == "true"
-        or os.environ.get("MYSQL_ARGS") != "none" or raw_extra
+        or os.environ.get("MYSQL_ARGS") != "none"
+        or (raw_extra and (not sqlite_frontend or raw_extra.startswith("ARMS|")))
         or rust_services != set(sql_backend_pair.SERVICES)
     ):
-        parser.error("paired SQL comparisons require all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
+        parser.error("paired SQL comparisons require all Rust services, mysql_args=none and matching configuration across arms")
     # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
     # arms not listed use the image defaults. Plain text applies to every arm.
     arm_compose = {}
-    if raw_extra.startswith("ARMS|"):
+    sqlite_frontend_config = None
+    if sqlite_frontend and raw_extra:
+        sqlite_frontend_config = dyn_files(raw_extra, "-frontend", ("frontend",))[-1]
+        compose_files = (str(COMPOSE), str(override))
+    elif raw_extra.startswith("ARMS|"):
         for part in raw_extra[5:].split("|"):
             arm_name, _, arm_extra = part.partition("=")
             arm_compose[arm_name.strip()] = dyn_files(arm_extra, "-" + arm_name.strip())
@@ -307,6 +312,8 @@ def main():
                     sqlite_data = Path(sqlite_root.name) / tag
                     sqlite_data.mkdir()
                     arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
+                    if sqlite_frontend_config:
+                        arm_env["COMPOSE_FILE"] += os.pathsep + sqlite_frontend_config
                 else:
                     arm_env = dict(sql_envs[arm] if sql_pair else base_env)
                 cleanup_env = arm_env
