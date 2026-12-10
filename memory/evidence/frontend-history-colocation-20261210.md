@@ -43,7 +43,7 @@ per-method entry counters via SIGUSR1 outside the measured interval.
 | [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads, diagnostic pair and same-file SIGKILL | Dispatched |
 | [48610925485](https://github.com/auenkr/cadence-rust/actions/runs/48610925485) | `b680e4983` | Go History remote churn | Checkout treated the abbreviated SHA as a branch name |
 | [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | 312 checks passed |
-| [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Clippy passed, tests dispatched |
+| [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Passed |
 | [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | Dispatched |
 
 The release build and the first workspace run use Rust tree
@@ -52,6 +52,13 @@ the retry function doc comment without changing executable code. The mixed gate
 exercises the supported remote Go History route with the co-location
 environment disabled. It does not qualify a single cluster containing both
 a live local History owner and a live remote Go History owner.
+
+The fresh workspace gate at `dc58086eda18692b9e1a6b5c1f96659476834ef6`
+passed formatting, Clippy, and 4,093 tests across 59 suites (45 ignored,
+zero failed). Clippy ran before the workspace tests and both exited 0.
+The Go-schema Worker SQL queue check and the PostgreSQL pool wakeup check
+also passed.
+[Workspace logs, ZIP SHA-256 `b2cff56daccd257e7bf90c534512b948e63bcc54e938f71635c1a1f9ed2a0fb7`](https://github.com/auenkr/cadence-rust/actions/runs/48612213689/artifacts/16437703284)
 
 The first completed mixed gate ran 1,172 SDK workflows during History
 churn and passed all 312 checks. Its built Rust executable SHA-256 was
