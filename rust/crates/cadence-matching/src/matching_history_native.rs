@@ -69,18 +69,19 @@ where
 {
     // Native Matching preserves arbitrary Go strings. Only valid UTF-8 can
     // be handed directly to History's public protobuf API.
-    if let Ok(payload) = request.get_ref().clone().try_into() {
-        if local.accepts(&payload, client_limit) {
-            let (metadata, extensions, _) = request.into_parts();
-            return local
-                .call(
-                    Request::from_parts(metadata, extensions, payload),
-                    client_limit,
-                    None,
-                )
-                .await
-                .map(|response| response.into_inner().into_native());
-        }
+    if let Some((timeout, payload)) = local.eligible_timeout(request.metadata()).and_then(|timeout| {
+        let payload = request.get_ref().clone().try_into().ok()?;
+        local.accepts_body(&payload, client_limit).then_some((timeout, payload))
+    }) {
+        let (metadata, extensions, _) = request.into_parts();
+        return local
+            .call(
+                Request::from_parts(metadata, extensions, payload),
+                client_limit,
+                timeout,
+            )
+            .await
+            .map(|response| response.into_inner().into_native());
     }
     let channel = crate::grpc_tls::endpoint_channel(peer, None).map_err(|error| {
         Status::unavailable(format!("Invalid resolved History endpoint: {error}"))

@@ -10,7 +10,19 @@ use std::sync::{
     Arc, OnceLock,
 };
 use std::time::Duration;
-use tonic::{Request, Response, Status};
+use tonic::{
+    metadata::{KeyAndValueRef, MetadataMap},
+    Request, Response, Status,
+};
+
+// Hyper 1.12 defaults for both the History listener and the tonic clients.
+// Recheck the wire differential when updating the locked transport versions.
+const HTTP2_HEADER_LIMIT: usize = 16 * 1024;
+// Leave room for the generated URI, HTTP/2 pseudo-fields and tonic defaults.
+// Boundary traffic follows the real channel, which owns rejection semantics.
+const LOCAL_METADATA_BUDGET: usize = 8 * 1024;
+// Tight deadlines should retain the channel's normal timer and admission order.
+const MIN_LOCAL_TIMEOUT: Duration = Duration::from_millis(100);
 
 static HISTORY: OnceLock<LocalHistory> = OnceLock::new();
 
@@ -84,7 +96,14 @@ impl LocalHistory {
             && (self.owns_workflow)(workflow_id)
     }
 
-    pub fn accepts<M: Message>(&self, request: &M, client_limit: usize) -> bool {
+    pub fn eligible_timeout(&self, metadata: &MetadataMap) -> Option<Option<Duration>> {
+        self.enabled
+            .load(Ordering::Acquire)
+            .then(|| eligible_timeout(metadata))
+            .flatten()
+    }
+
+    pub fn accepts_body<M: Message>(&self, request: &M, client_limit: usize) -> bool {
         request.encoded_len()
             <= self
                 .max_message_size
@@ -101,9 +120,6 @@ impl LocalHistory {
         // Mirror tonic's default plaintext unary request headers. Callers still
         // construct their own metadata with the ordinary forwarding rules.
         let headers = request.metadata_mut();
-        for key in ["grpc-message", "grpc-message-type", "grpc-status"] {
-            headers.remove(key);
-        }
         headers.insert(
             "te",
             tonic::metadata::MetadataValue::from_static("trailers"),
@@ -126,14 +142,34 @@ impl LocalHistory {
         let reply = match timeout {
             Some(timeout) => tokio::time::timeout(timeout, work)
                 .await
-                .map_err(|_| Status::cancelled("Timeout expired"))??,
-            None => work.await?,
-        };
+                .map_err(|_| Status::cancelled("Timeout expired"))?,
+            None => work.await,
+        }
+        .map_err(wire_status)?;
+
+        // The six handlers return an empty initial metadata map, and tonic
+        // emits a fixed grpc-status trailer on success. Account for initial
+        // headers if a handler adds metadata in the future.
+        if !reply.metadata().is_empty() {
+            let mut headers = reply.metadata().clone().into_headers();
+            for name in [
+                "te",
+                "user-agent",
+                "content-type",
+                "grpc-message",
+                "grpc-message-type",
+                "grpc-status",
+            ] {
+                headers.remove(name);
+            }
+            headers.insert("content-type", "application/grpc".parse().unwrap());
+            check_response_headers(&headers)?;
+        }
         // A successful mutation may produce an oversized reply. Return the
         // same codec error without dispatching a second time.
         let len = reply.get_ref().encoded_len();
         for (verb, limit) in [
-            ("encoded", self.max_message_size),
+            ("encoded", self.max_message_size.min(u32::MAX as usize)),
             ("decoded", client_limit),
         ] {
             if len > limit {
@@ -143,6 +179,91 @@ impl LocalHistory {
             }
         }
         Ok(reply)
+    }
+}
+
+fn field_size(name: &str, value_len: usize) -> usize {
+    name.len() + value_len + 32
+}
+
+fn eligible_timeout(metadata: &MetadataMap) -> Option<Option<Duration>> {
+    if metadata.keys().count() != metadata.len() {
+        return None;
+    }
+    let mut size = 0;
+    let mut timeout = None;
+    for entry in metadata.iter() {
+        let KeyAndValueRef::Ascii(key, value) = entry else {
+            return None;
+        };
+        let text = value.to_str().ok()?;
+        match key.as_str() {
+            "grpc-timeout" => {
+                let (digits, unit) = text.split_at(text.len().checked_sub(1)?);
+                if digits.is_empty() || digits.len() > 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let n = digits.parse::<u64>().ok()?;
+                let duration = match unit {
+                    "H" => Duration::from_secs(n * 3600),
+                    "M" => Duration::from_secs(n * 60),
+                    "S" => Duration::from_secs(n),
+                    "m" => Duration::from_millis(n),
+                    "u" => Duration::from_micros(n),
+                    "n" => Duration::from_nanos(n),
+                    _ => return None,
+                };
+                if duration < MIN_LOCAL_TIMEOUT {
+                    return None;
+                }
+                timeout = Some(duration);
+            }
+            "rpc-service"
+            | "rpc-caller"
+            | "rpc-encoding"
+            | "cadence-caller-type"
+            | "cadence-client-name"
+            | "cadence-client-library-version"
+            | "cadence-client-feature-version"
+            | "content-type"
+            | "te"
+            | "user-agent" => {}
+            _ => return None,
+        }
+        size += field_size(key.as_str(), text.len());
+        if size > LOCAL_METADATA_BUDGET {
+            return None;
+        }
+    }
+    Some(timeout)
+}
+
+fn check_response_headers(headers: &axum::http::HeaderMap) -> Result<(), Status> {
+    let size = field_size(":status", 3)
+        + if headers.contains_key("date") {
+            0
+        } else {
+            field_size("date", 29)
+        }
+        + headers
+            .iter()
+            .map(|(name, value)| field_size(name.as_str(), value.len()))
+            .sum::<usize>();
+    if size >= HTTP2_HEADER_LIMIT {
+        // The h2 client resets a stream with oversized initial headers, and
+        // tonic maps that Hyper HTTP/2 error to Internal. History ran once.
+        return Err(Status::internal("h2 protocol error: http2 error"));
+    }
+    Ok(())
+}
+
+fn wire_status(status: Status) -> Status {
+    // Generated unary handlers send errors in trailers-only responses. Use
+    // tonic's encoder to account for percent escaping and binary base64.
+    let response = status.clone().into_http();
+    match check_response_headers(response.headers()) {
+        Ok(()) => status,
+        Err(error) => error,
     }
 }
 

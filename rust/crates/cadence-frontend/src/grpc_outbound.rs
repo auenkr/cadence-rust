@@ -363,10 +363,13 @@ impl GrpcOutbound {
         macro_rules! call {
             ($method:ident, $msg:expr) => {{
                 let request = r!($msg);
-                if let Some(local) =
-                    local.filter(|local| local.accepts(request.get_ref(), MAX_MESSAGE_SIZE))
-                {
-                    local.call(request, MAX_MESSAGE_SIZE, Some(timeout)).await
+                if let Some((local, timeout)) = local.and_then(|local| {
+                    let timeout = local.eligible_timeout(request.metadata())?;
+                    local
+                        .accepts_body(request.get_ref(), MAX_MESSAGE_SIZE)
+                        .then_some((local, timeout))
+                }) {
+                    local.call(request, MAX_MESSAGE_SIZE, timeout).await
                 } else {
                     client!().$method(request).await
                 }
