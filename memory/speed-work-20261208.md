@@ -1144,3 +1144,29 @@ preserving the original task row, fences and acknowledgment behavior.
 · [Replication artifact](https://github.com/auenkr/cadence-rust/actions/runs/48642449802/artifacts/16456736983)
 · [Syscall artifact](https://github.com/auenkr/cadence-rust/actions/runs/48645389117/artifacts/16454683520)
 · [Full methods and results](https://github.com/auenkr/cadence-rust/blob/b1a99c65a/memory/evidence/sqlite-media-wait-20261211.md)
+
+## Shared Tokio scheduling cut switches without a consistent throughput gain
+
+The paired release comparison at `85e8d13a7` replayed the same
+executable from `694646f73` across split roles, co-located roles with
+isolated executors, and a shared executor. All 45,000 measured SDK
+workflows succeeded. Compared with isolated executors in one process,
+sharing cut median context switches by 32.0% on echoes and 34.3%
+on ten-activity workflows. Stack CPU per completion fell 4.9% and
+5.9%. Throughput changed direction across pairs, and ten-activity p99
+rose in both pairs. One async worker reduced switches further but
+slowed both echo pairs. Best release echo reached 193.29/s.
+
+Same-file SIGKILL and graceful restart recovered the queued workflow,
+and the release mixed Go History ownership gate completed 2,400 SDK
+workflows. The benchmark artifacts verified against the recorded
+digests. The shared executor remains an evaluation because the CPU
+savings did not translate to reliable throughput and latency gains.
+Against split processes, isolated executors in the same process
+improved median full throughput 6.7% on echoes and 39.2% on
+ten-activity workflows. A separate replication will check whether
+this process-placement effect holds against the normal split launcher
+with matched blocking policy and across runners.
+[Release paired run](https://github.com/auenkr/cadence-rust/actions/runs/48646202806) ·
+[Mixed ownership](https://github.com/auenkr/cadence-rust/actions/runs/48646202395) ·
+[Report and exact identities](https://github.com/auenkr/cadence-rust/blob/980ddcc67/memory/evidence/shared-runtime-scheduling-20261210.md)
