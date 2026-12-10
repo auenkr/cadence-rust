@@ -114,8 +114,11 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
     memory_metrics = {"memory_bytes": "peak_cgroup_memory_bytes",
                       "anon_bytes": "peak_cgroup_anon_bytes", "file_bytes": "peak_cgroup_file_bytes"}
     peaks = defaultdict(dict)
+    total_peak = 0
 
     def record_peaks(readings):
+        nonlocal total_peak
+        total_peak = max(total_peak, sum(data["memory_bytes"] for data in readings.values()))
         for name, data in readings.items():
             for counter, metric in memory_metrics.items():
                 peaks[name][metric] = max(peaks[name].get(metric, 0), data[counter])
@@ -156,6 +159,7 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
               "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
               "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
               "interval_method": "start/end marker files" if start_event else "fixed duration",
+              "peak_total_sampled_cgroup_memory_bytes": total_peak,
               "containers": containers_result}
     Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 

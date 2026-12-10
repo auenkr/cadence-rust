@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 
@@ -19,6 +20,8 @@ sys.path.insert(0, str(ROOT / "evals/benchmark/paired"))
 from compare import compare, markdown
 from render_report import render_html
 import three_arm_report
+import sql_backend_pair
+from history_wire import HistoryWire
 
 
 def run(args, name, env=None, timeout=None, check=True):
@@ -109,6 +112,7 @@ def write_summary(repetitions, concurrency):
 
 
 def main():
+    global COMPOSE, OUT
     parser = argparse.ArgumentParser()
     parser.add_argument("--requests", type=int, default=1000)
     parser.add_argument("--warmup", type=int, default=10)
@@ -120,15 +124,25 @@ def main():
     parser.add_argument("--concurrency", default="1,16,64")
     parser.add_argument("--rust-services", default="frontend,matching",
                         help="comma list of services run from the Rust image in the rust arm")
-    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra"], default="mysql")
+    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare", "sqlite-compare", "sqlite-frontend"], default="mysql")
+    parser.add_argument("--low-end-sql", action="store_true",
+                        help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
+    parser.add_argument("--output-dir", type=Path, default=OUT)
     parser.add_argument("--control-image", default="",
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
     args = parser.parse_args()
+    OUT = args.output_dir.resolve()
+    sqlite_frontend = args.database == "sqlite-frontend"
+    sqlite_pair = args.database in ("sqlite-compare", "sqlite-frontend")
+    sql_pair = sqlite_pair or args.database == "sql-compare"
+    if args.low_end_sql and not sql_pair:
+        parser.error("--low-end-sql requires a paired SQL backend comparison")
+    cpus = sql_backend_pair.low_end_cpus() if args.low_end_sql or sqlite_pair else None
+    driver_prefix = ["taskset", "-c", ",".join(map(str, cpus[1]))] if cpus else []
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
-    global COMPOSE
     db_service = args.database
     if db_service == "postgres":
         COMPOSE = ROOT / "evals/e2e/docker-drop-in/docker-compose.split.postgres.yml"
@@ -137,6 +151,8 @@ def main():
     if args.requests < 1 or args.warmup < 0 or args.repetitions < 1 or args.payload_bytes < 0:
         parser.error("requests/repetitions must be positive and warmup nonnegative")
     rust_services = {x for x in args.rust_services.split(",") if x}
+    if rust_services == {"all"}:
+        rust_services = set(sql_backend_pair.SERVICES)
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
     profile_services = set()
@@ -144,6 +160,14 @@ def main():
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
         if not profile_services <= rust_services:
             parser.error(f"profile services must be Rust services: {', '.join(sorted(profile_services - rust_services))}")
+    if sqlite_frontend and not (
+        (three and not profile_services and os.environ.get("PROFILE", "0") == "0")
+        or (not three and profile_services in ({"frontend"}, {"frontend", "matching", "history"}))
+    ):
+        parser.error("sqlite-frontend requires a control image or a Frontend/History-link profile")
+    history_wire = os.environ.get("BENCH_HISTORY_WIRE") == "true"
+    if history_wire and not sqlite_frontend:
+        parser.error("History wire capture requires the isolated durable SQLite workload")
     concurrency = [int(value) for value in args.concurrency.split(",")]
     if not concurrency or any(value < 1 for value in concurrency):
         parser.error("concurrency must be a comma separated list of positive integers")
@@ -182,6 +206,14 @@ def main():
         return (str(COMPOSE), str(override), str(dyn_override))
 
     raw_extra = os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA", "")
+    if sql_pair and (
+        (not sqlite_frontend and (three or os.environ.get("PROFILE", "0") != "0")) or args.sql_digest
+        or os.environ.get("BENCH_HEAP_PROFILE", "0") not in ("", "0")
+        or os.environ.get("BENCH_TRACE_DECISION") == "true"
+        or os.environ.get("MYSQL_ARGS") != "none" or raw_extra
+        or rust_services != set(sql_backend_pair.SERVICES)
+    ):
+        parser.error("paired SQL comparisons require all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
     # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
     # arms not listed use the image defaults. Plain text applies to every arm.
     arm_compose = {}
@@ -198,6 +230,11 @@ def main():
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
     base_env = dict(env)
+    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus, sqlite_pair) if sql_pair and not sqlite_frontend else {}
+    if sqlite_frontend:
+        sql_backends = ("control", "candidate") if three else ("unprofiled", "profiled")
+    else:
+        sql_backends = ("postgres", "sqlite") if sqlite_pair else tuple(sql_envs)
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -207,7 +244,11 @@ def main():
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
-    if three:
+    if sql_pair:
+        images = dict.fromkeys(sql_backends, "cadence-rust:ci")
+        if sqlite_frontend and three:
+            images["control"] = args.control_image
+    elif three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
             images["aa"] = images["rust"]
@@ -216,6 +257,10 @@ def main():
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
+    if sqlite_frontend and three:
+        service_images["candidate"].update({
+            role: args.control_image for role in sql_backend_pair.SERVICES if role != "frontend"
+        })
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -223,34 +268,60 @@ def main():
         "requests": args.requests, "warmup": args.warmup,
         "repetitions": args.repetitions, "payload_bytes": args.payload_bytes,
         "concurrency": concurrency, "sticky_execution": args.sticky, "shape": args.shape,
-        "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
+        "order": "three-arm: rotated go/control/rust per repetition" if three and not sqlite_frontend
+                 else "alternates by repetition; each arm gets a new database",
         "target_rate": float(args.target_rate) if args.target_rate else 0,
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
-        "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
+        "database": {"sqlite": "bundled SQLite"} if sqlite_frontend else
+                    {"postgres": sql_backend_pair.IMAGES["postgres"], "sqlite": "bundled SQLite"} if sqlite_pair else
+                    sql_backend_pair.IMAGES if sql_pair else
+                    {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service],
+        "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
-        "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
+        "low_end_cpu_sets": {"stack": cpus[0], "sdk_and_sampler": cpus[1]} if cpus else None,
+        "cpu_memory_limits": (
+            "Two shared CPUs, 896 MiB total, no swap" if sqlite_frontend else
+            "Two shared CPUs, no swap; PostgreSQL caps total 1920 MiB and SQLite caps total 896 MiB"
+            if sqlite_pair else "Two shared CPUs, 1920 MiB total, no swap; see resolved compose configs"
+            if cpus else "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+        ),
     }, indent=2) + "\n")
+    cleanup_env = base_env
+    volumes = set()
+    sqlite_root = TemporaryDirectory(prefix="cadence-bench-sqlite-") if sqlite_pair else None
+    wire = None
     try:
         for rep in range(args.repetitions):
-            if three:
+            if sql_pair:
+                order = sql_backends if rep % 2 == 0 else tuple(reversed(sql_backends))
+            elif three:
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
-                # Recreate the entire project, including MySQL state, for every arm.
+                sqlite_data = None
+                if sql_pair:
+                    db_service = "sqlite" if sqlite_frontend else arm
+                if db_service == "sqlite":
+                    tag = f"{rep:02d}-{arm}"
+                    sqlite_data = Path(sqlite_root.name) / tag
+                    sqlite_data.mkdir()
+                    arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
+                else:
+                    arm_env = dict(sql_envs[arm] if sql_pair else base_env)
+                cleanup_env = arm_env
+                # Recreate the project and its database volume for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
-                    f"down-{rep:02d}-{arm}", env=base_env)
-                arm_env = dict(base_env)
+                    f"down-{rep:02d}-{arm}", env=arm_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -283,9 +354,23 @@ def main():
                     image_id = subprocess.check_output(["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
                     identities[service] = {"container_id": container, "container_name": name, "image": actual, "image_id": image_id}
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
-                database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
-                identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
+                if not sqlite_data:
+                    database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
+                    identities[db_service] = sql_backend_pair.inspect(database)
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
+                if sqlite_data:
+                    sql_backend_pair.check_sqlite(OUT, identities, tag, sqlite_data, cpus, run, before=True)
+                elif sql_pair:
+                    tag = f"{rep:02d}-{arm}"
+                    db_info = identities[db_service]
+                    volume = sql_backend_pair.check_runtime(OUT, db_service, db_info, identities, tag, run, cpus)
+                    if volume in volumes:
+                        raise RuntimeError(f"reused database volume {volume} in {tag}")
+                    volumes.add(volume)
+                    containers.append(db_info["Name"].lstrip("/"))
+                wire_windows = []
+                if history_wire:
+                    wire = HistoryWire(identities, sqlite_data / "history-wire", driver_prefix)
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
                     if run(cli + ["register", "--rd", "1"], f"domain-{rep:02d}-{arm}-{attempt}", env=arm_env, timeout=30, check=False) == 0:
@@ -301,27 +386,36 @@ def main():
                     start_marker, end_marker, ready_marker = [str(prefix) + suffix for suffix in (".start", ".end", ".ready")]
                     resources = OUT / f"resources-{rep:02d}-{arm}-c{conc}.json"
                     prepare_measurement_files((start_marker, end_marker, ready_marker, result, resources))
+                    wire_windows.append((start_marker, end_marker, result))
                     collector_command = [sys.executable, str(ROOT / "evals/benchmark/paired/collect_resources.py"),
                         "--start-event", start_marker, "--end-event", end_marker, "--ready-event", ready_marker,
                         "--event-timeout", "1800", "--interval", "0.05", "--output", str(resources), "--extra-output", str(OUT / f"cgroup-extra-{rep:02d}-{arm}-c{conc}.json"), "--containers", *containers]
                     collector_log = OUT / f"collector-{rep:02d}-{arm}-c{conc}.log"
                     collector_started = time.time()
                     collector_stream = collector_log.open("w")
-                    profiler = None
-                    if profile_services and arm == "rust":
-                        pids = [subprocess.check_output(["docker", "inspect", "--format", "{{.State.Pid}}", identities[s]["container_id"]], text=True).strip()
-                                for s in sorted(profile_services)]
-                        profiler = subprocess.Popen([sys.executable, str(ROOT / "evals/benchmark/fixed-arrival/profile.py"), "--start", start_marker, "--end", end_marker,
-                            "--output-prefix", str(OUT / f"profile-{rep:02d}-{arm}-c{conc}"), "--flamegraph-dir", os.environ["FLAMEGRAPH_DIR"],
-                            "--max-seconds", "1800", "--pids", *pids], stdout=(OUT / f"profile-{rep:02d}-{arm}-c{conc}.log").open("w"), stderr=subprocess.STDOUT)
-                    monitor = subprocess.Popen(collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
+                    profilers = []
+                    if profile_services and arm in ("rust", "profiled"):
+                        for service in sorted(profile_services):
+                            pid = subprocess.check_output(
+                                ["docker", "inspect", "--format", "{{.State.Pid}}", identities[service]["container_id"]],
+                                text=True,
+                            ).strip()
+                            profile_prefix = OUT / f"profile-{rep:02d}-{arm}-c{conc}-{service}"
+                            with profile_prefix.with_suffix(".log").open("w") as profile_log:
+                                profilers.append(subprocess.Popen(driver_prefix + [
+                                    sys.executable, str(ROOT / "evals/benchmark/fixed-arrival/profile.py"),
+                                    "--start", start_marker, "--end", end_marker,
+                                    "--output-prefix", str(profile_prefix), "--flamegraph-dir", os.environ["FLAMEGRAPH_DIR"],
+                                    "--max-seconds", "1800", "--pids", pid,
+                                ], stdout=profile_log, stderr=subprocess.STDOUT))
+                    monitor = subprocess.Popen(driver_prefix + collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
                     snap_name = f"cass-{rep:02d}-{arm}-c{conc}"
                     if db_service == "cassandra":
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        run(driver_prefix + [str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -337,11 +431,26 @@ def main():
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
+                        if sqlite_frontend:
+                            rss = sql_backend_pair.process_rss_high_water(identities)
+                            (OUT / f"rss-{rep:02d}-{arm}-c{conc}.json").write_text(json.dumps(rss, indent=2) + "\n")
+                        if sqlite_data:
+                            sql_backend_pair.check_sqlite(
+                                OUT, identities, f"{rep:02d}-{arm}-c{conc}-after", sqlite_data, cpus, run)
+                        elif cpus:
+                            sql_backend_pair.check_runtime(
+                                OUT, db_service, sql_backend_pair.inspect(database), identities,
+                                f"{rep:02d}-{arm}-c{conc}-after", run, cpus)
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
                               f"({time.time() - collector_started:.0f}s)", flush=True)
-                        if profiler is not None and profiler.wait(timeout=1200):
-                            raise RuntimeError("profiler failed")
+                        for profiler in profilers:
+                            if profiler.wait(timeout=1200):
+                                raise RuntimeError("profiler failed")
                     finally:
+                        for profiler in profilers:
+                            if profiler.poll() is None:
+                                Path(end_marker).touch(exist_ok=True)
+                                profiler.wait(timeout=120)
                         if monitor.poll() is None:
                             monitor.terminate()
                             try:
@@ -354,6 +463,9 @@ def main():
                             "exit_code": monitor.returncode, "log": str(collector_log.relative_to(ROOT)),
                             "started_unix": collector_started, "elapsed_seconds": time.time() - collector_started})
                         persist_events()
+                if wire is not None:
+                    wire.summarize(wire_windows)
+                    wire = None
                 if os.environ.get("BENCH_HEAP_PROFILE") == "1" and arm in ("rust", "control"):
                     hd = OUT / f"heap-{rep:02d}-{arm}"
                     hd.mkdir(exist_ok=True)
@@ -365,16 +477,23 @@ def main():
                 (OUT / f"slow-sql-count-{rep:02d}-{arm}.txt").write_text(f"{slow}\n")
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
-        if three:
+        if sql_pair:
+            sql_backend_pair.write_summary(OUT, args.repetitions, concurrency, sql_backends,
+                                           sqlite_only=sqlite_frontend)
+        elif three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
         else:
             write_summary(args.repetitions, concurrency)
     finally:
+        if wire is not None:
+            wire.close()
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
-            "final-compose-logs", env=base_env, check=False)
+            "final-compose-logs", env=cleanup_env, check=False)
         cleanup_status = run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
-            "cleanup", env=base_env, check=False)
+            "cleanup", env=cleanup_env, check=False)
         persist_events()
+        if sqlite_root:
+            sqlite_root.cleanup()
         if cleanup_status:
             raise RuntimeError("benchmark container cleanup failed")
 

@@ -1,0 +1,101 @@
+"""Summarize plaintext History HTTP/2 in a dedicated hosted diagnostic cell."""
+from collections import Counter, defaultdict
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+
+class HistoryWire:
+    def __init__(self, identities, prefix, cpu_prefix):
+        self.prefix = prefix
+        self.capture = prefix.with_suffix(".pcap")
+        self.log = prefix.with_suffix(".log")
+        self.cpu_prefix = cpu_prefix
+        ips = {}
+        for role in ("frontend", "matching", "history"):
+            container = identities[role]["container_id"]
+            networks = subprocess.check_output(
+                ["docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", container],
+                text=True,
+            )
+            ips[role], = [network["IPAddress"] for network in json.loads(networks).values()]
+        self.callers = {ips[role]: role for role in ("frontend", "matching")}
+        pid = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.State.Pid}}", identities["history"]["container_id"]],
+            text=True,
+        ).strip()
+        peers = f"(host {ips['frontend']} or host {ips['matching']})"
+        command = [
+            "sudo", "-n", "nsenter", "-t", pid, "-n", *cpu_prefix, "tcpdump", "-i", "eth0",
+            "-Z", os.environ["USER"], "-p", "-B", "8192", "-U", "-w", str(self.capture),
+            f"tcp port 7834 and host {ips['history']} and {peers}",
+        ]
+        with self.log.open("w") as log:
+            self.process = subprocess.Popen(command, stdout=log, stderr=log)
+        try:
+            # The capture must begin before the SDK opens measured streams.
+            for _ in range(100):
+                if "listening on" in self.log.read_text():
+                    break
+                if self.process.poll() is not None:
+                    raise RuntimeError(self.log.read_text())
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("History wire capture did not become ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        if self.process.poll() is None:
+            subprocess.run(
+                ["sudo", "-n", "pkill", "-INT", "-f",
+                 r"^tcpdump .* -w " + re.escape(str(self.capture)) + " "],
+                check=False,
+            )
+        self.process.wait(timeout=15)
+
+    def summarize(self, windows):
+        self.close()
+        log = self.log.read_text()
+        if self.process.returncode or not re.search(r"(?m)^0 packets dropped by kernel$", log):
+            raise RuntimeError(f"History wire capture was incomplete: {log}")
+        measurements = []
+        for start, end, result in windows:
+            starts_at = datetime.fromisoformat(Path(start).read_text()).timestamp()
+            ends_at = datetime.fromisoformat(Path(end).read_text()).timestamp()
+            finished = json.loads(result.read_text())["successful"]
+            measurements.append((starts_at, ends_at, finished, defaultdict(Counter), defaultdict(set)))
+        fields = ["frame.time_epoch", "ip.src", "tcp.stream", "tcp.flags.syn",
+                  "tcp.dstport", "tcp.len", "http2.headers.path"]
+        command = [*self.cpu_prefix, "tshark", "-r", str(self.capture), "-d", "tcp.port==7834,http2",
+                   "-T", "fields", *(flag for field in fields for flag in ("-e", field))]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as rows:
+            for row in rows.stdout:
+                epoch, src, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
+                for start, end, _, counts, connections in measurements:
+                    if not start <= float(epoch) <= end:
+                        continue
+                    role = self.callers.get(src)
+                    if role is None:
+                        continue
+                    counts[role]["client_tcp_segments"] += 1
+                    counts[role]["client_tcp_payload_bytes"] += int(size)
+                    if syn == "1" and port == "7834":
+                        connections[role].add(stream)
+                    for method in methods.split(","):
+                        if method.startswith("/uber.cadence.history.v1.HistoryAPI/"):
+                            counts[role][method.rsplit("/", 1)[1]] += 1
+            if rows.wait():
+                raise RuntimeError("tshark failed to decode History traffic")
+        for (_, _, finished, counts, connections), (_, _, result) in zip(measurements, windows):
+            tail = result.name.removeprefix("result-")
+            for role in self.callers.values():
+                counts[role]["tcp_connections_opened"] = len(connections[role])
+            report = {"successful": finished, "observations": counts}
+            (result.parent / f"history-wire-{tail}").write_text(json.dumps(report, indent=2) + "\n")
+        self.capture.unlink()
