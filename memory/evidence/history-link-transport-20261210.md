@@ -135,3 +135,18 @@ The validated CPU measurements and original wire summary are preserved in the ad
 python3 memory/evidence/history-link-transport-summarize.py \
   memory/evidence/history-link-transport-48559793501 unprofiled profiled
 ```
+
+### Corrected stock TCP counts
+
+[Run 48572268992](https://github.com/auenkr/cadence-rust/actions/runs/48572268992) succeeded at `310236a2d74d88a152536d6a526448c1538a121e` with all 24,000 SDK workflows passing. Artifact `16424921592` matched the published ZIP SHA-256 `4466a47ec26c5c04260c33531c4928347ee0a923397a5e198ed302f782658338`. All live executable hashes were identical to those in the earlier Intel three-role profile, and every container's running process matched its assigned role. The AMD EPYC 9V74 runner kept the same two service CPUs, driver, WAL settings, and cgroup limits. Both WAL stores reported schema 0.1, zero service quota throttling or OOM was observed, and all four capture logs reported zero kernel packet drops.
+
+| Pair | Arm | Frontend → History initial TCP streams | Matching → History initial TCP streams | Matching decision-start headers | Matching activity-start headers |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Unprofiled | 0 | 12,467 | 12,060 | 407 |
+| 1 | Profiled | 0 | 12,408 | 12,063 | 345 |
+| 2 | Profiled | 0 | 12,494 | 12,138 | 356 |
+| 2 | Unprofiled | 0 | 12,388 | 12,019 | 369 |
+
+Stock Matching opened 2.065–2.082 new streams to History per completed workflow. In each cell the stream count equals the sum of observed decision-start and activity-start headers. Frontend sent History RPCs in the same windows over connections it opened before measurement. These measurements concern the stock image. The separately verified cache fixture establishes reuse and reconnect behavior for the candidate. The release pairs establish a CPU saving and mixed workflow performance.
+
+The corrected profile run's median recorder effect was −10.66% full throughput and +6.86% cluster CPU per completion, with substantial variation between pairs. Use the earlier Intel run's archived folded stacks for reproducible symbol attribution and this run's adjacent `verified-identities.json` for the corrected wire counts. The candidate remains archived at `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The recovery branch retains the stock runtime, capture fixes and experiment evidence.

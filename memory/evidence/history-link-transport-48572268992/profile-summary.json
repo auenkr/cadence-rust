@@ -1,0 +1,343 @@
+{
+  "pairs": [
+    {
+      "repetition": 1,
+      "concurrency": 128,
+      "relative_changes": {
+        "full_workflows_per_second": -0.3579611641191648,
+        "middle_half_workflows_per_second": -0.4058002578250316,
+        "p50": 0.44289455624428165,
+        "p95": 0.7767427341176192,
+        "p99": 0.35565137036370675,
+        "cpu_frontend": 0.0882557172345706,
+        "cpu_history": 0.1833905922394301,
+        "cpu_matching": 0.08911867468354862,
+        "cpu_worker": 0.6227262298843037,
+        "cpu_sdk": 0.04700495736081178,
+        "rss_frontend": 0.009962191682170163,
+        "rss_history": -0.06295221177591959,
+        "rss_matching": -0.0069651068433865815,
+        "rss_worker": -0.005022554992326622,
+        "cpu_cluster": 0.14184219731242975
+      }
+    },
+    {
+      "repetition": 2,
+      "concurrency": 128,
+      "relative_changes": {
+        "full_workflows_per_second": 0.14469970795769282,
+        "middle_half_workflows_per_second": 0.1483054825955512,
+        "p50": -0.12099352144420727,
+        "p95": -0.07132906963582308,
+        "p99": -0.10002150119526942,
+        "cpu_frontend": 0.017782214027799892,
+        "cpu_history": -0.025552724190415543,
+        "cpu_matching": 0.035627679991434125,
+        "cpu_worker": -0.13176797416492592,
+        "cpu_sdk": -0.026964547769671388,
+        "rss_frontend": -0.007120205827798709,
+        "rss_history": 0.037420455593470514,
+        "rss_matching": 0.00985866942433633,
+        "rss_worker": -0.0013499045757110473,
+        "cpu_cluster": -0.0046721671597553804
+      }
+    }
+  ],
+  "median_relative_change_by_concurrency": {
+    "128": {
+      "full_workflows_per_second": -0.10663072808073598,
+      "middle_half_workflows_per_second": -0.1287473876147402,
+      "p50": 0.16095051740003719,
+      "p95": 0.35270683224089805,
+      "p99": 0.12781493458421866,
+      "cpu_frontend": 0.053018965631185244,
+      "cpu_history": 0.07891893402450728,
+      "cpu_matching": 0.06237317733749137,
+      "cpu_worker": 0.2454791278596889,
+      "cpu_sdk": 0.010020204795570198,
+      "rss_frontend": 0.001420992927185727,
+      "rss_history": -0.012765878091224536,
+      "rss_matching": 0.0014467812904748745,
+      "rss_worker": -0.0031862297840188347,
+      "cpu_cluster": 0.06858501507633719
+    }
+  },
+  "cpu_profiles": {
+    "00-profiled-c128-frontend": {
+      "sampled_cpu_ms_per_completion": 3.2135674375,
+      "cgroup_cpu_ms_per_completion": 3.4058306666666667,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 5.7857701329163405,
+          "sampled_cpu_ms_per_completion": 0.185929625
+        },
+        "history_specific_transport": {
+          "percent": 1.7982799061767005,
+          "sampled_cpu_ms_per_completion": 0.057788937500000005
+        },
+        "history_specific_encode": {
+          "percent": 0.39093041438623927,
+          "sampled_cpu_ms_per_completion": 0.0125628125
+        },
+        "history_specific_decode": {
+          "percent": 0.7036747458952306,
+          "sampled_cpu_ms_per_completion": 0.0226130625
+        },
+        "shared_h2_client": {
+          "percent": 18.738597862913736,
+          "sampled_cpu_ms_per_completion": 0.6021774791666666
+        },
+        "shared_h2_server": {
+          "percent": 0.026062027625749284,
+          "sampled_cpu_ms_per_completion": 0.0008375208333333333
+        },
+        "shared_transport_with_socket": {
+          "percent": 9.225957779515246,
+          "sampled_cpu_ms_per_completion": 0.296482375
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 0.8861089392754756,
+          "sampled_cpu_ms_per_completion": 0.028475708333333336
+        },
+        "all_socket": {
+          "percent": 15.741464685952566,
+          "sampled_cpu_ms_per_completion": 0.5058625833333333
+        },
+        "all_scheduler_leaf": {
+          "percent": 5.551211884284597,
+          "sampled_cpu_ms_per_completion": 0.17839193750000001
+        }
+      }
+    },
+    "00-profiled-c128-history": {
+      "sampled_cpu_ms_per_completion": 6.6356775625,
+      "cgroup_cpu_ms_per_completion": 7.305568333333334,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 40.83049349993689,
+          "sampled_cpu_ms_per_completion": 2.7093798958333335
+        },
+        "history_specific_transport": {
+          "percent": 5.578694938785813,
+          "sampled_cpu_ms_per_completion": 0.3701842083333333
+        },
+        "history_specific_encode": {
+          "percent": 0.2776725987630948,
+          "sampled_cpu_ms_per_completion": 0.018425458333333335
+        },
+        "history_specific_decode": {
+          "percent": 0.5805881610501072,
+          "sampled_cpu_ms_per_completion": 0.03852595833333333
+        },
+        "shared_h2_client": {
+          "percent": 1.9437081913416636,
+          "sampled_cpu_ms_per_completion": 0.12897820833333332
+        },
+        "shared_h2_server": {
+          "percent": 8.771929824561404,
+          "sampled_cpu_ms_per_completion": 0.5820769791666667
+        },
+        "shared_transport_with_socket": {
+          "percent": 5.805881610501073,
+          "sampled_cpu_ms_per_completion": 0.3852595833333333
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 0.4165088981446422,
+          "sampled_cpu_ms_per_completion": 0.0276381875
+        },
+        "all_socket": {
+          "percent": 5.957339391644579,
+          "sampled_cpu_ms_per_completion": 0.3953098333333333
+        },
+        "all_scheduler_leaf": {
+          "percent": 6.903950523791493,
+          "sampled_cpu_ms_per_completion": 0.45812389583333335
+        }
+      }
+    },
+    "00-profiled-c128-matching": {
+      "sampled_cpu_ms_per_completion": 1.9681739583333335,
+      "cgroup_cpu_ms_per_completion": 2.1372418333333334,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 6.76595744680851,
+          "sampled_cpu_ms_per_completion": 0.1331658125
+        },
+        "history_specific_transport": {
+          "percent": 2.893617021276596,
+          "sampled_cpu_ms_per_completion": 0.05695141666666667
+        },
+        "history_specific_encode": {
+          "percent": 0.0,
+          "sampled_cpu_ms_per_completion": 0.0
+        },
+        "history_specific_decode": {
+          "percent": 0.8936170212765957,
+          "sampled_cpu_ms_per_completion": 0.0175879375
+        },
+        "shared_h2_client": {
+          "percent": 18.46808510638298,
+          "sampled_cpu_ms_per_completion": 0.3634840416666667
+        },
+        "shared_h2_server": {
+          "percent": 22.170212765957448,
+          "sampled_cpu_ms_per_completion": 0.4363483541666667
+        },
+        "shared_transport_with_socket": {
+          "percent": 22.851063829787233,
+          "sampled_cpu_ms_per_completion": 0.4497486875
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 0.9787234042553191,
+          "sampled_cpu_ms_per_completion": 0.019262979166666666
+        },
+        "all_socket": {
+          "percent": 23.06382978723404,
+          "sampled_cpu_ms_per_completion": 0.45393629166666666
+        },
+        "all_scheduler_leaf": {
+          "percent": 7.404255319148936,
+          "sampled_cpu_ms_per_completion": 0.145728625
+        }
+      }
+    },
+    "01-profiled-c128-frontend": {
+      "sampled_cpu_ms_per_completion": 3.242043145833333,
+      "cgroup_cpu_ms_per_completion": 3.3310664999999995,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 5.5799535003874965,
+          "sampled_cpu_ms_per_completion": 0.1809045
+        },
+        "history_specific_transport": {
+          "percent": 1.937483854301214,
+          "sampled_cpu_ms_per_completion": 0.06281406249999999
+        },
+        "history_specific_encode": {
+          "percent": 0.20666494445879618,
+          "sampled_cpu_ms_per_completion": 0.006700166666666667
+        },
+        "history_specific_decode": {
+          "percent": 0.9816584861792819,
+          "sampled_cpu_ms_per_completion": 0.031825791666666665
+        },
+        "shared_h2_client": {
+          "percent": 19.219839834668043,
+          "sampled_cpu_ms_per_completion": 0.6231155
+        },
+        "shared_h2_server": {
+          "percent": 0.051666236114699046,
+          "sampled_cpu_ms_per_completion": 0.0016750416666666667
+        },
+        "shared_transport_with_socket": {
+          "percent": 9.894084215964867,
+          "sampled_cpu_ms_per_completion": 0.3207704791666667
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 0.9041591320072333,
+          "sampled_cpu_ms_per_completion": 0.02931322916666667
+        },
+        "all_socket": {
+          "percent": 16.533195556703696,
+          "sampled_cpu_ms_per_completion": 0.5360133333333333
+        },
+        "all_scheduler_leaf": {
+          "percent": 5.605786618444847,
+          "sampled_cpu_ms_per_completion": 0.18174202083333335
+        }
+      }
+    },
+    "01-profiled-c128-history": {
+      "sampled_cpu_ms_per_completion": 6.507536875,
+      "cgroup_cpu_ms_per_completion": 6.958566,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 41.917631917631915,
+          "sampled_cpu_ms_per_completion": 2.7278053541666667
+        },
+        "history_specific_transport": {
+          "percent": 6.061776061776062,
+          "sampled_cpu_ms_per_completion": 0.3944723125
+        },
+        "history_specific_encode": {
+          "percent": 0.2059202059202059,
+          "sampled_cpu_ms_per_completion": 0.013400333333333334
+        },
+        "history_specific_decode": {
+          "percent": 0.6563706563706564,
+          "sampled_cpu_ms_per_completion": 0.0427135625
+        },
+        "shared_h2_client": {
+          "percent": 1.8790218790218791,
+          "sampled_cpu_ms_per_completion": 0.12227804166666666
+        },
+        "shared_h2_server": {
+          "percent": 9.047619047619047,
+          "sampled_cpu_ms_per_completion": 0.5887771458333333
+        },
+        "shared_transport_with_socket": {
+          "percent": 6.473616473616474,
+          "sampled_cpu_ms_per_completion": 0.4212729791666667
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 0.5148005148005148,
+          "sampled_cpu_ms_per_completion": 0.033500833333333334
+        },
+        "all_socket": {
+          "percent": 6.692406692406692,
+          "sampled_cpu_ms_per_completion": 0.43551083333333335
+        },
+        "all_scheduler_leaf": {
+          "percent": 7.117117117117117,
+          "sampled_cpu_ms_per_completion": 0.4631490208333333
+        }
+      }
+    },
+    "01-profiled-c128-matching": {
+      "sampled_cpu_ms_per_completion": 1.9983247083333333,
+      "cgroup_cpu_ms_per_completion": 2.0988353333333336,
+      "inclusive_groups": {
+        "history_specific": {
+          "percent": 5.86756077116513,
+          "sampled_cpu_ms_per_completion": 0.11725291666666668
+        },
+        "history_specific_transport": {
+          "percent": 2.4308466051969826,
+          "sampled_cpu_ms_per_completion": 0.04857620833333333
+        },
+        "history_specific_encode": {
+          "percent": 0.041911148365465216,
+          "sampled_cpu_ms_per_completion": 0.0008375208333333333
+        },
+        "history_specific_decode": {
+          "percent": 0.5029337803855826,
+          "sampled_cpu_ms_per_completion": 0.01005025
+        },
+        "shared_h2_client": {
+          "percent": 17.057837384744342,
+          "sampled_cpu_ms_per_completion": 0.3408709791666667
+        },
+        "shared_h2_server": {
+          "percent": 22.380553227158423,
+          "sampled_cpu_ms_per_completion": 0.447236125
+        },
+        "shared_transport_with_socket": {
+          "percent": 23.595976529756914,
+          "sampled_cpu_ms_per_completion": 0.4715242291666667
+        },
+        "shared_transport_with_scheduler_leaf": {
+          "percent": 1.341156747694887,
+          "sampled_cpu_ms_per_completion": 0.026800666666666667
+        },
+        "all_socket": {
+          "percent": 23.889354568315174,
+          "sampled_cpu_ms_per_completion": 0.477386875
+        },
+        "all_scheduler_leaf": {
+          "percent": 7.250628667225482,
+          "sampled_cpu_ms_per_completion": 0.14489110416666667
+        }
+      }
+    }
+  }
+}
