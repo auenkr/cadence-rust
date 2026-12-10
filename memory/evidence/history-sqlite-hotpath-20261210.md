@@ -37,3 +37,37 @@ The release benchmark builds took 37–58 minutes per image in prior runs. VM co
 | SDK activity attribution | `ecfc002e5b7eda3e17738803c91a7398f2489ccf` | [48531512067](https://github.com/auenkr/cadence-rust/actions/runs/48531512067) |
 
 Dispatch `sqlite-e2e.yml` at the diagnostic head with `history_vm_shape=echo` or `history_vm_shape=activities`. The runner saves `history-vm-before.json` when startup produces a snapshot and always requires `history-vm-after.json` after the requested benchmark shape. Subtract the counters recorded before the SDK workload if using the debug gate data. The final snapshot includes the warmup and can trail the completion marker by up to 127 statement executions.
+
+## Measured statement classes
+
+The hosted Go SDK completed 2,500 echo and 600 activity workflows with zero failures. Both runs used Go 1.26.10 and driver SHA256 `0ff0c05279cde0029f6a6f5c108f771c9e38025806822f1149a77160e1cbbec8`. The benchmark source tree is `38a3aae09d2754da8015f9488fe0f5d0267dc0d2`; the Go service schema and tools use source `1942827eba428917911824b8b701d0ff9861fb73`. Instrumented debug History SHA256 was `951a1404559bbe71fc8a41aa3f1c2dcd6a3f90d51bf7aec1982e884001038624` with SQLite 3.54.1. Both real SQLite files used WAL and schema v0.1 from the Go schema tool. Each debug snapshot contains startup and warmup because the first 128 statement executions had not completed at the startup checkpoint.
+
+| Statement class | Echo VM steps | Activity VM steps |
+| --- | ---: | ---: |
+| History node append | 516,087 (11.76%) | 620,862 (12.64%) |
+| Update current execution | 469,368 (10.69%) | 658,620 (13.41%) |
+| Update execution | 456,330 (10.39%) | 640,290 (13.04%) |
+| Read and guard current execution | 325,950 (7.42%) | 457,375 (9.31%) |
+| Read and guard next event ID | 247,722 (5.64%) | 347,605 (7.08%) |
+| Read timer tasks | 26,113 (0.59%) | 349,470 (7.12%) |
+| Read transfer tasks | 702 (0.02%) | 290 (0.01%) |
+| All measured statements | 4,390,354 | 4,911,555 |
+
+Each measured current/execution guard and update used the corresponding composite primary-key index, with exactly one returned or affected row per call. The activity timer read had 60 calls and 1,331 result rows. Its average was 5,825 VM steps per call and its maximum was 9,367. The echo timer read had 19 calls, 269 rows, and a 9,248-step maximum. Both measured zero full-table scan steps and zero sorts. The timer plan was `SEARCH timer_tasks USING INDEX sqlite_autoindex_timer_tasks_1 (shard_id=? AND visibility_timestamp<?)`. The scan is inside the index, so the full-table scan counter cannot detect the repeated traversal below the cursor. Transfer reads already use both key bounds.
+
+The archived VM snapshots give the SQL templates, counts, maximum steps and live plans. For a class share, divide its `vm_steps` by the sum across `classes`, using the before/after delta if both snapshots exist. The echo ZIP matched `3ca178568b465cd3e6e0937ac5fe4e82227212d3070edb92dd20df3172d46a4a`. The activity ZIP matched `48944d7d4a72bd68173c89f8b1864badd71b526667d4f16686b9565f6c8b1f91`. [Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48531506095/artifacts/16399572089) · [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48531512067/artifacts/16398493699)
+
+## Chosen candidate
+
+`8cfd53ad3` changes only SQLite's timer queue read and adds a regression test against the Go SQLite schema. With nonnull fields and binds, the old condition `(time >= start AND task_id >= cursor) OR time > start` is true for timestamps after the cursor and for qualifying task IDs at the cursor timestamp. SQLite's row-value comparison `(time,task_id)>=(start,cursor)` selects the same rows and exposes the lower timestamp bound. Shard equality, exclusive upper timestamp, column types and materialization, order, fetch limit and saved page token keep their existing code. The regression crosses a page boundary among equal timestamps, includes the minimum task ID, advances to a later timestamp with a smaller ID, excludes another shard and both out-of-range timestamps, and requires an empty token on the last page.
+
+| Scope | Hosted run |
+| --- | --- |
+| Candidate activity VM counters and live query plan | [48534474983](https://github.com/auenkr/cadence-rust/actions/runs/48534474983) |
+| Four alternating echo pairs and two alternating activity pairs, one runner | [48534460176](https://github.com/auenkr/cadence-rust/actions/runs/48534460176) |
+| Fresh formatting, uncached Clippy then workspace tests | [48534300714](https://github.com/auenkr/cadence-rust/actions/runs/48534300714) |
+| Same-file SDK SIGKILL and reopen | [48534309601](https://github.com/auenkr/cadence-rust/actions/runs/48534309601) |
+| SQLite v0.5.0 reopen | [48534316418](https://github.com/auenkr/cadence-rust/actions/runs/48534316418) |
+| Mixed Go peers with Rust History, durable MySQL SDK recovery | [48534323366](https://github.com/auenkr/cadence-rust/actions/runs/48534323366) |
+
+The original release diagnostic attempts were cancelled after the debug attribution gates passed. The candidate benchmark uses the pinned production-equivalent SQL inputs and the same ThinLTO, 16-codegen-unit recipe in both arms. This is the existing faster gate build profile, selected here to run both shapes in one hosted job. Compare only within this run. The workload flags are `database=sqlite-compare`, `control_ref=0848190ecf17134a2773b6f44e109c4aabcbc6aa`, `rust_services=all`, `trace_decision=sqlite-timer-pair`, `mysql_args=none`, `shape=echo`, `repetitions=4`, `concurrency=128`, `requests=6000`, `warmup=200`, `fresh_build=true`. The second step reuses both exact images and measures two alternating c128 activity pairs of 1,600 each after 80 warmups, with no start-rate cap. The debug diagnostic count and the optimized benchmark are separate measurements.
