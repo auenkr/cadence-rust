@@ -15,7 +15,7 @@ cleanup() {
     if [[ -n "$sdk_pid" ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
     if (( status != 0 )); then
         docker logs --tail 80 "$container" > "$cell/container.log" 2>&1 || true
-        tail -40 "$cell"/*.log || true
+        tail -n 40 "$cell"/*.log || true
     fi
     docker rm -f "$container" >/dev/null 2>&1 || true
     rm -rf "$data"
@@ -188,8 +188,14 @@ sdk() (
     cd "$RUNNER_TEMP/samples"
     exec taskset -c "$driver_cpus" "$out/signalcounter" "$@"
 )
-sdk -m worker > "$cell/sdk-worker.log" 2>&1 &
-sdk_pid=$!
+start_sdk_worker() {
+    (
+        cd "$RUNNER_TEMP/samples"
+        exec taskset -c "$driver_cpus" "$out/signalcounter" -m worker
+    ) > "$cell/$1.log" 2>&1 &
+    sdk_pid=$!
+}
+start_sdk_worker sdk-worker
 sdk -m trigger > "$cell/trigger.log" 2>&1
 [[ $(cat "$cell/trigger.log") =~ signal_counter_[0-9a-f-]+ ]]
 workflow_id=${BASH_REMATCH[0]}
@@ -208,6 +214,8 @@ sdk -m signal -w "$workflow_id" -sig 3 > "$cell/signal.log" 2>&1
 history > "$cell/history-before.txt"
 grep -qi WorkflowExecutionSignaled "$cell/history-before.txt"
 before=$(grep -ci DecisionTaskCompleted "$cell/history-before.txt")
+test "$before" = "$(grep -ci DecisionTaskCompleted "$cell/history-ready.txt")"
+test "$(grep -ci DecisionTaskScheduled "$cell/history-before.txt")" -gt "$before"
 check_databases > "$cell/db-before.txt"
 docker kill --signal KILL "$container"
 test "$(docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' "$container")" = '137 false'
@@ -215,8 +223,7 @@ docker rm "$container"
 start_cluster 1 restarted
 check_databases > "$cell/db-after.txt"
 cmp "$cell/db-before.txt" "$cell/db-after.txt"
-sdk -m worker > "$cell/sdk-worker-restarted.log" 2>&1 &
-sdk_pid=$!
+start_sdk_worker sdk-worker-restarted
 after=0
 for ((attempt = 0; attempt < 30; attempt++)); do
     if history > "$cell/history-after.txt" 2>&1; then
