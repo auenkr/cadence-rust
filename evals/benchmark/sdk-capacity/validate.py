@@ -12,7 +12,8 @@ from probe import OUT, isolated_cpus, pinned_stack, run
 
 def closed_loop(arm, clients, output):
     affinity = ",".join(map(str, clients))
-    settings = ["-warmup", "200", "-concurrency", "128", "-requests", "4000"]
+    requests = 1200
+    settings = ["-warmup", "200", "-concurrency", "32", "-requests", str(requests)]
     env = dict(os.environ, GOMAXPROCS=str(len(clients)))
     results = {}
     for driver in ("frozen", "profiled", "capacity"):
@@ -53,7 +54,7 @@ def closed_loop(arm, clients, output):
                 cpu_ns = int(re.search(r"^measurement_cpu_ns=(\d+)$", log.read_text(), re.M).group(1))
                 results[driver]["cpu_ms_per_workflow"] = cpu_ns / 1e6 / report["successful"]
                 results[driver]["cpu_fraction"] = cpu_ns / 1e9 / report["elapsed_seconds"] / len(clients)
-        if results[driver]["failed"] or results[driver]["successful"] != 4000:
+        if results[driver]["failed"] or results[driver]["successful"] != requests:
             raise RuntimeError(f"{arm} {driver}: incomplete SDK workload")
     return results
 

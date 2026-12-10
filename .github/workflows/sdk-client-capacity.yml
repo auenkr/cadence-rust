@@ -1,5 +1,12 @@
 name: SDK client capacity
 on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Benchmark to run
+        type: choice
+        options: [compare, probe]
+        default: compare
   push:
     branches: ['t3/benchmark-client-capacity']
     paths:
@@ -7,7 +14,7 @@ on:
       - evals/benchmark/sdk-capacity/**
       - evals/e2e/frontend-gate/benchmark/capacity*.go
 concurrency:
-  group: sdk-client-capacity-validation-${{ github.ref }}
+  group: sdk-client-capacity-${{ github.ref }}-${{ inputs.mode || 'compare' }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -30,6 +37,7 @@ jobs:
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-source.txt
           lscpu > out/cpu.txt
+          lscpu -e=CPU,CORE,SOCKET,NODE > out/cpu-topology.txt
           go version > out/go-version.txt
           scripts/go-overlay.sh
           mkdir /tmp/sdk-capacity-go
@@ -56,25 +64,18 @@ jobs:
           gofmt -w benchmark/main.go
           go build -trimpath -o "$GITHUB_WORKSPACE/out/profiled" ./benchmark
           sha256sum "$GITHUB_WORKSPACE/out/profiled" > "$GITHUB_WORKSPACE/out/profiled.sha256"
-      - name: Measure frozen SDK against durable Go/MySQL
+      - name: Check merger and threshold accounting
         run: |
           python3 -m unittest discover -s evals/benchmark/sdk-capacity > out/python-tests.log 2>&1
+      - name: Measure frozen SDK against durable Go/MySQL
+        if: inputs.mode == 'probe'
+        run: |
           python3 -u evals/benchmark/sdk-capacity/probe.py > out/probe.log 2>&1 || { cat out/probe.log; exit 1; }
           cat out/probe.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: sdk-client-probe
-          path: |
-            out/
-            !out/frozen
-            !out/profiled
-            !out/capacity
-            !out/**/*-samples.json
-            !out/**/*-tail-history.json
-          retention-days: 3
       - uses: docker/setup-buildx-action@v3
+        if: inputs.mode != 'probe'
       - name: Build current Rust source with a fresh target
+        if: inputs.mode != 'probe'
         run: |
           git rev-parse HEAD:rust > out/rust-tree.txt
           docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=thin \
@@ -85,13 +86,14 @@ jobs:
           docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real \
             /usr/local/bin/cadence-history /usr/local/bin/cadence-worker > out/rust-binaries.sha256
       - name: Compare the real Go and Rust SDK workloads
+        if: inputs.mode != 'probe'
         run: |
           python3 -u evals/benchmark/sdk-capacity/validate.py > out/compatibility.log 2>&1 || { tail -70 out/compatibility.log; exit 1; }
           tail -30 out/compatibility.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sdk-client-comparison
+          name: sdk-client-${{ inputs.mode || 'compare' }}
           path: |
             out/
             !out/frozen
