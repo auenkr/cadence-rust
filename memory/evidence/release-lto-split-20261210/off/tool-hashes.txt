@@ -1,0 +1,7 @@
+cadence-server-real: OK
+cadence-history: OK
+cadence-worker: OK
+e80e0a1cede296a2f048e2016163a77133c03056e6ffd41eef74e6fb25152b9e  cadence
+870987909cb488710969dd0b408fa08a7c785a7f589d4b4f70d8c789e6262fea  cadence-sql-tool
+638341badd8e9a57b39a58ac1f21e37a9e90d996cf7bc49883a917128c337831  cadence-cassandra-tool
+516706cc1f9a9f84bb6fdfc3d0f34556c4d208444c365175e665e7d3928692f0  dockerize

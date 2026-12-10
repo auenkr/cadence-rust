@@ -421,22 +421,25 @@ is running. [Backend comparison and caveats](evidence/sql-backend-capacity-20261
 Full-feature release packaging on master strips the distribution
 executables after linking. The tested control and stripped build used
 483.2 and 339.3 MiB of raw binaries, a 29.8% reduction. All packaged
-SDK smoke checks passed. The [ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
-built both variants before the 90-minute limit cancelled the measurement
-step. The [follow-up](https://github.com/auenkr/cadence-rust/actions/runs/48478297717)
-uses separate hosted jobs at `a3c56160c` for the off and ThinLTO builds,
-with matching strip flags, codegen units, and backend features. It measures
-size and runs packaged SDK smokes. A paired throughput result is still open.
+SDK smoke checks passed. At `a3c56160c`, ThinLTO with 16 codegen units
+increased the Rust archive by 4.8% and full OCI layer bytes by 3.0%
+versus LTO off. Both variants passed packaged MySQL and DynamoDB Local SDK
+smokes. The production publish workflow uses LTO off. The v0.5.1
+compression control uses identical xz settings to the compact archive.
+[LTO comparison](evidence/release-lto-split-20261210/README.md) ·
+[Published package control](evidence/compact-package-baseline-20261210/README.md) ·
 [Size and checksum evidence](evidence/release-footprint-20261210.md)
 
-The [shared executable experiment](https://github.com/auenkr/cadence-rust/actions/runs/48472228076)
-at `4ec08989c` keeps the separate History, Frontend, and Matching processes
-and their existing commands. A hard link lets the package share their
-common code and allows the kernel to share executable file pages. The
-Worker stays in a separate executable. The probe measures unique archive
-bytes and exercises both MySQL and DynamoDB Local SDK workflows. Its
-container overlay checks function and does not measure registry transfer
-size. [Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48472227212)
+The compact build at `5609836e6` uses one executable for all four service
+processes, with three hard-linked launch names. It passed fresh workspace
+CI and packaged MySQL SDK smoke. The installed ELF is 62.08 MiB and the
+tool-free archive is 18.12 MiB. The compact target excludes DynamoDB.
+Native Ubuntu qualification of that exact archive passed the SQLite
+restart gate, where the original workflow advanced after all four
+processes were killed. The paired two-CPU MySQL workload is still running.
+[Compact package evidence](evidence/compact-cadence-binary-20261210.md) ·
+[SQLite restart gate](https://github.com/auenkr/cadence-rust/actions/runs/48485247088) ·
+[MySQL performance comparison](https://github.com/auenkr/cadence-rust/actions/runs/48484345674)
 
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
