@@ -5,7 +5,7 @@ on:
       cohort:
         description: Placement, stock, diagnostics, lifecycle, or mixed Go History
         type: choice
-        options: [placement, stock, diagnostic, recovery, mixed]
+        options: [placement, stock, diagnostic, fixed-echo, recovery, mixed]
         default: placement
 
 permissions:
@@ -80,9 +80,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: ${{ fromJSON((inputs.cohort == 'recovery' || inputs.cohort == 'mixed') && '["echo"]' || '["echo","activities"]') }}
-        order: ${{ fromJSON(inputs.cohort == 'placement' && '["forward","reverse"]' || '["forward"]') }}
-        pace: ${{ fromJSON(inputs.cohort == 'mixed' && '["mixed"]' || inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || '["saturated","fixed"]') }}
+        shape: ${{ fromJSON((inputs.cohort == 'recovery' || inputs.cohort == 'mixed' || inputs.cohort == 'fixed-echo') && '["echo"]' || '["echo","activities"]') }}
+        order: ${{ fromJSON((inputs.cohort == 'placement' || inputs.cohort == 'fixed-echo') && '["forward","reverse"]' || '["forward"]') }}
+        pace: ${{ fromJSON(inputs.cohort == 'mixed' && '["mixed"]' || inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || inputs.cohort == 'fixed-echo' && '["fixed"]' || '["saturated","fixed"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

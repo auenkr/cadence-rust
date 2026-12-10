@@ -50,6 +50,8 @@ def summarize(folder):
     names = sorted(cells)
     order = [name.split("-", 1)[1] for name in names]
     expected = {
+        ("fixed-echo", "forward"): ["split", "isolated", "isolated", "split"],
+        ("fixed-echo", "reverse"): ["isolated", "split", "split", "isolated"],
         ("diagnostic", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "reverse"): ["isolated", "split", "split", "isolated"],

@@ -260,14 +260,17 @@ measure_cells() {
     local number=0 concurrency=128 requests warmup rate
     local -a modes pace_args=()
     case "$order:$cohort" in
-        forward:placement|forward:diagnostic) modes=(split isolated isolated split) ;;
-        reverse:placement) modes=(isolated split split isolated) ;;
+        forward:placement|forward:diagnostic|forward:fixed-echo) modes=(split isolated isolated split) ;;
+        reverse:placement|reverse:fixed-echo) modes=(isolated split split isolated) ;;
         forward:stock) modes=(stock split isolated isolated split stock) ;;
         reverse:stock) modes=(isolated split stock stock split isolated) ;;
         *) exit 2 ;;
     esac
     case "$shape" in
-        echo) requests=6000; warmup=200; rate=120 ;;
+        echo)
+            requests=6000; warmup=200; rate=120
+            if [[ "$cohort" == fixed-echo || "$cohort" == stock ]]; then rate=80; fi
+            ;;
         activities) requests=1500; warmup=100; rate=12 ;;
         *) exit 2 ;;
     esac
