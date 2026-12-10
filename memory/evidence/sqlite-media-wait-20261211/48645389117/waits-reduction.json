@@ -1,0 +1,106 @@
+{
+  "echo-1-ext4": {
+    "worker": {
+      "futex_wait": {
+        "calls_per_completion": 0.015666666666666666,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 20.755084718,
+        "off_cpu_ms_per_completion": 20.75501173616667,
+        "on_cpu_ms_per_completion": 0.00007298183333333333
+      }
+    },
+    "matching": {
+      "futex_wait": {
+        "calls_per_completion": 10.404,
+        "nonzero_returns": 863,
+        "elapsed_ms_per_completion": 60.9427880235,
+        "off_cpu_ms_per_completion": 60.90776821683333,
+        "on_cpu_ms_per_completion": 0.03501980666666667
+      },
+      "sync": {
+        "calls_per_completion": 0.25416666666666665,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 0.055059481333333334,
+        "off_cpu_ms_per_completion": 0.04921270133333333,
+        "on_cpu_ms_per_completion": 0.005846779999999999
+      }
+    },
+    "frontend": {
+      "futex_wait": {
+        "calls_per_completion": 12.46,
+        "nonzero_returns": 1203,
+        "elapsed_ms_per_completion": 33.127953126,
+        "off_cpu_ms_per_completion": 33.076483364333335,
+        "on_cpu_ms_per_completion": 0.05146976166666666
+      }
+    },
+    "history": {
+      "futex_wait": {
+        "calls_per_completion": 41.3885,
+        "nonzero_returns": 2092,
+        "elapsed_ms_per_completion": 325.74743160983337,
+        "off_cpu_ms_per_completion": 325.58736415166663,
+        "on_cpu_ms_per_completion": 0.16006745816666668
+      },
+      "sync": {
+        "calls_per_completion": 14.383333333333333,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 2.8570403925,
+        "off_cpu_ms_per_completion": 2.5450005363333332,
+        "on_cpu_ms_per_completion": 0.3120398561666667
+      }
+    }
+  },
+  "echo-1-tmpfs": {
+    "worker": {
+      "futex_wait": {
+        "calls_per_completion": 0.0125,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 16.86369311433333,
+        "off_cpu_ms_per_completion": 16.863632828,
+        "on_cpu_ms_per_completion": 0.00006028633333333333
+      }
+    },
+    "frontend": {
+      "futex_wait": {
+        "calls_per_completion": 10.422166666666667,
+        "nonzero_returns": 901,
+        "elapsed_ms_per_completion": 26.433178465999998,
+        "off_cpu_ms_per_completion": 26.390277153833335,
+        "on_cpu_ms_per_completion": 0.04290131216666667
+      }
+    },
+    "matching": {
+      "futex_wait": {
+        "calls_per_completion": 11.594166666666666,
+        "nonzero_returns": 574,
+        "elapsed_ms_per_completion": 75.62927408816667,
+        "off_cpu_ms_per_completion": 75.59037876299999,
+        "on_cpu_ms_per_completion": 0.03889532516666667
+      },
+      "sync": {
+        "calls_per_completion": 0.671,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 0.00047903383333333335,
+        "off_cpu_ms_per_completion": 0.0,
+        "on_cpu_ms_per_completion": 0.00047903383333333335
+      }
+    },
+    "history": {
+      "futex_wait": {
+        "calls_per_completion": 31.735666666666667,
+        "nonzero_returns": 1263,
+        "elapsed_ms_per_completion": 261.59982920699997,
+        "off_cpu_ms_per_completion": 261.3773300236667,
+        "on_cpu_ms_per_completion": 0.22249918333333332
+      },
+      "sync": {
+        "calls_per_completion": 14.338,
+        "nonzero_returns": 0,
+        "elapsed_ms_per_completion": 0.008754289833333335,
+        "off_cpu_ms_per_completion": 0.000013705,
+        "on_cpu_ms_per_completion": 0.008740584833333332
+      }
+    }
+  }
+}

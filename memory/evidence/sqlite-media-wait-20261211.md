@@ -22,11 +22,11 @@ The four service memory caps total 896 MiB with zero cgroup swap. The diagnostic
 | [48640697536](https://github.com/auenkr/cadence-rust/actions/runs/48640697536) | `ae6f3257d315b9e89a345e5c63dabaa18abaabf8` | Build and paired job passed. The run failed because the two completed echo diagnostic cells could not upload a root-owned perf capture. |
 | [48641911016](https://github.com/auenkr/cadence-rust/actions/runs/48641911016) | `526b6be923ec3b6e401a72ae48cb26a69bc7fa5a` | Paired job passed with middle-half rates, block counters, and recovered activity counts. Diagnostic upload hit the same error. Overall run marked cancelled when the corrected replay started, after the paired artifact was published. |
 | [48642449802](https://github.com/auenkr/cadence-rust/actions/runs/48642449802) | `e036036a8d619d69116aaf7a2614579048b9a517` | On-CPU profiles and raw stacks published. Ubuntu's bpftrace rejected two map aggregation types. |
-| [48645389117](https://github.com/auenkr/cadence-rust/actions/runs/48645389117) | `894dddcdd712b77e4dbc0e6855c9d39c7fdd9067` | Syscall-only replay with corrected counter types and the same runtime. |
+| [48645389117](https://github.com/auenkr/cadence-rust/actions/runs/48645389117) | `894dddcdd712b77e4dbc0e6855c9d39c7fdd9067` | Successful syscall-only replay with corrected counter types and the same runtime. |
 
 The exact Rust source tree is `cfe29815aab3dab05b81c2a77f2b0819e584e8b6`. It matches the release control built at `bb2d5c49caebc2828e37eb9ad77b74f5e62e8370`, including the Go and Go-overlay build inputs. Actions independently checks the source trees and verifies the pinned ZIP SHA-256 `2a6c0ef7a30c4167a29ee2ff75bcc1e59cc994219cf78fa442142fd29e35eff4` before using its ELFs. Both media use the same packaged image and the same separately built SDK driver. [Release control build job and archive](https://github.com/auenkr/cadence-rust/actions/runs/48615389216/artifacts/16445805155)
 
-Replay with `gh workflow run sqlite-media-wait.yml --ref t3/sqlite-media-wait-experiment -f binary_run=48640697536` while the packaged runtime artifact remains available. Without that input the workflow reconstructs the runtime from the pinned release control. Use `-f fresh_runtime=true` after the release control archive expires to rebuild the stock tree on Actions. [Immutable runtime archive](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16451309840)
+Replay with `gh workflow run sqlite-media-wait.yml --ref t3/sqlite-media-wait-experiment -f binary_run=48640697536` while the packaged runtime artifact remains available. Use `-f mode=waits` for the syscall-only comparison. Without the artifact input the workflow reconstructs the runtime from the pinned release control. Use `-f fresh_runtime=true` after the release control archive expires to rebuild the stock tree on Actions. [Immutable runtime archive](https://github.com/auenkr/cadence-rust/actions/runs/48640697536/artifacts/16451309840)
 
 ## Primary results on the Xeon 8573C runner
 
@@ -79,6 +79,22 @@ An independent EPYC 9V45 runner recorded software CPU-clock samples at 97 Hz fro
 | Scheduler or mutex | 14.95% | 17.45% | 9.79% | 16.37% |
 
 Each category counts a sample weight once if any frame matches. Categories overlap, and some truncated stacks have no named SQLite frame even when storage work is active. In tmpfs about 1.11 sampled CPU-ms per echo carried HTTP/2 frames and about 1.24 carried scheduler or mutex frames. These are attribution estimates. They include nested work and cannot be read as removable CPU. The earlier typed dispatch A/B supplies the separate causal evidence. The CPU profiles exclude time asleep and the independent syscall diagnostic measures elapsed and off-CPU intervals.
+
+## Syscall and off-CPU diagnostic
+
+The separate syscall-only run used an Intel Xeon 6975P-C standard runner and completed 6,000 echoes per medium, all successful. The observer attached syscall entry/exit and scheduler-switch tracepoints to the live process IDs recorded by the harness. It counted the time between syscall entry and exit, and accumulated the parts of that time when the calling thread was scheduled away. Subtracting the second interval from the first approximates on-CPU syscall time. The two elapsed intervals can include scheduler delay as well as device or mutex waits. The artifact verified against registered SHA-256 `eb812b3365e6a7ccaa9f2ad9bbd8d61d2a6b840e2a8fa0ddddda180284585f21`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48645389117/artifacts/16454683520) · [Raw evidence](sqlite-media-wait-20261211/48645389117/waits-raw.zip) · [Syscall reduction](sqlite-media-wait-20261211/48645389117/waits-reduction.json)
+
+| History per successful echo | ext4 | tmpfs |
+| --- | ---: | ---: |
+| Successful sync calls | 14.383 | 14.338 |
+| Sync elapsed ms | 2.8570 | 0.00875 |
+| Sync off-CPU ms | 2.5450 | 0.000014 |
+| Sync on-CPU ms | 0.3120 | 0.00874 |
+| Futex wait calls | 41.39 | 31.74 |
+| Futex wait off-CPU ms | 325.59 | 261.38 |
+| Futex wait on-CPU ms | 0.160 | 0.222 |
+
+The total across services was 14.64 versus 15.01 sync calls per completion, all successful. The negligible shift in History call count confirms that the faster medium retained the sync calls. The duration reduction was concentrated off CPU, with about 0.303 fewer on-CPU sync ms per echo in History. History's accounting also showed 0.497 fewer cgroup system CPU-ms per echo, consistent with a smaller syscall contribution and other filesystem or scheduling changes. Futex intervals include concurrent thread parking and unrelated waits, so they cannot be summed into workflow latency or attributed to the SQLite connection mutex. The earlier instrumented build measured that mutex directly. [SQLite mutex timing](sqlite-contention-20261210.md)
 
 ## Decision
 
