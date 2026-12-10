@@ -98,7 +98,7 @@ on:
       trace_decision:
         description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql]
+        options: ['false', 'true', sql-digest-on, low-end-sql, low-end-history-pair]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ (inputs.sdk_openloop || inputs.database == 'sqlite-compare') && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
@@ -364,7 +364,7 @@ jobs:
             test "$(findmnt -n -T "${TMPDIR:-/tmp}" -o FSTYPE)" != tmpfs
           fi
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
-            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ (inputs.trace_decision == 'low-end-sql' || inputs.trace_decision == 'low-end-history-pair') && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
             ${{ inputs.database == 'sqlite-compare' && inputs.service == 'history' && '--history-role-ab' || '' }} \
@@ -393,11 +393,27 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
-            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ (inputs.trace_decision == 'low-end-sql' || inputs.trace_decision == 'low-end-history-pair') && '--low-end-sql' || '' }} \
             ${{ inputs.database == 'sqlite-compare' && inputs.service == 'history' && '--history-role-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - name: Measure activities on the same two-CPU runner and binaries
+        if: ${{ inputs.trace_decision == 'low-end-history-pair' }}
+        env:
+          MYSQL_ARGS: none
+        run: |
+          test "${{ inputs.database }}/${{ inputs.service }}/${{ inputs.shape }}/${{ inputs.profile }}" = sqlite-compare/history/echo/0
+          test "${{ needs.build-control.outputs.same }}" = 0
+          set +e
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
+            --database sqlite-compare --control-image cadence-rust-control:ci \
+            --history-role-ab --low-end-sql --rust-services all \
+            --shape activities --requests 1600 --warmup 80 --concurrency 128 --repetitions 2 \
+            --output-dir out/activity-benchmark 2>&1 | tee out/activity-runner.log
+          status=${PIPESTATUS[0]}
+          echo "$status" > out/activity-runner.exit
           exit "$status"
       - name: jeprof heap profile text
         if: ${{ always() && inputs.heap_profile == '1' }}

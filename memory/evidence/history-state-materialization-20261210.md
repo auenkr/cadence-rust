@@ -38,6 +38,10 @@ The follow-up bench sets `service=history`. All three peers retain the control i
 | [48614694300](https://github.com/auenkr/cadence-rust/actions/runs/48614694300) | `00ac9d2e480fe633b44b9b68851e33f2d3a5bc48` | Stock History profile, durable SQLite c128 ten-activity workload, one 1,600-workflow A/A pair | Pending |
 | [48615389216](https://github.com/auenkr/cadence-rust/actions/runs/48615389216) | `1989b2719e8d7aab841329997488353c4aff01b6` | Candidate A/B, echo, 2 × 6,000 completions per arm, 200 warmup per cell | Pending |
 | [48615389010](https://github.com/auenkr/cadence-rust/actions/runs/48615389010) | `1989b2719e8d7aab841329997488353c4aff01b6` | Candidate A/B, ten activities, 2 × 1,600 completions per arm, 80 warmup per cell | Pending |
+| [48617892534](https://github.com/auenkr/cadence-rust/actions/runs/48617892534) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History-only echo, intended exact live hash | Superseded by the combined two-shape run |
+| [48617893761](https://github.com/auenkr/cadence-rust/actions/runs/48617893761) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | History crate Clippy and tests | Formatting failed before Clippy |
+| [48617897272](https://github.com/auenkr/cadence-rust/actions/runs/48617897272) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | Hosted formatting patch for the buffered extraction test | Success, patch applied at `1a2be2388` |
+| [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate Clippy and tests after formatting | Pending |
 | [48616096659](https://github.com/auenkr/cadence-rust/actions/runs/48616096659) | `b2e415beb200dc5ac5b8ade340afbd0c07235657` | Persistence crate Clippy and tests, clone-only pilot | Success |
 | [48615389341](https://github.com/auenkr/cadence-rust/actions/runs/48615389341) | `1989b2719e8d7aab841329997488353c4aff01b6` | Workspace formatting on Ubuntu | Success, empty format patch |
 
