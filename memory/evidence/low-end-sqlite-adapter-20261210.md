@@ -8,9 +8,9 @@ The candidate borrows unchanged SQL and text/blob binds and sets the per-connect
 
 | Lane | Head | Hosted run |
 | --- | --- | --- |
-| Four alternating SDK echo pairs | `0cb921fc3b68dee0dc4daee3031a1e4a1f76e6c0` | [48500730417](https://github.com/auenkr/cadence-rust/actions/runs/48500730417) |
-| History CPU profiles | `0cb921fc3b68dee0dc4daee3031a1e4a1f76e6c0` | [48500735788](https://github.com/auenkr/cadence-rust/actions/runs/48500735788) |
-| Two alternating SDK activity-heavy pairs | `0cb921fc3b68dee0dc4daee3031a1e4a1f76e6c0` | [48500740942](https://github.com/auenkr/cadence-rust/actions/runs/48500740942) |
+| Four alternating SDK echo pairs | `e38ad09f31e7cc97c7c1039fb06c9ffc4339bf6d` | [48509172656](https://github.com/auenkr/cadence-rust/actions/runs/48509172656) |
+| History CPU profiles | `e38ad09f31e7cc97c7c1039fb06c9ffc4339bf6d` | [48509178537](https://github.com/auenkr/cadence-rust/actions/runs/48509178537) |
+| Two alternating SDK activity-heavy pairs | `e38ad09f31e7cc97c7c1039fb06c9ffc4339bf6d` | [48509184469](https://github.com/auenkr/cadence-rust/actions/runs/48509184469) |
 | Fresh workspace Clippy and tests | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486348496](https://github.com/auenkr/cadence-rust/actions/runs/48486348496) |
 | SDK SIGKILL and same-file restart | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703) |
 | Reopen SQLite files written by v0.5.0 | `22f7f8f2925ec272f42bf947fab728d1d8f7b548` | [48486356857](https://github.com/auenkr/cadence-rust/actions/runs/48486356857) |
@@ -18,6 +18,8 @@ The candidate borrows unchanged SQL and text/blob binds and sets the per-connect
 All lanes use the same candidate Rust tree. Dispatch `frontend-matching-benchmark.yml` with `database=sqlite-compare`, `control_ref=f60a9e220`, `rust_services=all`, `trace_decision=low-end-sql`, `mysql_args=none`, `shape=echo`, `repetitions=4`, `concurrency=128`, `requests=6000`, `warmup=200`, and `fresh_build=true`. The diagnostic uses `profile=history` and one pair. The capacity run uses the ordinary optimized build. For the activity-heavy lane, override `shape=activities`, `repetitions=2`, `requests=1500`, `warmup=80`, and `target_rate=15`. Each workflow schedules five sequential and five parallel activities. All lanes use the default 1,024-byte payload and no sticky execution.
 
 The first echo preflight rejected its control cell because the imported SQLite Compose template fixed all image tags to the candidate. The corrected template resolves each tag from the arm's environment. Docker Compose configuration resolution confirmed that all four services select the requested tag for both arms. The corrected runs build fresh candidate binaries and reuse the previously compiled control with an exact source SHA check. Echo and activities use `control_ref=f60a9e220+run:48486433728`; the profiling build uses `control_ref=f60a9e220+run:48486604207`. The original profile and activity runs were superseded before measurement. [Rejected echo preflight and control build](https://github.com/auenkr/cadence-rust/actions/runs/48486433728) · [Completed profiling control build](https://github.com/auenkr/cadence-rust/actions/runs/48486604207)
+
+The next preflight completed 20 SDK echo workflows per arm with zero errors, verified both image and binary identities, and recorded the ext4-backed SQLite setup on `/dev/nvme0n1p1`. Report generation exposed the two missing fields on the newer branch base. The candidate benchmark tooling now includes the historical SDK process CPU and concurrent stack memory samplers. Its reporter consumed both captured smoke cells when the two fields were supplied with placeholders for that schema check. The smoke download matched SHA-256 `cc1ae8ce45f9e45c67c5047dd28a025c3388fa37bee63d521f4255f584592016`. [Second preflight](https://github.com/auenkr/cadence-rust/actions/runs/48500730417) · [Smoke artifact](https://github.com/auenkr/cadence-rust/actions/runs/48500730417/artifacts/16384008644)
 
 ## Fresh workspace validation
 
