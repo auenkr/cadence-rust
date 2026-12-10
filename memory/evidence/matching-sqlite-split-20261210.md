@@ -15,7 +15,7 @@ The experiment starts from origin/master `009acd3995e218517a4fd8d21c62fb1cc5e0a7
 | --- | --- | --- |
 | Two-layout benchmark and Matching SIGKILL | `2838431345af7f98964d1d16f81500b9a5558cbb` | [48592652398](https://github.com/auenkr/cadence-rust/actions/runs/48592652398), in progress |
 | Superseded single-job benchmarks | `5ce80de3e`, `b94e07def` | [48589517082](https://github.com/auenkr/cadence-rust/actions/runs/48589517082), [48592530858](https://github.com/auenkr/cadence-rust/actions/runs/48592530858), cancelled before measurement |
-| Clean workspace Clippy and tests | `2c3d518e85c96a88cacec3603a3d9b8d950522be` | [48589626677](https://github.com/auenkr/cadence-rust/actions/runs/48589626677), in progress |
+| Clean workspace Clippy and tests | `2c3d518e85c96a88cacec3603a3d9b8d950522be` | [48589626677](https://github.com/auenkr/cadence-rust/actions/runs/48589626677), success |
 | Default mode opens same v0.5.0 combined files | `ebed52b7e15eaaa3ad3163f59e3a4050747995c1` | [48588560440](https://github.com/auenkr/cadence-rust/actions/runs/48588560440), success |
 | First workspace dispatch | `ebed52b7e15eaaa3ad3163f59e3a4050747995c1` | [48588561060](https://github.com/auenkr/cadence-rust/actions/runs/48588561060), formatting failure before Clippy. CI's formatting diff was applied. |
 | Second workspace dispatch | `5ce80de3e930eba51298fcf19dde875e343b76d9` | [48589517287](https://github.com/auenkr/cadence-rust/actions/runs/48589517287), same formatting failure before correction. |
@@ -27,3 +27,7 @@ Recovery seeds 24 workflow tasks in each layout, checks they are durable and the
 ## Default-mode reopen result
 
 The v0.5.0 gate reopened the workflow and visibility files at their original inodes and resumed Go SDK workflow run `8a51ca42-0c60-4800-ae21-62330d258aab` after a pending signal. Both the samples and restart checks exited zero. The launched debug Matching server SHA-256 was `8f1b85368da796147550cfbf2b34d586ceda506a302b577c6b7b017ff51528cc`. The downloaded archive verified against SHA-256 `3d54583bc9ead791ca443c6aaaa6a81c6c0eb910f549c73fe5bc5d04ad82be08`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48588560440/artifacts/16425962697) · [Retained proof](matching-sqlite-split-20261210/default-reopen/)
+
+## Fresh workspace validation
+
+Clippy ran with warnings denied, followed by the workspace tests in the fresh, uncached `/home/runner/work/_temp/cargo-target-final` directory. Both exited zero. The workspace logged 4,093 passed, 0 failed, and 45 ignored. Applying the fixture patch produces Rust tree `99f3eb9ddb44f5d351c25f0fb937d28e8f7ba235`, identical to this validated commit. The archive verified against SHA-256 `7b38c9d5961ff98d3d789004860245dd9f39124bb875759acf9b179423643caf`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48589626677/artifacts/16425459886) · [Retained proof](matching-sqlite-split-20261210/workspace/)
