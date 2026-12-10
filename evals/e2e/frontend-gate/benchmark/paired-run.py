@@ -135,6 +135,9 @@ def main():
     OUT = args.output_dir.resolve()
     sqlite_pair = args.database == "sqlite-compare"
     sqlite_ab = sqlite_pair and bool(args.control_image)
+    scheduler_probe = os.environ.get("HISTORY_SCHEDULER_PROBE") == "true"
+    if scheduler_probe and not sqlite_ab:
+        parser.error("History scheduler measurement requires a paired SQLite control")
     sql_pair = sqlite_pair or args.database == "sql-compare"
     if args.low_end_sql and not sql_pair:
         parser.error("--low-end-sql requires a paired SQL backend comparison")
@@ -300,6 +303,11 @@ def main():
                     arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
                 else:
                     arm_env = dict(sql_envs[arm] if sql_pair else base_env)
+                if scheduler_probe and arm == "rust":
+                    probe_config = OUT / "history-scheduler.yaml"
+                    probe_config.write_text("services:\n  history:\n    environment:\n"
+                                            '      CADENCE_HISTORY_SCHEDULER_PROBE: "1"\n')
+                    arm_env["COMPOSE_FILE"] += os.pathsep + str(probe_config)
                 cleanup_env = arm_env
                 # Recreate the project and its database volume for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
@@ -384,6 +392,14 @@ def main():
                             "--output-prefix", str(OUT / f"profile-{rep:02d}-{arm}-c{conc}"), "--flamegraph-dir", os.environ["FLAMEGRAPH_DIR"],
                             "--max-seconds", "1800", "--pids", *pids], stdout=(OUT / f"profile-{rep:02d}-{arm}-c{conc}.log").open("w"), stderr=subprocess.STDOUT)
                     monitor = subprocess.Popen(driver_prefix + collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
+                    context_counter = None
+                    if scheduler_probe:
+                        pid = sql_backend_pair.inspect(identities["history"]["container_id"])["State"]["Pid"]
+                        context_output = OUT / f"context-switches-{rep:02d}-{arm}-c{conc}.csv"
+                        context_counter = subprocess.Popen(driver_prefix + [sys.executable,
+                            str(ROOT / "evals/benchmark/history-scheduler/context_switches.py"),
+                            start_marker, end_marker, str(context_output), str(pid),
+                            ",".join(map(str, cpus[0]))])
                     snap_name = f"cass-{rep:02d}-{arm}-c{conc}"
                     if db_service == "cassandra":
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
@@ -404,6 +420,8 @@ def main():
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
+                        if context_counter is not None and context_counter.wait(timeout=15):
+                            raise RuntimeError("History context-switch measurement failed")
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         if sqlite_ab:
@@ -422,6 +440,10 @@ def main():
                         if profiler is not None and profiler.wait(timeout=1200):
                             raise RuntimeError("profiler failed")
                     finally:
+                        if context_counter is not None and context_counter.poll() is None:
+                            Path(end_marker).touch(exist_ok=True)
+                            Path(start_marker).touch(exist_ok=True)
+                            context_counter.wait(timeout=15)
                         if monitor.poll() is None:
                             monitor.terminate()
                             try:

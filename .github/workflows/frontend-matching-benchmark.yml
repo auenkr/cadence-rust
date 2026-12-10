@@ -107,7 +107,7 @@ jobs:
   sdk-service-smoke:
     if: ${{ inputs.sdk_openloop == true }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 89
     steps:
       - uses: actions/checkout@v4
         with:
@@ -174,7 +174,7 @@ jobs:
   build-control:
     if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 89
     outputs:
       same: ${{ steps.cmp.outputs.same }}
       reuse_run: ${{ steps.cmp.outputs.reuse_run }}
@@ -237,7 +237,7 @@ jobs:
     if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 89
     steps:
       - uses: actions/checkout@v4
         with:
@@ -288,6 +288,20 @@ jobs:
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+      - name: Add scheduler event counters to the diagnostic image
+        if: ${{ inputs.trace_decision == 'history-scheduler' }}
+        run: |
+          test "${{ inputs.database }}" = sqlite-compare
+          test "${{ needs.build-control.outputs.same }}" = 1
+          test "${{ inputs.profile }}" = 0
+          probe=evals/benchmark/history-scheduler/instrument.py
+          sha256sum "$probe" | tee out/history-scheduler-probe.sha256
+          sed -i '/^COPY rust \/src\/rust$/a COPY evals/benchmark/history-scheduler/instrument.py /scheduler-probe.py\nRUN apk add --no-cache python3 \&\& python3 /scheduler-probe.py history \&\& python3 /scheduler-probe.py tokio $(find /usr/local/cargo/registry/src -maxdepth 2 -type d -name tokio-1.53.3) \&\& cargo clean --release -p tokio' rust/Dockerfile
+      - name: Install perf for History context-switch counts
+        if: ${{ inputs.trace_decision == 'history-scheduler' }}
+        run: |
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
+          sudo perf --version
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
@@ -382,6 +396,7 @@ jobs:
           PAYLOAD_BYTES: ${{ inputs.payload_bytes || 1024 }}
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
+          HISTORY_SCHEDULER_PROBE: ${{ inputs.trace_decision == 'history-scheduler' }}
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
