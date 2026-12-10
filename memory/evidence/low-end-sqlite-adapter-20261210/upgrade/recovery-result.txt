@@ -1,0 +1,1 @@
+Workflow signal_counter_d92d520c-6097-45a0-9260-588d7881954e run a26e88be-f1ae-4aa4-9845-0e04102eae13 progressed after the v0.5.0 SQLite database was reopened by patched services
