@@ -14,27 +14,27 @@ import (
 )
 
 const (
-	slot = 4096
-	header = 24
+	slot       = 4096
+	header     = 24
 	appendNode = 1
-	execution = 2
-	renew = 3
-	shards = 4
+	execution  = 2
+	renew      = 3
+	shards     = 4
 )
 
 var (
-	magic = []byte("CAD-EV01")
-	trailer = []byte("CAD-END!")
-	crc = crc32.MakeTable(crc32.Castagnoli)
+	magic        = []byte("CAD-EV01")
+	trailer      = []byte("CAD-END!")
+	crc          = crc32.MakeTable(crc32.Castagnoli)
 	historyBytes = bytes.Repeat([]byte("h"), 640)
-	stateBytes = bytes.Repeat([]byte("s"), 1200)
-	taskBytes = bytes.Repeat([]byte("t"), 256)
+	stateBytes   = bytes.Repeat([]byte("s"), 1200)
+	taskBytes    = bytes.Repeat([]byte("t"), 256)
 )
 
 type operation struct {
 	kind, step byte
-	workflow uint32
-	fence uint64
+	workflow   uint32
+	fence      uint64
 }
 
 func (op operation) shard() uint32 { return op.workflow % shards }
@@ -84,7 +84,7 @@ func decode(frame []byte) (operation, error) {
 	op := operation{
 		kind: frame[8], step: frame[9],
 		workflow: binary.LittleEndian.Uint32(frame[12:]),
-		fence: binary.LittleEndian.Uint64(frame[16:]),
+		fence:    binary.LittleEndian.Uint64(frame[16:]),
 	}
 	end := header + op.size()
 	if !bytes.Equal(frame[:8], magic) || !bytes.Equal(frame[slot-len(trailer):], trailer) ||
@@ -97,12 +97,12 @@ func decode(frame []byte) (operation, error) {
 }
 
 type workflowState struct {
-	nodes byte
+	nodes    byte
 	executed byte
 }
 
 type view struct {
-	ranges [shards]uint64
+	ranges    [shards]uint64
 	workflows map[uint32]workflowState
 }
 
@@ -154,13 +154,13 @@ func (v *view) apply(op operation) {
 }
 
 type journal struct {
-	file *os.File
-	state view
-	offset int64
+	file    *os.File
+	state   view
+	offset  int64
 	stopped bool
-	syncs uint64
-	write func(operation, []byte, int64) (int, error)
-	flush func() error
+	syncs   uint64
+	write   func(operation, []byte, int64) (int, error)
+	flush   func() error
 }
 
 func syncDirectory(path string) error {

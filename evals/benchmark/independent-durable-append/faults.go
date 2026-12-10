@@ -172,15 +172,22 @@ func fault(root string) {
 		pathA := filepath.Join(root, "isolated-"+kind+"-a")
 		pathB := filepath.Join(root, "isolated-"+kind+"-b")
 		ja, jb := opened(pathA), opened(pathB)
+		bReachedFault, aAcknowledged := make(chan struct{}), make(chan struct{})
+		awaitA := func() {
+			close(bReachedFault)
+			<-aAcknowledged
+		}
 		if kind == "write" {
 			jb.write = func(op operation, data []byte, off int64) (int, error) {
 				require(op, b)
+				awaitA()
 				return -1, syscall.EIO
 			}
 		} else {
 			flush := jb.flush
 			jb.flush = func() error {
 				require(jb.state, newView())
+				awaitA()
 				// Keep the complete frame, modeling an ambiguous failure after data landed.
 				must(flush())
 				return syscall.EIO
@@ -188,7 +195,9 @@ func fault(root string) {
 		}
 		bResult := make(chan string, 1)
 		go func() { bResult <- jb.commit(b, make([]byte, slot)) }()
+		<-bReachedFault
 		require(ja.commit(a, frame), "ok")
+		close(aAcknowledged)
 		status := <-bResult
 		require(status, "unknown "+kind)
 		require(jb.state, newView())
@@ -203,19 +212,21 @@ func fault(root string) {
 		emit("case", "targeted_b_"+kind+"_eio", "arm", "independent_files", "statuses", []string{"ok", status}, "b_recovered", kind == "sync")
 	}
 
-	path = filepath.Join(root, "damaged-complete-slot")
-	j = opened(path)
-	require(j.commit(a, frame), "ok")
-	require(j.commit(b, frame), "ok")
-	_, err := j.file.WriteAt([]byte{0}, header)
-	must(err)
-	must(j.file.Close())
-	j, err = openJournal(path, true)
-	if err == nil {
-		j.file.Close()
-		panic("corrupt complete slot must fail closed")
+	for _, corrupt := range []int64{header, slot + header} {
+		path = filepath.Join(root, fmt.Sprintf("damaged-slot-%d", corrupt))
+		j = opened(path)
+		require(j.commit(a, frame), "ok")
+		require(j.commit(b, frame), "ok")
+		_, err = j.file.WriteAt([]byte{0}, corrupt)
+		must(err)
+		must(j.file.Close())
+		j, err = openJournal(path, true)
+		if err == nil {
+			j.file.Close()
+			panic("corrupt complete slot must fail closed")
+		}
+		emit("case", "corrupt_complete_slot", "tail", corrupt >= slot, "action", "fail_closed")
 	}
-	emit("case", "corrupt_complete_slot", "action", "fail_closed")
 }
 
 func crashChild(path, point string) {

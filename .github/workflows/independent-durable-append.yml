@@ -35,6 +35,8 @@ jobs:
           evidence="$RUNNER_TEMP/durable-append-evidence"
           mkdir -p "$evidence" "$RUNNER_TEMP/durable-append-data"
           gofmt -d "$probe"/*.go > "$evidence/gofmt.diff"
+          test ! -s "$evidence/gofmt.diff"
+          CGO_ENABLED=0 go vet "$probe"/*.go
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/append-replay" "$probe"/*.go
           sha256sum "$RUNNER_TEMP/append-replay" "$probe"/*.go > "$evidence/sha256.txt"
           {
@@ -65,6 +67,15 @@ jobs:
             git show "$previous:evals/benchmark/sqlite-write-batching/$file" > "$old/$file"
           done
           cd "$old"
+          sha256sum replay.py > "$RUNNER_TEMP/durable-append-evidence/sqlite-original-replay.sha256"
+          # Preserve the control implementation but run only its eager cells.
+          sed -i '/^if len(sys.argv) > 3:/,$d' replay.py
+          cat >> replay.py <<'PY'
+          for index in range(2):
+              replay(f"eager-c32-{index}", 1, 32, False)
+          for clients in (1, 32):
+              replay(f"count-eager-c{clients}", 1, clients, True)
+          PY
           taskset -c "$APPEND_REPLAY_CPUS" bash hosted.sh \
             "$RUNNER_TEMP/durable-append-evidence/sqlite" "$GITHUB_WORKSPACE"
       - name: Compare serial and independent file barriers in alternating order

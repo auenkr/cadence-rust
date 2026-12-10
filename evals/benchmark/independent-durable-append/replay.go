@@ -29,12 +29,12 @@ func cpuMillis() float64 {
 
 type replayLane struct {
 	journal *journal
-	gate sync.Mutex
+	gate    sync.Mutex
 }
 
 type completion struct {
 	latency time.Duration
-	at time.Duration
+	at      time.Duration
 }
 
 func replay(root, tag string, parallel bool, clients, total int, interval time.Duration) {
@@ -69,11 +69,17 @@ func replay(root, tag string, parallel bool, clients, total int, interval time.D
 				before := time.Now()
 				for step := byte(1); step <= 6; step++ {
 					gate.Lock()
-					require(lane.journal.commit(operation{appendNode, step, key, 0}, frame), "ok")
+					status := lane.journal.commit(operation{appendNode, step, key, 0}, frame)
 					gate.Unlock()
+					if status != "ok" {
+						panic(status)
+					}
 					gate.Lock()
-					require(lane.journal.commit(operation{execution, step, key, 7}, frame), "ok")
+					status = lane.journal.commit(operation{execution, step, key, 7}, frame)
 					gate.Unlock()
+					if status != "ok" {
+						panic(status)
+					}
 				}
 				end := time.Now()
 				samples[i] = append(samples[i], completion{end.Sub(before), end.Sub(start)})
@@ -101,13 +107,13 @@ func replay(root, tag string, parallel bool, clients, total int, interval time.D
 	}
 	sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
 	percentile := func(p int) float64 {
-		rank := (p*count + 99)/100 - 1
+		rank := (p*count+99)/100 - 1
 		return float64(latencies[rank]) / float64(time.Millisecond)
 	}
 	var flushes uint64
 	recovered := 0
-	for i, lane := range &lanes {
-		j := lane.journal
+	for i := range lanes {
+		j := lanes[i].journal
 		flushes += j.syncs
 		path := j.file.Name()
 		must(j.file.Close())
