@@ -114,3 +114,38 @@ The separate mixed SQLite gate launches Rust History with the original Go Fronte
 The direct mixed SQLite gate succeeded at `e3f747ead323ed8d95bb1b3df8a69f831ab11974`. The launch manifest confirms one Rust History process and a Go process running only Frontend, Matching and Worker. The hello-world/activity, timer, child workflow and signal samples exited 0. Rust History SHA256 `675d2810c08022b1d311fae090c355a3cae5d75937b8ed62191f29a8df1d0393` matches both earlier SQLite reopen binaries. The Go binary SHA256 was `66a1cedb2e587e9ef6effe55e70fbf447d5719435d37f70bc9432c6dd779c909`, also matching the MySQL mixed gate's Go binary. The ZIP matched `88527c9801dcbc9d453dfe0ad940a7d5adabda2e659d6bcdb874a572b62172ee`. [Mixed SQLite source and SDK evidence](https://github.com/auenkr/cadence-rust/actions/runs/48546851290/artifacts/16407640672)
 
 The compact candidate build and native SIGKILL gate passed at `fa0c4b70f27269b503a148c0bc386ebfeb8c680d`. The ELF SHA256 is `d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead`; the package SHA256 is `89ada72f989030a3151fdadd9b0a73411f8b7a0d43e4828567a6c2d02dd758ff`. All four processes were killed, both SQLite files kept their inodes, and SDK run `0192f6b3-8971-432f-a9b9-90c4f772fa82` advanced from one completed decision to two. [Candidate package manifest](https://github.com/auenkr/cadence-rust/actions/runs/48545309622/artifacts/16406122253) · [Compact recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48545309622/artifacts/16408320948)
+
+## Same-runner SDK performance and disposition
+
+Run [48545340522](https://github.com/auenkr/cadence-rust/actions/runs/48545340522) succeeded at `fa0c4b70f27269b503a148c0bc386ebfeb8c680d`. Both arms used the same SDK benchmark binary SHA256 `af38d1fa5ee75b2e83f66a20433b530a17a1a935f37e5b8751b194216de465ca` on an AMD EPYC 9V74 runner. The Cadence stack shared CPU IDs 0 and 1 and a total of 896 MiB in container caps, with swap disabled. CPU IDs 2 and 3 covered the SDK and sampler. Every cell used new SQLite files on disk-backed ext4, verified WAL on both files before and after the workload, and checked the bundled full-sync default in the running service binary. All 54,400 measured SDK workflows succeeded. The archived evidence matched SHA256 `15d9a7674f24c650752c836ffe80d13609d8ed7e223ca255309ce924b408a3f5`. [Hosted benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48545340522/artifacts/16406639649)
+
+CPU is in milliseconds per completed workflow. History and stack memory are sampled cgroup peaks in MiB. The stack peak is sampled across all four services at the same instant.
+
+| Workload | Pair | Arm in run order | Full / middle wf/s | p99 ms | History / stack CPU ms | History / stack peak MiB |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Echo | 1 | Control | 86.74 / 101.13 | 4,288 | 7.35 / 13.17 | 231.00 / 363.96 |
+| Echo | 1 | Candidate | 71.39 / 64.22 | 5,283 | 7.20 / 13.13 | 236.91 / 355.73 |
+| Echo | 2 | Candidate | 59.53 / 61.47 | 6,830 | 7.94 / 13.91 | 226.93 / 356.84 |
+| Echo | 2 | Control | 80.93 / 74.57 | 4,975 | 6.88 / 12.75 | 230.03 / 362.51 |
+| Echo | 3 | Control | 99.08 / 109.34 | 4,359 | 6.74 / 12.53 | 235.98 / 370.68 |
+| Echo | 3 | Candidate | 98.63 / 98.56 | 3,300 | 6.86 / 12.74 | 242.23 / 366.92 |
+| Echo | 4 | Candidate | 76.16 / 72.84 | 4,333 | 7.40 / 13.39 | 236.05 / 364.90 |
+| Echo | 4 | Control | 74.30 / 64.16 | 5,114 | 7.18 / 13.12 | 232.96 / 358.81 |
+| Activities | 1 | Control | 22.33 / 22.52 | 9,721 | 27.81 / 56.84 | 241.27 / 374.44 |
+| Activities | 1 | Candidate | 19.61 / 19.44 | 10,953 | 29.11 / 58.54 | 244.20 / 380.55 |
+| Activities | 2 | Candidate | 17.27 / 15.08 | 14,938 | 29.68 / 59.42 | 243.91 / 384.73 |
+| Activities | 2 | Control | 22.99 / 23.72 | 9,062 | 28.22 / 58.40 | 243.23 / 384.73 |
+
+| Metric, median paired change | Echo | Activities |
+| --- | ---: | ---: |
+| Full throughput | −9.08% | −18.53% |
+| Middle-half throughput | −13.71% | −25.04% |
+| p99 | +3.97% | +38.75% |
+| History CPU per completion | +2.43% | +4.93% |
+| Stack CPU per completion | +1.82% | +2.36% |
+| History peak cgroup memory | +1.94% | +0.75% |
+| Stack peak cgroup memory | −1.29% | +0.82% |
+
+Take the median of the per-pair candidate/control percentage changes to reproduce the table. Echo varied substantially between cells. Both activity pairs ran slower with higher History CPU per completion. The new cursor plan reduced measured activity VM steps per timer read by 96.5% in the diagnostic gates, but the paired SDK experiment found no material service gain. It does not isolate a cause for the broader throughput movement. The full-feature benchmark did not complete a measurement and the performance conclusion applies to the compact SQLite build tested here.
+
+Retired the timer SQL and its test from the implementation branch. The exact candidate remains available in `8cfd53ad3` with test formatting in `984c70315`. The separate diagnostic and benchmark branches retain the workflows and pinned refs needed to reproduce the evidence.

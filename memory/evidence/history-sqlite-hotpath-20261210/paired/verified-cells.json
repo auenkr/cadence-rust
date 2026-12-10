@@ -1,0 +1,114 @@
+{
+  "echo": [
+    {
+      "arm": "control",
+      "pair": 1,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    },
+    {
+      "arm": "rust",
+      "pair": 1,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "rust",
+      "pair": 2,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "control",
+      "pair": 2,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    },
+    {
+      "arm": "control",
+      "pair": 3,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    },
+    {
+      "arm": "rust",
+      "pair": 3,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "rust",
+      "pair": 4,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "control",
+      "pair": 4,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    }
+  ],
+  "activities": [
+    {
+      "arm": "control",
+      "pair": 1,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    },
+    {
+      "arm": "rust",
+      "pair": 1,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "rust",
+      "pair": 2,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "d356972de589ffc1ae5e6f5fb6c9a15f26d65c63faa934ddf1bfa47edc5fcead"
+    },
+    {
+      "arm": "control",
+      "pair": 2,
+      "services_on_cpus": "0-1",
+      "pids_unchanged": true,
+      "no_oom": true,
+      "both_stores_wal_before_and_after": true,
+      "runtime_elf_sha256": "bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57"
+    }
+  ]
+}

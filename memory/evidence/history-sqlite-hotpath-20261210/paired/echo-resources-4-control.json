@@ -1,0 +1,54 @@
+{
+  "containers": {
+    "cadence-fm-benchmark-frontend-1": {
+      "average_cpu_cores": 0.2726164843871581,
+      "cgroup_version": "v2",
+      "cpu_seconds": 22.047094,
+      "final_cpu_ns": 24204692000,
+      "initial_cpu_ns": 2157598000,
+      "peak_cgroup_anon_bytes": 30724096,
+      "peak_cgroup_file_bytes": 36864,
+      "peak_cgroup_memory_bytes": 32370688
+    },
+    "cadence-fm-benchmark-history-1": {
+      "average_cpu_cores": 0.5330410160643175,
+      "cgroup_version": "v2",
+      "cpu_seconds": 43.108198,
+      "final_cpu_ns": 44814282000,
+      "initial_cpu_ns": 1706084000,
+      "peak_cgroup_anon_bytes": 145899520,
+      "peak_cgroup_file_bytes": 91631616,
+      "peak_cgroup_memory_bytes": 244277248
+    },
+    "cadence-fm-benchmark-matching-1": {
+      "average_cpu_cores": 0.16500526155664597,
+      "cgroup_version": "v2",
+      "cpu_seconds": 13.344338,
+      "final_cpu_ns": 14451920000,
+      "initial_cpu_ns": 1107582000,
+      "peak_cgroup_anon_bytes": 35926016,
+      "peak_cgroup_file_bytes": 2469888,
+      "peak_cgroup_memory_bytes": 43143168
+    },
+    "cadence-fm-benchmark-worker-1": {
+      "average_cpu_cores": 0.002995899818803448,
+      "cgroup_version": "v2",
+      "cpu_seconds": 0.242285,
+      "final_cpu_ns": 1107189000,
+      "initial_cpu_ns": 864904000,
+      "peak_cgroup_anon_bytes": 62734336,
+      "peak_cgroup_file_bytes": 40960,
+      "peak_cgroup_memory_bytes": 64770048
+    }
+  },
+  "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
+  "duration_seconds": 80.87219688699997,
+  "ended_at_utc": "2026-12-10T12:57:19.813028+00:00",
+  "interval_method": "start/end marker files",
+  "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
+  "peak_total_sampled_cgroup_memory_bytes": 376242176,
+  "samples": 1596,
+  "sampling_interval_seconds": 0.05,
+  "schema_version": 2,
+  "started_at_utc": "2026-12-10T12:55:58.940784+00:00"
+}

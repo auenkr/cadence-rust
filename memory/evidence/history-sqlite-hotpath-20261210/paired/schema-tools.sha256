@@ -1,0 +1,5 @@
+98d7c381bdf2139448f64b07a97e4d65dbc5db3987e97e656e383b3106292a04  /usr/local/bin/cadence-sql-tool
+f51c1a3943710f586610425e5bfc90009901345dc0bf8b0ffc3da1969ba1a5a5  /etc/cadence/schema/sqlite/cadence/versioned/v0.1/base.sql
+83b60248ab7556e07470394c4982a1a71ffbc7bcf628cc13ae88011f4212a79c  /etc/cadence/schema/sqlite/cadence/versioned/v0.1/manifest.json
+751df4560354604b302f0dce411043a874634c7772b393a21a90792cd3e5e1f7  /etc/cadence/schema/sqlite/visibility/versioned/v0.1/base.sql
+98a358fab811b5525e588d4257d7fe041bd548dcceb7e08988d48e68a8776a8a  /etc/cadence/schema/sqlite/visibility/versioned/v0.1/manifest.json

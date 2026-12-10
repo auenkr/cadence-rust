@@ -189,23 +189,16 @@ impl SqlHistoryTasks {
                     min.clone(),
                     Value::I64(cursor.task_id),
                 ];
-                let sql = if self.backend.is_sqlite() {
-                    // The row-value bound lets SQLite start at the lower
-                    // timestamp in the existing (shard_id, timestamp, task_id) index.
-                    "SELECT visibility_timestamp,task_id,data,data_encoding FROM timer_tasks WHERE shard_id=? AND (visibility_timestamp,task_id)>=(?,?) AND visibility_timestamp<? ORDER BY visibility_timestamp,task_id LIMIT ?"
-                } else {
-                    if dialect == Dialect::MySql {
-                        params.push(min);
-                    }
-                    dialect.statement(Statement::SelectTimerTasks)
-                };
+                if dialect == Dialect::MySql {
+                    params.push(min);
+                }
                 params.extend([
                     timestamp(request.max_timestamp_unix_nanos)?,
                     Value::I32(request.page_size.wrapping_add(1)),
                 ]);
                 let rows = self.backend.autocommit(|tx| {
                     tx.query(
-                        sql,
+                        dialect.statement(Statement::SelectTimerTasks),
                         &params,
                         &[Column::Timestamp, Column::I64, Column::Bytes, Column::Text],
                     )
