@@ -15,7 +15,7 @@ Matching resolves History ownership on every call. The resolved gRPC path curren
 | Initial mixed Go History restart gate | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886244](https://github.com/auenkr/cadence-rust/actions/runs/48535886244) | Superseded by exact formatted source |
 | Channel-cache fresh Clippy and workspace tests | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) | Dispatched |
 | Channel-cache alternating isolated Matching release pairs | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) | Dispatched |
-| Channel-cache Go History churn with Rust Frontend and Matching | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) | Dispatched |
+| Channel-cache Go History churn with Rust Frontend and Matching | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) | Success, 312 checks |
 
 The cache holds up to 64 peer addresses with least-recently-used eviction. Client clones share it, and changing the History TLS configuration starts a new cache. Resolve and retry still use live Ringpop ownership. Reuse keeps the existing Tonic connector, gRPC headers and codecs, message limits, per-call admission and attempt logic. Tonic reconnects a failed connection on a subsequent invocation without adding an application-level retry. TChannel selection and bootstrap routing continue through their existing branches. The native control fixture checks that three different RPC methods through one client and a clone use one actual accepted TCP connection.
 
@@ -35,4 +35,10 @@ The recovery branch adds a test-only extension to the two-peer typed redirect fi
 | Supplemental check | Source | Hosted run | Status |
 | --- | --- | --- | --- |
 | Extended redirect/reconnect fixture, first pass | `f9878f37786b309aa5ac91673f92a0ace51fae61` | [48537802045](https://github.com/auenkr/cadence-rust/actions/runs/48537802045) | Hosted formatting requested two call-chain wraps. Clippy and tests did not start. |
-| Extended redirect/reconnect fixture, hosted formatting applied | `ec6f8b4ff` | [48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) | Dispatched for `cadence-matching`. |
+| Extended redirect/reconnect fixture, hosted formatting applied | `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` | [48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) | Dispatched for `cadence-matching`. |
+
+### MySQL mixed SDK gate
+
+[Run 48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) passed on hosted Ubuntu. The artifact `frontend-mixed-gate` (ID `16403111602`) ZIP SHA-256 matched GitHub's digest `f710527ce1249e925dc53cf1b436a1442a9d06283000a1b5603756e2ea41fedf`. Both the Rust and gate checkout in `commit.txt` are `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The build, gate and lane exit files are zero. `binary.sha256`, `logs/rust-binary.sha256` and the build and live `/proc/15946/exe` hashes in `logs/matching-runtime.sha256` agree at `8d3241c884acc897613f1dc53ad61bf170c704171f4cdbf3a750e97d4c7fba68`.
+
+The service stack and command files show Rust Matching, Rust Frontend, one Go History/Worker process and a second Go History process. The mixed artifact hashes the live Rust Matching process. It identifies the other roles by executable path, service arguments and service health checks. During active SDK traffic the second Go History host was killed, the primary stayed live, the secondary listened after restart and the churn handshake completed. The SDK recorded 1,373 completed workflows during churn, cancellation checks passed, and the Rust Frontend restart was followed by a successful signal and workflow completion. Matching and both Go History processes were live after the SDK driver returned zero. The gate summary has 312 checks and zero failures. The churn probe reports total workflows across the fault window. It does not count reuse or reconnects per History peer.
