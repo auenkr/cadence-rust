@@ -27,3 +27,10 @@ pub mod virtual_queue;
 pub mod virtual_queue_manager;
 pub mod virtual_slice;
 pub mod visibility_queue_factory;
+
+pub(crate) fn transfer_offer_prep_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("CADENCE_EXPERIMENT_TRANSFER_OFFER_PREP").as_deref() == Ok("1")
+    })
+}

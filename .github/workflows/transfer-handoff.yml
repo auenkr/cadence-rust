@@ -1,8 +1,8 @@
-name: Durable transfer handoff benchmark
+name: Durable transfer offer preparation benchmark
 on:
   push:
-    branches: [t3/durable-transfer-handoff]
-    paths: [".github/workflows/transfer-handoff.yml", "evals/benchmark/transfer-handoff/**"]
+    branches: [t3/durable-transfer-offer-prep]
+    paths: [".github/workflows/transfer-handoff.yml", "evals/benchmark/transfer-handoff/**", "rust/**"]
   workflow_dispatch:
     inputs:
       baseline_run:
@@ -15,10 +15,10 @@ concurrency:
   group: transfer-handoff-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  baseline:
+  compare:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 89
     steps:
       - uses: actions/checkout@v5
         with:
@@ -33,12 +33,16 @@ jobs:
           run-id: ${{ inputs.baseline_run || '48640697536' }}
           github-token: ${{ github.token }}
       - name: Verify immutable baseline
+        id: baseline
         run: |
           mkdir -p out
           bundle="$RUNNER_TEMP/bundle"
           (cd "$bundle" && sha256sum -c runtime.sha256 && sha256sum -c driver.sha256)
           git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > out/current-trees.txt
-          diff -u out/current-trees.txt <(tail -n +2 "$bundle/source-trees.txt")
+          diff -u <(tail -n +2 out/current-trees.txt) <(tail -n +3 "$bundle/source-trees.txt")
+          if [[ "$(head -n 1 out/current-trees.txt)" != "$(sed -n '2p' "$bundle/source-trees.txt")" ]]; then
+            echo 'candidate=true' >> "$GITHUB_OUTPUT"
+          fi
           zstd -dc "$bundle/runtime.tar.zst" | docker load
           test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
           runtime=$(docker create cadence-rust:ci)
@@ -48,16 +52,46 @@ jobs:
           cp "$bundle"/*.sha256 "$bundle"/*.txt out/
           git rev-parse HEAD > out/harness-head.txt
           lscpu > out/lscpu.txt
-      - name: Count transfer and RPC work in both SDK workloads
+      - uses: docker/setup-buildx-action@v3.10.0
+        if: steps.baseline.outputs.candidate == 'true'
+      - name: Build the branch History executable in a fresh release target
+        if: steps.baseline.outputs.candidate == 'true'
         run: |
           status=0
-          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" > out/runner.log 2>&1 || status=$?
+          docker buildx build -f evals/benchmark/transfer-handoff/Dockerfile.offer-prep --no-cache \
+            --output "type=local,dest=$RUNNER_TEMP/candidate" . > out/candidate-build.log 2>&1 || status=$?
+          echo "$status" > out/candidate-build.exit
+          tail -50 out/candidate-build.log
+          exit "$status"
+      - name: Install only the branch History binary into the verified runtime image
+        if: steps.baseline.outputs.candidate == 'true'
+        run: |
+          bundle="$RUNNER_TEMP/bundle"
+          candidate="$RUNNER_TEMP/candidate"
+          docker tag cadence-rust:ci cadence-rust:transfer-stock
+          docker buildx build --builder default --load -t cadence-rust:ci -f - "$candidate" <<'DOCKER'
+          FROM cadence-rust:transfer-stock
+          COPY --chown=cadence:cadence cadence-history /usr/local/bin/cadence-history
+          DOCKER
+          docker image inspect cadence-rust:ci --format '{{.Id}}' > "$bundle/rust-image.txt"
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker,cadence,cadence-sql-tool} > "$bundle/image-binaries.sha256"
+          diff -u <(grep -v '/cadence-history$' out/image-binaries.sha256) <(grep -v '/cadence-history$' "$bundle/image-binaries.sha256")
+          cp "$bundle/image-binaries.sha256" out/candidate-image-binaries.sha256
+          cp "$candidate/rustc-vV.txt" out/candidate-rustc-vV.txt
+      - name: Measure both SDK workloads and count transfer and RPC work
+        env:
+          CANDIDATE: ${{ steps.baseline.outputs.candidate }}
+        run: |
+          args=()
+          if [[ "$CANDIDATE" == true ]]; then args+=(--pair); fi
+          status=0
+          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" "${args[@]}" > out/runner.log 2>&1 || status=$?
           echo "$status" > out/runner.exit
           tail -70 out/runner.log
           exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: transfer-handoff-baseline
+          name: transfer-handoff-evidence
           path: out/
           retention-days: 3

@@ -12,6 +12,7 @@ import tempfile
 
 MEDIA_PIN = "b1a99c65a7d29914e82874ee1e85133b7677628b"
 ROOT = Path(__file__).resolve().parents[3]
+EXPERIMENT = "CADENCE_EXPERIMENT_TRANSFER_OFFER_PREP"
 
 
 def load_media(out):
@@ -29,7 +30,7 @@ def load_media(out):
     return media
 
 
-def collect_counts(media, cell, requests):
+def collect_counts(media, cell, requests, arm):
     def timestamp(name):
         ns = (cell.out / name).stat().st_mtime_ns
         return f"{ns // 10**9}.{ns % 10**9:09d}"
@@ -54,11 +55,15 @@ def collect_counts(media, cell, requests):
                     counts["history.transfer_range_advance"] += 1
                 if "merge slice to virtual queue " in line:
                     counts["history.transfer_merge_attempt"] += 1
+                if "DTRACE queuev2 load wait_ms=" in line:
+                    counts["history.transfer_load_wakeup"] += 1
                 if "got tasks from virtual queue counter=" in line:
                     counts["history.transfer_loaded"] += int(line.split("counter=", 1)[1].split()[0])
 
-    for key in ("history.transfer_range_advance", "history.transfer_cache_hit",
-                "history.d_add_decision_sent", "history.transfer_loaded"):
+    mode = "elided" if arm == "reuse" else "eager"
+    for key in (f"history.transfer_cache_format_{mode}",
+                f"history.transfer_offer_timeout_format_{mode}",
+                "history.d_add_decision_sent"):
         if not counts[key]:
             raise RuntimeError(f"missing required transfer trace {key}")
     return {"counts": dict(counts), "per_workflow": {key: n / requests for key, n in counts.items()}}
@@ -68,6 +73,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--pair", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     media = load_media(args.out)
@@ -81,10 +87,15 @@ def main():
         if mount["fstype"] != "ext4":
             raise RuntimeError(f"ext4 unavailable: {mount}")
         media.save(args.out / "conditions.json", {"mount": mount, "cpus": cpus})
-        cells = (("echo", 6000, False), ("activities", 1800, False),
-                 ("echo", 1000, True), ("activities", 350, True))
-        for shape, requests, trace in cells:
-            out = args.out / f"{shape}-{'trace' if trace else 'stock'}"
+        cells = []
+        for shape, requests, diagnostic_requests in (("echo", 6000, 1000), ("activities", 1800, 350)):
+            orders = (("stock", "reuse"), ("reuse", "stock")) if args.pair else (("stock",),)
+            for pair, order in enumerate(orders, 1):
+                cells.extend((shape, requests, False, arm, pair) for arm in order)
+            arms = ("stock", "reuse") if args.pair else ("stock",)
+            cells.extend((shape, diagnostic_requests, True, arm, 0) for arm in arms)
+        for shape, requests, trace, arm, pair in cells:
+            out = args.out / f"{shape}-{'trace' if trace else pair}-{arm}"
             out.mkdir()
             data = Path(work) / out.name
             data.mkdir()
@@ -93,18 +104,20 @@ def main():
                 cell.setup()
                 path = out / "compose.json"
                 compose = json.loads(path.read_text())
+                if arm == "reuse":
+                    compose["services"]["history"]["environment"][EXPERIMENT] = "1"
                 if trace:
                     for role in ("history", "matching"):
                         compose["services"][role]["environment"]["CADENCE_TRACE_DECISION"] = "1"
-                    compose["services"]["history"]["environment"]["RUST_LOG"] = (
-                        "warn,decision_trace=info,cadence_history::wiring::assembly::queue_v2_wiring=debug")
+                    compose["services"]["history"]["environment"]["RUST_LOG"] = "warn,decision_trace=info"
                 media.save(path, compose)
                 identities, groups = cell.launch("initial")
                 cell.register()
                 original = cell.databases("initial")
                 result = media.benchmark(cell, shape, identities, groups, False, requests, 128)
+                result.update(arm=arm, pair=pair, diagnostic=trace)
                 if trace:
-                    result.update(collect_counts(media, cell, requests))
+                    result.update(collect_counts(media, cell, requests, arm))
                     media.save(out / "counts.json", result["counts"])
                 summary.append(result)
                 cell.verify("measured")

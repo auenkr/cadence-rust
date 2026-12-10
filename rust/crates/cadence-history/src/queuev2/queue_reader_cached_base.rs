@@ -325,6 +325,14 @@ impl CachedQueueReaderBase {
     }
 
     pub async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError> {
+        self.get_task_with_log_format(req, false).await
+    }
+
+    pub(super) async fn get_task_with_log_format(
+        &self,
+        req: &GetTaskRequest,
+        defer: bool,
+    ) -> Result<GetTaskResponse, DepError> {
         if self.is_disabled() {
             return self.base.get_task(req).await;
         }
@@ -346,39 +354,39 @@ impl CachedQueueReaderBase {
         };
         let exclusive_max_task_key = req.progress.range.exclusive_max_task_key;
 
-        let cached = {
+        let format_state = |state: &CachedQueueReaderState| {
+            format!("inclusiveMinTaskKey={inclusive_min_task_key:?} cacheState={state:?}")
+        };
+        let (cached, state, mut log_state) = {
             let g = self.lock();
             let covered =
                 Self::is_range_covered(&g, inclusive_min_task_key, exclusive_max_task_key);
-            let log_state = format!(
-                "inclusiveMinTaskKey={:?} cacheState={:?}",
-                inclusive_min_task_key,
-                Self::get_state(&g)
-            );
-            if covered {
-                let (tasks, next) = g.queue.get_tasks(
+            let state = Self::get_state(&g);
+            let log_state = (!defer).then(|| format_state(&state));
+            let cached = covered.then(|| {
+                g.queue.get_tasks(
                     inclusive_min_task_key,
                     exclusive_max_task_key,
                     &req.predicate,
                     req.page_size as i64,
-                );
-                Ok((tasks, next, log_state))
-            } else {
-                Err(log_state)
-            }
+                )
+            });
+            (cached, state, log_state)
         };
-        let (tasks, next_task_key, log_state) = match cached {
-            Ok(x) => x,
-            Err(log_state) => {
-                self.metrics
-                    .inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
-                self.logger.debug(&format!("cache miss {log_state}"));
-                return self.base.get_task(req).await;
-            }
+        let status = if cached.is_some() {
+            self.metrics.inc_counter(metric::CACHED_QUEUE_HITS_COUNTER);
+            "hit"
+        } else {
+            self.metrics.inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
+            "miss"
         };
-
-        self.metrics.inc_counter(metric::CACHED_QUEUE_HITS_COUNTER);
-        self.logger.debug(&format!("cache hit {log_state}"));
+        if !defer || self.logger.debug_on() {
+            let state = log_state.get_or_insert_with(|| format_state(&state));
+            self.logger.debug(&format!("cache {status} {state}"));
+        }
+        let Some((tasks, next_task_key)) = cached else {
+            return self.base.get_task(req).await;
+        };
 
         let cache_resp = GetTaskResponse {
             tasks,
@@ -393,7 +401,13 @@ impl CachedQueueReaderBase {
         };
 
         if self.is_shadow() || self.is_periodic_shadow_sample() {
-            return self.get_task_in_shadow(req, cache_resp, &log_state).await;
+            let state = log_state.get_or_insert_with(|| format_state(&state));
+            return self.get_task_in_shadow(req, cache_resp, state).await;
+        }
+        if defer && log_state.is_none() {
+            crate::pump_trace!("transfer_cache_format_elided");
+        } else if !defer {
+            crate::pump_trace!("transfer_cache_format_eager");
         }
 
         Ok(cache_resp)

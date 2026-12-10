@@ -103,7 +103,9 @@ impl CachedImmediateQueueReader {
 #[async_trait]
 impl QueueReader for CachedImmediateQueueReader {
     async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError> {
-        self.b.get_task(req).await
+        self.b
+            .get_task_with_log_format(req, super::transfer_offer_prep_enabled())
+            .await
     }
 
     async fn look_ahead(&self, req: &LookAHeadRequest) -> Result<LookAHeadResponse, DepError> {

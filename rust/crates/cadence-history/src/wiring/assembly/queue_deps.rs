@@ -215,7 +215,29 @@ pub(super) fn matching_metadata<T>(request: &mut tonic::Request<T>) {
     cadence_service_core::header_forwarding::apply_caller_type(metadata);
     // Go passes a context with a deadline (taskRPCCallTimeout); yarpc rejects a request
     // without one ("missing TTL"). set_timeout emits the grpc-timeout header.
-    request.set_timeout(crate::task::transfer_task_executor_base::TASK_RPC_CALL_TIMEOUT);
+    if crate::queuev2::transfer_offer_prep_enabled() {
+        request
+            .metadata_mut()
+            .insert("grpc-timeout", matching_timeout_header().clone());
+        crate::pump_trace!("transfer_offer_timeout_format_elided");
+    } else {
+        request.set_timeout(crate::task::transfer_task_executor_base::TASK_RPC_CALL_TIMEOUT);
+        crate::pump_trace!("transfer_offer_timeout_format_eager");
+    }
+}
+
+fn matching_timeout_header() -> &'static tonic::metadata::MetadataValue<tonic::metadata::Ascii> {
+    static HEADER: std::sync::OnceLock<tonic::metadata::MetadataValue<tonic::metadata::Ascii>> =
+        std::sync::OnceLock::new();
+    HEADER.get_or_init(|| {
+        let mut request = tonic::Request::new(());
+        request.set_timeout(crate::task::transfer_task_executor_base::TASK_RPC_CALL_TIMEOUT);
+        request
+            .metadata()
+            .get("grpc-timeout")
+            .expect("tonic set_timeout inserts grpc-timeout")
+            .clone()
+    })
 }
 
 /// `TransferDependencies` over the real matching client, visibility writer and domain cache.
@@ -901,6 +923,7 @@ mod matching_metadata_tests {
             r.metadata().get("grpc-timeout").is_some(),
             "yarpc requires a TTL"
         );
+        assert_eq!(r.metadata().get("grpc-timeout"), Some(matching_timeout_header()));
     }
 }
 

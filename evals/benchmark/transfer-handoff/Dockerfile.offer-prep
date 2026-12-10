@@ -1,0 +1,15 @@
+FROM rust:1-alpine AS compile
+RUN apk add --no-cache build-base cmake git perl pkgconf linux-headers openssl-dev openssl-libs-static
+COPY go/idls /src/go/idls
+COPY go/proto /src/go/proto
+COPY rust /src/rust
+WORKDIR /src/rust
+ENV CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 OPENSSL_STATIC=1 OPENSSL_DIR=/usr
+ENV RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
+ENV je_cv_lg_vaddr=48
+RUN rustc -vV > /rustc-vV.txt && \
+    cargo build --locked --release -p cadence-history --features jemalloc-default
+
+FROM scratch
+COPY --from=compile /rustc-vV.txt /
+COPY --from=compile /src/rust/target/release/cadence-history /
