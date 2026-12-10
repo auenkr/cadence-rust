@@ -1,0 +1,623 @@
+{
+  "layers": [
+    {
+      "digest": "sha256:94426b15e2a9d72f2199ac8185422a49b161efb9323dd0d9feaca9734e32934c",
+      "bytes": 3978904,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:edfa52690ec090f5a7a5b694d64c172c3ec087d0a3d376aa5549d0f5a15d8e9e",
+      "bytes": 3848713,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:73ffa8b81f96ca603c6308c627f7fb1ba080f19c8c24928927e989e272fee0cd",
+      "bytes": 123,
+      "categories": [],
+      "executables": []
+    },
+    {
+      "digest": "sha256:6fb692d22fbaf0cb03b27c75e43e7cfa20bce38b2ebc0681a92e169478c9229a",
+      "bytes": 97826457,
+      "categories": [
+        "go-tools"
+      ],
+      "executables": [
+        "usr/local/bin/cadence",
+        "usr/local/bin/cadence-cassandra-tool",
+        "usr/local/bin/cadence-sql-tool",
+        "usr/local/bin/dockerize"
+      ]
+    },
+    {
+      "digest": "sha256:bbfff6e8371915ee1fe6182bf884db8a5517fb05b63018be10bbb7738b46e981",
+      "bytes": 55309,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:d3420386c775edbc8744a1b603617b74128d60917a0bd9ca11e8add7a6bd0b54",
+      "bytes": 4410,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:6067b238e85063042599258fc628a4fe22ac583d14123ef622583c7656ff26f7",
+      "bytes": 4461,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:e205c38ed4eed544fc0fa36c09a871f30ff39065b8ec0fe5fe17360d9819ea8d",
+      "bytes": 3139,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:a26c6cb23d01f14d27ea6834ef4e9eb1a7d17841632a1f0fa59a72a169e3c2c9",
+      "bytes": 412,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:2c316dd8183b3ffdad1d11673c78cc506dc32196258988af1237c5f889f173c5",
+      "bytes": 999,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:e7ab38d562767f041d0476030561d9d0a333ca2a13d4e46807ab5c76ed550d5c",
+      "bytes": 58912916,
+      "categories": [
+        "rust"
+      ],
+      "executables": [
+        "usr/local/bin/cadence-server-real"
+      ]
+    },
+    {
+      "digest": "sha256:ac6bf6345755039e303a9a93a3fd559b6da4e89ae1559dcc41d31890bc6560c5",
+      "bytes": 62403797,
+      "categories": [
+        "rust"
+      ],
+      "executables": [
+        "usr/local/bin/cadence-history"
+      ]
+    },
+    {
+      "digest": "sha256:72d95c83e3e563ac0ecd9ae4d11626c172568d56c5108cd71b1811697daab9d2",
+      "bytes": 46368481,
+      "categories": [
+        "rust"
+      ],
+      "executables": [
+        "usr/local/bin/cadence-worker"
+      ]
+    },
+    {
+      "digest": "sha256:2a239355a9fa50acbde2aab2daeaaa33b881618782b134f47a49077c30ee1bc2",
+      "bytes": 458,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:c0d4f26509c5173d094060f68955595ddb56a7949385a2af0bf2bd0e42108a9d",
+      "bytes": 326,
+      "categories": [
+        "rust"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:dc2ffad54cd5c65accf9b5c0e590ec65acbd83b8d159036e0e9af50a5af4a2c5",
+      "bytes": 2401,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    },
+    {
+      "digest": "sha256:e0ea2a4cf6384b4bba1f82bf65432d29db494fd120448a78029a6f3c6397026e",
+      "bytes": 148,
+      "categories": [],
+      "executables": []
+    },
+    {
+      "digest": "sha256:bd9ddc54bea929a22b334e73e026d4136e5b73f5cc29942896c72e4ece69b13d",
+      "bytes": 34,
+      "categories": [],
+      "executables": []
+    },
+    {
+      "digest": "sha256:2ad53d07560b387b49841625554b0b6adc4ef4be7b91f820a0f374b8b50092ae",
+      "bytes": 996,
+      "categories": [
+        "other"
+      ],
+      "executables": []
+    }
+  ],
+  "executables": {
+    "cadence": {
+      "raw_bytes": 97536238,
+      "gzip_bytes": 37889599,
+      "sha256": "ee2b6bf213623069c24f8cb21dd72ac7c21a983da258b0a00b6066f5f4b3320e"
+    },
+    "cadence-cassandra-tool": {
+      "raw_bytes": 56401651,
+      "gzip_bytes": 23388105,
+      "sha256": "f6821320787accb08dae2401dacbb4231992e5a56c9a9f62cbaa24f09770eaec"
+    },
+    "cadence-history": {
+      "raw_bytes": 189658696,
+      "gzip_bytes": 58087805,
+      "sha256": "4ee48a76795aa3f34d0d90d6913a2697dd9a4aaf9d28ba96a0e6391281ad829b",
+      "mapped_sections": {
+        ".note.gnu.build-id": {
+          "address": 624,
+          "bytes": 36,
+          "flags": 2,
+          "sha256": "f50158587c09473fdb199f5d960eafe9405eaf6ecf6f3ee2ff1c5bd08ef4e851"
+        },
+        ".gnu.hash": {
+          "address": 664,
+          "bytes": 28,
+          "flags": 2,
+          "sha256": "48cfe1ab1829f57db09a70309886d1c9ea74792325f08c76c116fbd31f78343a"
+        },
+        ".dynsym": {
+          "address": 696,
+          "bytes": 24,
+          "flags": 2,
+          "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+        },
+        ".dynstr": {
+          "address": 720,
+          "bytes": 1,
+          "flags": 2,
+          "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+        },
+        ".rela.dyn": {
+          "address": 728,
+          "bytes": 4985304,
+          "flags": 2,
+          "sha256": "4ef308f4f6e28691f5f60f9454d5cc3ed0a62cb6aae011629f70d4cdc33af218"
+        },
+        ".init": {
+          "address": 4988928,
+          "bytes": 8,
+          "flags": 6,
+          "sha256": "135d4227217425ad061051eccf62a1d68d9104a3783a9c1437d50d4ca26d7e9e"
+        },
+        ".plt": {
+          "address": 4988944,
+          "bytes": 16,
+          "flags": 6,
+          "sha256": "96075d291ff681c753fedddab43bef9e2c30faeafe1ee795507f5c078246832d"
+        },
+        ".plt.got": {
+          "address": 4988960,
+          "bytes": 56,
+          "flags": 6,
+          "sha256": "cc93fb625c8a45f22a4e8672d3a1bc2a618e71103385378c812f84d11ce92033"
+        },
+        ".text": {
+          "address": 4989056,
+          "bytes": 93926647,
+          "flags": 6,
+          "sha256": "5e9da6a4628075cdb248256ed91b3a52f3bcdd138d890e0b71ddf1119094e38f"
+        },
+        ".fini": {
+          "address": 98915703,
+          "bytes": 3,
+          "flags": 6,
+          "sha256": "8c06b21b312a976233ba9b2f201dd96e838b1c63238bfe2f44bb5b63a8693b95"
+        },
+        ".rodata": {
+          "address": 98918400,
+          "bytes": 5748500,
+          "flags": 2,
+          "sha256": "f45d5bd31a6d4c94f2a0ced6574d2b357d2c84d263b1d025b7d1710c6ff1ed32"
+        },
+        ".eh_frame_hdr": {
+          "address": 104666900,
+          "bytes": 1854556,
+          "flags": 2,
+          "sha256": "de8a2da672503524ff8c2b1e79a5462747561da80f867f6aed1e4af81c155665"
+        },
+        ".eh_frame": {
+          "address": 106521456,
+          "bytes": 12272864,
+          "flags": 2,
+          "sha256": "677ac8935c4c1ca06beec8e2e55b35ec3b5a9890a7098de312c3294ed1d62e34"
+        },
+        ".gcc_except_table": {
+          "address": 118794320,
+          "bytes": 8763924,
+          "flags": 2,
+          "sha256": "4d6fcb1714c079854b79f9de54abc852daaef716db5f9eff14411c9aaa28d8d2"
+        },
+        ".tdata": {
+          "address": 127563240,
+          "bytes": 3368,
+          "flags": 1027,
+          "sha256": "2772c1fefb03bb7d1ac0e6fe23265fac2662739063ae382d01fe62034cc90f0a"
+        },
+        ".tbss": {
+          "address": 127566608,
+          "bytes": 552,
+          "flags": 1027,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        ".init_array": {
+          "address": 127566608,
+          "bytes": 24,
+          "flags": 3,
+          "sha256": "3e6629fbace290c376d88361d53eee20c94dc7e33e1667215825c7945e878e83"
+        },
+        ".fini_array": {
+          "address": 127566632,
+          "bytes": 24,
+          "flags": 3,
+          "sha256": "6432ad1a8dbe46e79d005933d968747e2c148a97f54f94c39227e8baa2f6bbfc"
+        },
+        ".data.rel.ro": {
+          "address": 127566656,
+          "bytes": 3964728,
+          "flags": 3,
+          "sha256": "d5012644904066539c0e12e95b55f14e59f6ae2a64769fc7ac4c0819145095d3"
+        },
+        ".dynamic": {
+          "address": 131531384,
+          "bytes": 384,
+          "flags": 3,
+          "sha256": "dc6cd3421b6fde193742d0dbf9017f082ecf8cf90fcf9e8ed09605f81ebca6b3"
+        },
+        ".got": {
+          "address": 131531768,
+          "bytes": 113656,
+          "flags": 3,
+          "sha256": "3c29a80b57e0d5b4e87852fe86a8ae55ee734bd15ff7895c9bd720c7c0f7e161"
+        },
+        ".data": {
+          "address": 131645440,
+          "bytes": 339128,
+          "flags": 3,
+          "sha256": "42e84fed2580cf953cfb32babe75ed80635cde74f0f81d01b09149a03aeee9fb"
+        },
+        ".bss": {
+          "address": 131984640,
+          "bytes": 2183712,
+          "flags": 3,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "cadence-server-real": {
+      "raw_bytes": 179717288,
+      "gzip_bytes": 54779136,
+      "sha256": "e80af0a91ee79062d526e00d8d647d74030222af1da80a0ed190611bd4fbc55c",
+      "mapped_sections": {
+        ".note.gnu.build-id": {
+          "address": 624,
+          "bytes": 36,
+          "flags": 2,
+          "sha256": "ad073d2225193ee620a54a28fd48de00f98457c3b307dc09b23f4903513d3563"
+        },
+        ".gnu.hash": {
+          "address": 664,
+          "bytes": 28,
+          "flags": 2,
+          "sha256": "48cfe1ab1829f57db09a70309886d1c9ea74792325f08c76c116fbd31f78343a"
+        },
+        ".dynsym": {
+          "address": 696,
+          "bytes": 24,
+          "flags": 2,
+          "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+        },
+        ".dynstr": {
+          "address": 720,
+          "bytes": 1,
+          "flags": 2,
+          "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+        },
+        ".rela.dyn": {
+          "address": 728,
+          "bytes": 4683696,
+          "flags": 2,
+          "sha256": "0ecedbf8dba1c2f88ced6f9aac28981306ccb0e0fd7864566f3a1aaefa34f80b"
+        },
+        ".init": {
+          "address": 4685824,
+          "bytes": 8,
+          "flags": 6,
+          "sha256": "987bec4251100d628711629a2d7dd0e223c376d16640f79e2e120af13fb5e1a4"
+        },
+        ".plt": {
+          "address": 4685840,
+          "bytes": 16,
+          "flags": 6,
+          "sha256": "0ceac3dee8f5524a9fc209936d4fb5d64808403c3d0388befafc80d41cf430d1"
+        },
+        ".plt.got": {
+          "address": 4685856,
+          "bytes": 56,
+          "flags": 6,
+          "sha256": "6671e5dc4393b5e29e62ebca8292bdb387bdff12cf26c519f0a6ddb228196ae6"
+        },
+        ".text": {
+          "address": 4685952,
+          "bytes": 90083479,
+          "flags": 6,
+          "sha256": "6488f4c359ff361291e69af5bccc4a84d0d324a64bdedc504255ad9f5c82eec3"
+        },
+        ".fini": {
+          "address": 94769431,
+          "bytes": 3,
+          "flags": 6,
+          "sha256": "8c06b21b312a976233ba9b2f201dd96e838b1c63238bfe2f44bb5b63a8693b95"
+        },
+        ".rodata": {
+          "address": 94773248,
+          "bytes": 5587124,
+          "flags": 2,
+          "sha256": "3f2a67598ad3b8528f3583ee38985ea540f3ef0ef4a5bae938b0edc73ef55796"
+        },
+        ".eh_frame_hdr": {
+          "address": 100360372,
+          "bytes": 1745860,
+          "flags": 2,
+          "sha256": "c4e9a82a3502e49888593874deb0b953265588fbffe77923bd150b8378eb2788"
+        },
+        ".eh_frame": {
+          "address": 102106232,
+          "bytes": 11568576,
+          "flags": 2,
+          "sha256": "045c08f896203eed086c12ae26dfbe09c52e190ab8c6758374055a3787aa83cb"
+        },
+        ".gcc_except_table": {
+          "address": 113674808,
+          "bytes": 8191960,
+          "flags": 2,
+          "sha256": "1a38d250f6697e280e175da6d3626844611f6e25b53106eb555d628269f0f6ca"
+        },
+        ".tdata": {
+          "address": 121871080,
+          "bytes": 3240,
+          "flags": 1027,
+          "sha256": "7269fdd1b9eb43db58b3b8ed3522c8536421c1da7fd8fbea33bd41bd3d829899"
+        },
+        ".tbss": {
+          "address": 121874320,
+          "bytes": 552,
+          "flags": 1027,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        ".init_array": {
+          "address": 121874320,
+          "bytes": 24,
+          "flags": 3,
+          "sha256": "307a5a450e46a0183ed104632d186d17a64fbb76864110df3eabcfea6f960c1f"
+        },
+        ".fini_array": {
+          "address": 121874344,
+          "bytes": 24,
+          "flags": 3,
+          "sha256": "5a560780995a9df61ca81ecc87d0b8219f14fa5465d36723eeb98519f5eec9b2"
+        },
+        ".data.rel.ro": {
+          "address": 121874368,
+          "bytes": 3785632,
+          "flags": 3,
+          "sha256": "e3787b083535447414345a73d97b6ae6c4dcce53f9cdd9534365792405231593"
+        },
+        ".dynamic": {
+          "address": 125660000,
+          "bytes": 384,
+          "flags": 3,
+          "sha256": "fe28761af5e343ec48d4b83b66a0da3b499b871caec5b30b3b29e0d59006faa7"
+        },
+        ".got": {
+          "address": 125660384,
+          "bytes": 103200,
+          "flags": 3,
+          "sha256": "9bd40f972a580c3e789c47eb5d48ec69a5370506fdbf592592d71ac1eaa40012"
+        },
+        ".data": {
+          "address": 125763584,
+          "bytes": 329784,
+          "flags": 3,
+          "sha256": "b6cbebab5559d6da1279bf1c394e682405ab4fb07ff70842c189ad9ae1d72cfd"
+        },
+        ".bss": {
+          "address": 126093440,
+          "bytes": 2184736,
+          "flags": 3,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "cadence-sql-tool": {
+      "raw_bytes": 61817537,
+      "gzip_bytes": 25935231,
+      "sha256": "98d7c381bdf2139448f64b07a97e4d65dbc5db3987e97e656e383b3106292a04"
+    },
+    "cadence-worker": {
+      "raw_bytes": 137343192,
+      "gzip_bytes": 43140438,
+      "sha256": "3913118cad839fe7ec59ae112d93da209d7e43f91c0b56a43d0afe5b846f5f30",
+      "mapped_sections": {
+        ".note.gnu.build-id": {
+          "address": 624,
+          "bytes": 36,
+          "flags": 2,
+          "sha256": "1e1a609c96b1ee7acd1cad46b0a5baa1160aac653d27690be9cd2cde7efd5f28"
+        },
+        ".gnu.hash": {
+          "address": 664,
+          "bytes": 28,
+          "flags": 2,
+          "sha256": "48cfe1ab1829f57db09a70309886d1c9ea74792325f08c76c116fbd31f78343a"
+        },
+        ".dynsym": {
+          "address": 696,
+          "bytes": 24,
+          "flags": 2,
+          "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+        },
+        ".dynstr": {
+          "address": 720,
+          "bytes": 1,
+          "flags": 2,
+          "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+        },
+        ".rela.dyn": {
+          "address": 728,
+          "bytes": 4152984,
+          "flags": 2,
+          "sha256": "453bb4230ac66fef7ae95a4ba72cc401c32cf68b88067c16cb8295372c2ef20b"
+        },
+        ".init": {
+          "address": 4157440,
+          "bytes": 8,
+          "flags": 6,
+          "sha256": "cdeafa12c63188bdc8ad65ae4df3e6690378100ed9f2ff5d8056245b3312e5d5"
+        },
+        ".plt": {
+          "address": 4157456,
+          "bytes": 16,
+          "flags": 6,
+          "sha256": "198e77d723ff0e20ea0570ff0ddc7509a7b119dc514497e0a29aba04b15b30fd"
+        },
+        ".plt.got": {
+          "address": 4157472,
+          "bytes": 56,
+          "flags": 6,
+          "sha256": "c547acd90c1b4a272775adeaefe32424df51d8f095ddc358e19b0789e95c379f"
+        },
+        ".text": {
+          "address": 4157568,
+          "bytes": 68314375,
+          "flags": 6,
+          "sha256": "9bde60ec9c57ef9f6a1372ab7c0caf8422576a0cdae43df144be788114b8d041"
+        },
+        ".fini": {
+          "address": 72471943,
+          "bytes": 3,
+          "flags": 6,
+          "sha256": "8c06b21b312a976233ba9b2f201dd96e838b1c63238bfe2f44bb5b63a8693b95"
+        },
+        ".rodata": {
+          "address": 72474624,
+          "bytes": 5052324,
+          "flags": 2,
+          "sha256": "d10a27e3b1e1edee07c33a8318f04092101e41b4842f46c57278de946057c6f2"
+        },
+        ".eh_frame_hdr": {
+          "address": 77526948,
+          "bytes": 1379948,
+          "flags": 2,
+          "sha256": "01de743b0ce1dec18fc9aa3fb0251e2367fb808738b55d81d3bb1a813bf891d2"
+        },
+        ".eh_frame": {
+          "address": 78906896,
+          "bytes": 8984280,
+          "flags": 2,
+          "sha256": "9b7eff3581bcec3f294d9ee4144e22d95f7332d9c6dfd029324732fe8a3af764"
+        },
+        ".gcc_except_table": {
+          "address": 87891176,
+          "bytes": 5822060,
+          "flags": 2,
+          "sha256": "225090c9a39307c4413378dd3f08113f0a0b133f3798a8aaaf6e66e078c66315"
+        },
+        ".tdata": {
+          "address": 93719344,
+          "bytes": 584,
+          "flags": 1027,
+          "sha256": "a35835be6457a0d3c36137799a54ff35087cec481daa9f8cd84e711e7d24b4eb"
+        },
+        ".tbss": {
+          "address": 93719928,
+          "bytes": 16240,
+          "flags": 1027,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        ".init_array": {
+          "address": 93719928,
+          "bytes": 16,
+          "flags": 3,
+          "sha256": "2146a84420c031bcb9867f3528388e983f2b51844da043b4fca2a853ce087f1a"
+        },
+        ".fini_array": {
+          "address": 93719944,
+          "bytes": 24,
+          "flags": 3,
+          "sha256": "da5663348f8fa501c49fe4d8ff8b0ac769671ee716bdbbe6c48b82637487dd95"
+        },
+        ".data.rel.ro": {
+          "address": 93719968,
+          "bytes": 3538376,
+          "flags": 3,
+          "sha256": "23f3104e315cfbaf4cc3995c4ec0ab58bff1ec0facfdd2d849faf91aa904a184"
+        },
+        ".dynamic": {
+          "address": 97258344,
+          "bytes": 384,
+          "flags": 3,
+          "sha256": "f2a980610c8f4230aa5042da00b7f6b9e6a22204f000a8f167ec0d012e52a67b"
+        },
+        ".got": {
+          "address": 97258728,
+          "bytes": 90888,
+          "flags": 3,
+          "sha256": "e694ab5df5be490b15924014d90fa8fe9909a62777a52fb2dacedd64da8c2232"
+        },
+        ".data": {
+          "address": 97349632,
+          "bytes": 315160,
+          "flags": 3,
+          "sha256": "2808d65c8c5cc39771dcf30f1fdaaac4234dee68b6cdff99c3dd0f6919ef5fd4"
+        },
+        ".bss": {
+          "address": 97664896,
+          "bytes": 87328,
+          "flags": 3,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "dockerize": {
+      "raw_bytes": 12751793,
+      "gzip_bytes": 6972742,
+      "sha256": "7941b401efb2b61eb0d8dbd0ba1b6200cea57b1fc847ae135e2807eda1b2f62f"
+    }
+  },
+  "rust_tar_gzip_bytes": 156013955,
+  "rust_only_oci_layer_bytes": 167685520,
+  "go-tools_tar_gzip_bytes": 94187620,
+  "go-tools_only_oci_layer_bytes": 97826457,
+  "oci_layer_bytes": 273412484
+}

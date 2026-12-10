@@ -94,3 +94,61 @@ measures their combined cost, including codegen changes.
 · [Binary hashes](release-footprint-20261210/mysql-experimental/release-binary.sha256)
 · [Capability labels](release-footprint-20261210/mysql-experimental/capabilities.json)
 · [Full-only Cargo packages](release-footprint-20261210/mysql-experimental/full-only.txt)
+
+## Same-source full-feature release result
+
+The [paired release gate](https://github.com/auenkr/cadence-rust/actions/runs/48459743012)
+passed at `0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8`. Both variants used
+the same build and the same pinned image as the source of Go tools and
+configuration. The second build reused the link output in BuildKit and
+stripped it in the packaging stage. The checksum verification passed
+inside both images. Every loaded ELF section matched in address, size,
+flags and bytes, including unwind and exception tables. Go tool hashes
+matched the control and the published release.
+
+| Executable | Full control bytes | Full stripped bytes | Full control gzip -9 bytes | Full stripped gzip -9 bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Frontend/Matching | 179,717,288 | 126,091,256 | 54,779,136 | 44,775,570 |
+| History | 189,658,696 | 131,982,456 | 58,087,805 | 47,219,381 |
+| Worker | 137,343,192 | 97,662,680 | 43,140,438 | 35,481,071 |
+
+| Distribution metric | Full control | Full stripped | Reduction |
+| --- | ---: | ---: | ---: |
+| Raw Rust executables | 506,719,176 | 355,736,392 | 29.8% |
+| Rust-only tar.gz | 156,013,955 | 127,484,144 | 18.3% |
+| Rust-only OCI layers | 167,685,520 | 136,848,888 | 18.4% |
+| Go tooling OCI layers | 97,826,457 | 97,826,457 | 0% |
+| Full local OCI layer total | 273,412,484 | 242,575,856 | 11.3% |
+
+The MySQL prototype saves another **17,161,926 bytes (13.5%)** of Rust tar.gz
+and **18,482,595 bytes (13.5%)** of Rust-only local OCI layers relative to the
+full stripped build. The prototype uses the same Rust source, release profile,
+and Go tooling, with DynamoDB disabled. Its separate hosted runner and narrow
+MySQL smoke leave its performance and other backend behavior unqualified.
+
+All three stripped executables returned help successfully on Debian Bookworm.
+The Alpine image completed Go SDK workflows on MySQL and DynamoDB Local.
+The same-runner MySQL echo comparison used 6,000 measured workflows per
+arm, 100 warmups, c16, 1,024-byte payloads and a fresh database each time.
+Identical limits applied to the Rust server container and MySQL container
+in all four samples, at 1.5 CPUs and 1,800 MiB each. The runner was an Intel
+Xeon 6975P-C.
+
+| Run order | Successful | Errors | Workflows/s | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full control | 6,000 | 0 | 47.19 | 485.72 | 524.18 |
+| Full stripped | 6,000 | 0 | 47.30 | 482.98 | 535.80 |
+| Full stripped | 6,000 | 0 | 45.94 | 493.43 | 536.28 |
+| Full control | 6,000 | 0 | 47.93 | 479.01 | 508.69 |
+
+Across the two replicates per variant, stripped throughput averaged 2.0%
+lower and p99 averaged 3.8% higher. Individual comparisons vary and the
+mapped code is identical. This sample provides limited precision for
+runtime differences. Post-readiness process RSS samples overlap across
+arms, with individual per-service readings in the evidence. Symbol
+sections do not occupy mapped process memory.
+
+[Control sizes and hashes](release-footprint-20261210/paired/control/sizes.json)
+· [Stripped sizes and hashes](release-footprint-20261210/paired/stripped/sizes.json)
+· [Packaged Rust SHA-256](release-footprint-20261210/paired/stripped/release-binary.sha256)
+· [Go SDK, benchmark and RSS data](release-footprint-20261210/paired/)
