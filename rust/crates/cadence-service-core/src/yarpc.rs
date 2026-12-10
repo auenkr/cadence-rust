@@ -2658,14 +2658,9 @@ pub async fn dispatch_with_transport(
                 })
             })
         };
-        if let Some(reply) = crate::workflow_api::dispatch_redirected_with_local(
-            api,
-            method,
-            body,
-            &ctx,
-            local,
-        )
-        .await?
+        if let Some(reply) =
+            crate::workflow_api::dispatch_redirected_with_local(api, method, body, &ctx, local)
+                .await?
         {
             return Ok(reply);
         }
