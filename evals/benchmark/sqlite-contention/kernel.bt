@@ -3,11 +3,11 @@
  * containers. Paths are just SQLite file basenames, never SQL or payloads.
  */
 struct linux_flock64 {
-  int16 type;
-  int16 whence;
-  int64 start;
-  int64 len;
-  int32 pid;
+  short type;
+  short whence;
+  long start;
+  long len;
+  int pid;
 };
 
 BEGIN
@@ -43,7 +43,7 @@ tracepoint:syscalls:sys_enter_fcntl
 /(__TARGETS__) && args->cmd == 6/
 {
   @posix_lock[tid] = 1;
-  $lock = (struct linux_flock64 *)uptr(args->arg);
+  $lock = uptr((struct linux_flock64 *)args->arg);
   // SQLite UNIX_SHM_BASE + WAL_WRITE_LOCK at offset 120, F_WRLCK type 1.
   if ($lock->type == 1 && $lock->start == 120 && $lock->len == 1) {
     @wal_write_lock[tid] = 1;
