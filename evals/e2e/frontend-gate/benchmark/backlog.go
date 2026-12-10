@@ -49,15 +49,23 @@ func backlogFlow(ctx workflow.Context, payload string, activities int) (string, 
 	})
 	futures := make([]workflow.Future, 0, activities)
 	for i := 0; i < activities; i++ {
-		futures = append(futures, workflow.ExecuteActivity(ctx, echoActivityName, payload))
+		input := activityInput(payload, i)
+		futures = append(futures, workflow.ExecuteActivity(ctx, echoActivityName, input))
 	}
-	var result string
-	for _, f := range futures {
+	for i, f := range futures {
+		var result string
 		if err := f.Get(ctx, &result); err != nil {
 			return "", err
 		}
+		if result != activityInput(payload, i) {
+			return "", fmt.Errorf("backlog activity %d returned an unexpected payload", i)
+		}
 	}
-	return result, nil
+	return payload, nil
+}
+
+func activityInput(payload string, index int) string {
+	return fmt.Sprintf("%s/%d", payload, index)
 }
 
 func seedDurableBacklog(c client.Client, path string, count int, shape, payload string) error {
@@ -118,15 +126,15 @@ func (b *durableBacklog) verify(shape string) backlogVerification {
 	result := backlogVerification{}
 	seen := 0
 	for _, wf := range b.Workflows {
-		have := b.calls[wf.Payload]
-		if have > 0 {
-			seen++
-		}
-		if have < want {
-			result.Missing += want - have
-		}
-		if have > want {
-			result.Duplicates += have - want
+		for index := 0; index < want; index++ {
+			have := b.calls[activityInput(wf.Payload, index)]
+			switch {
+			case have == 0:
+				result.Missing++
+			case have > 0:
+				seen++
+				result.Duplicates += have - 1
+			}
 		}
 	}
 	result.Unexpected = len(b.calls) - seen

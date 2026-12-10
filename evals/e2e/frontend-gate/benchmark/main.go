@@ -287,14 +287,13 @@ func main() {
 		w.RegisterActivityWithOptions(backlog.echo, activity.RegisterOptions{Name: echoActivityName})
 	}
 	defer w.Stop()
-	run := func(count int) ([]float64, []string, float64, []sample) {
+	run := func(count int, start time.Time) ([]float64, []string, float64, []sample) {
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		latencies := []float64{}
 		failures := []string{}
 		samples := []sample{}
 		jobs := make(chan int)
-		start := time.Now()
 		for i := 0; i < *concurrency; i++ {
 			wg.Add(1)
 			go func() {
@@ -365,7 +364,7 @@ func main() {
 		wg.Wait()
 		return latencies, failures, time.Since(start).Seconds(), samples
 	}
-	_, warmupErrors, _, _ := run(*warmup)
+	_, warmupErrors, _, _ := run(*warmup, time.Now())
 	if len(warmupErrors) != 0 {
 		panic(fmt.Sprintf("warmup failed: %s", warmupErrors[0]))
 	}
@@ -393,14 +392,15 @@ func main() {
 			}
 		}
 	}
-	measuredStartUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	measurementStart := time.Now()
+	measuredStartUTC = measurementStart.UTC().Format(time.RFC3339Nano)
 	cpuStart := processCPUSeconds()
 	if backlog != nil {
 		if err = w.Start(); err != nil {
 			panic(err)
 		}
 	}
-	latencies, failures, seconds, samples := run(*n)
+	latencies, failures, seconds, samples := run(*n, measurementStart)
 	cpuSeconds := processCPUSeconds() - cpuStart
 	measuredEndUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	if *measurementEndFile != "" {
