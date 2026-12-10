@@ -2,6 +2,11 @@ name: Co-located History benchmark
 on:
   workflow_dispatch:
     inputs:
+      shape:
+        description: Workload cells to run on the immutable binary set
+        type: choice
+        options: [all, echo, activities, profile]
+        default: all
       artifact_run_id:
         description: Reuse a completed immutable binary build
         default: ""
@@ -89,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: [echo, activities, profile]
+        shape: ${{ fromJSON(inputs.shape == 'all' && '["echo","activities","profile"]' || format('["{0}"]', inputs.shape)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -135,6 +140,15 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
           DOCKER
           docker image inspect cadence-local-history-ci --format '{{.Id}}' > out/image.txt
+      - name: Install and verify perf on the diagnostic runner
+        if: matrix.shape == 'profile'
+        run: |
+          if ! sudo perf stat -e task-clock -- true > out/perf-preflight.log 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 ||
+              sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
+            sudo perf stat -e task-clock -- true > out/perf-preflight.log 2>&1
+          fi
       - name: Measure alternating cells
         env:
           SHAPE: ${{ matrix.shape }}
