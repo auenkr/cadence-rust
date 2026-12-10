@@ -1,0 +1,282 @@
+{
+  "files": {
+    "1-shared/db-after.txt": "cadence.db 2049 8780941 wal 0.1\ncadence_visibility.db 2049 8780942 wal 0.1",
+    "1-shared/db-before.txt": "cadence.db 2049 8780941 wal 0.1\ncadence_visibility.db 2049 8780942 wal 0.1",
+    "1-shared/initial-binaries.sha256": "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  server\n9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker",
+    "1-shared/perf-stat.csv": "# started on Thu Dec 10 21:00:20 2026\n\n73868.80,msec,task-clock,system.slice/docker-ea0eb58714cee411a9c49b446c116cc51e7dbaf784dccfd8facafef30c7b29c0.scope,73885231311,100.00,,\n810601,,context-switches,system.slice/docker-ea0eb58714cee411a9c49b446c116cc51e7dbaf784dccfd8facafef30c7b29c0.scope,73885231311,100.00,,\n178326,,cpu-migrations,system.slice/docker-ea0eb58714cee411a9c49b446c116cc51e7dbaf784dccfd8facafef30c7b29c0.scope,73885231311,100.00,,",
+    "2-shared-one/db-after.txt": "cadence.db 2049 8781045 wal 0.1\ncadence_visibility.db 2049 8781046 wal 0.1",
+    "2-shared-one/db-before.txt": "cadence.db 2049 8781045 wal 0.1\ncadence_visibility.db 2049 8781046 wal 0.1",
+    "2-shared-one/initial-binaries.sha256": "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  server\n9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker",
+    "2-shared-one/perf-stat.csv": "# started on Thu Dec 10 21:01:16 2026\n\n71977.18,msec,task-clock,system.slice/docker-e93e53d313b0edad08f8ea6a49bae8a14589aa76ad7b689825aadc06afa62083.scope,71995759695,100.00,,\n490533,,context-switches,system.slice/docker-e93e53d313b0edad08f8ea6a49bae8a14589aa76ad7b689825aadc06afa62083.scope,71995759695,100.00,,\n126955,,cpu-migrations,system.slice/docker-e93e53d313b0edad08f8ea6a49bae8a14589aa76ad7b689825aadc06afa62083.scope,71995759695,100.00,,",
+    "3-shared-one/db-after.txt": "cadence.db 2049 8781142 wal 0.1\ncadence_visibility.db 2049 8781143 wal 0.1",
+    "3-shared-one/db-before.txt": "cadence.db 2049 8781142 wal 0.1\ncadence_visibility.db 2049 8781143 wal 0.1",
+    "3-shared-one/initial-binaries.sha256": "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  server\n9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker",
+    "3-shared-one/perf-stat.csv": "# started on Thu Dec 10 21:02:15 2026\n\n69145.82,msec,task-clock,system.slice/docker-47b8c4346adbbe3c7ca694decc6525e4ef140f0eaeceef9174158e8f1b7e9aa6.scope,69164603100,100.00,,\n494724,,context-switches,system.slice/docker-47b8c4346adbbe3c7ca694decc6525e4ef140f0eaeceef9174158e8f1b7e9aa6.scope,69164603100,100.00,,\n126447,,cpu-migrations,system.slice/docker-47b8c4346adbbe3c7ca694decc6525e4ef140f0eaeceef9174158e8f1b7e9aa6.scope,69164603100,100.00,,",
+    "4-shared/db-after.txt": "cadence.db 2049 8781243 wal 0.1\ncadence_visibility.db 2049 8781244 wal 0.1",
+    "4-shared/db-before.txt": "cadence.db 2049 8781243 wal 0.1\ncadence_visibility.db 2049 8781244 wal 0.1",
+    "4-shared/initial-binaries.sha256": "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  server\n9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker",
+    "4-shared/perf-stat.csv": "# started on Thu Dec 10 21:03:11 2026\n\n75447.59,msec,task-clock,system.slice/docker-1d7fe59352b31b921061b95937d4375b2533b2baee8c8b0b6b548d461e775254.scope,75462698617,100.00,,\n792240,,context-switches,system.slice/docker-1d7fe59352b31b921061b95937d4375b2533b2baee8c8b0b6b548d461e775254.scope,75462698617,100.00,,\n179044,,cpu-migrations,system.slice/docker-1d7fe59352b31b921061b95937d4375b2533b2baee8c8b0b6b548d461e775254.scope,75462698617,100.00,,",
+    "cpu-affinity.txt": "server=0,1\ndriver=2,3",
+    "cpu.txt": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           48 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               AuthenticAMD\nModel name:                              AMD EPYC 7763 64-Core Processor\nCPU family:                              25\nModel:                                   1\nThread(s) per core:                      2\nCore(s) per socket:                      2\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                4890.86\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl tsc_reliable nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves user_shstk clzero xsaveerptr rdpru arat npt nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload umip vaes vpclmulqdq rdpid fsrm\nVirtualization:                          AMD-V\nHypervisor vendor:                       Microsoft\nVirtualization type:                     full\nL1d cache:                               64 KiB (2 instances)\nL1i cache:                               64 KiB (2 instances)\nL2 cache:                                1 MiB (2 instances)\nL3 cache:                                32 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode\nVulnerability Spec store bypass:         Vulnerable\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Vulnerable: No microcode\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected",
+    "filesystem.txt": "TARGET SOURCE    FSTYPE OPTIONS\n/      /dev/sda1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "go-binaries.sha256": "72dfa71a39c3ccccf1f621b85d5e395eb0232b2892e3f16f16ab923115300aef  cadence-sql-tool\n411d3ea7c0f035bfbb22a1d8f153bfa2e861d8429c0f6d83888787bed5bc95fb  cadence-cli\ne5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970  sdk\n4c3cab8b9f642194c84736a91b41f8aa9ad21d4726d326e016f0d244a99fe811  signalcounter",
+    "go-head.txt": "1942827eba428917911824b8b701d0ff9861fb73",
+    "harness-head.txt": "85e8d13a7f92ea2b52dc4f534693e4ab0ef36dae",
+    "head.txt": "694646f738ce168c4f660e59ce9cad4d211eec83",
+    "profile.txt": "lto=fat codegen_units=1 debug=line-tables-only rustflags=-C force-frame-pointers=yes",
+    "runner.exit": "0",
+    "rust-binaries.sha256": "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server\n9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker"
+  },
+  "results": {
+    "1-shared/resources.json": {
+      "cpuset_effective": "0-1",
+      "measurement_markers_ns": {
+        "load_finished": 1796936466517251945,
+        "sampler_ready": 1796936420489703933,
+        "warmup_finished": 1796936420404702685
+      },
+      "memory_limit_bytes": 939524096,
+      "memory_peak_sample_bytes": 449384448,
+      "processes": {
+        "server": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 808697,
+          "migrations_observed": 185312,
+          "runnable_average": 3.675675675675676,
+          "samples": 370,
+          "system_cpu_seconds": 28.01,
+          "threads": 129,
+          "tokio_threads": 109,
+          "user_cpu_seconds": 45.95
+        },
+        "worker": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 2506,
+          "migrations_observed": 297,
+          "runnable_average": 0.010810810810810811,
+          "samples": 370,
+          "system_cpu_seconds": 0.1,
+          "threads": 7,
+          "tokio_threads": 3,
+          "user_cpu_seconds": 0.06
+        }
+      },
+      "sdk_mask": "2,3",
+      "stack_cpu": {
+        "nr_throttled": 0,
+        "system_usec": 28100663,
+        "usage_usec": 74108949,
+        "user_usec": 46008286
+      },
+      "stack_perf": {
+        "context-switches": 810601,
+        "cpu-migrations": 178326
+      }
+    },
+    "2-shared-one/resources.json": {
+      "cpuset_effective": "0-1",
+      "measurement_markers_ns": {
+        "load_finished": 1796936525199229058,
+        "sampler_ready": 1796936476382384290,
+        "warmup_finished": 1796936476281382863
+      },
+      "memory_limit_bytes": 939524096,
+      "memory_peak_sample_bytes": 457236480,
+      "processes": {
+        "server": {
+          "configured_async_workers": 1,
+          "context_switches_observed": 488160,
+          "migrations_observed": 132130,
+          "runnable_average": 2.2846153846153845,
+          "samples": 390,
+          "system_cpu_seconds": 25.76,
+          "threads": 150,
+          "tokio_threads": 130,
+          "user_cpu_seconds": 46.45
+        },
+        "worker": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 2689,
+          "migrations_observed": 735,
+          "runnable_average": 0.01282051282051282,
+          "samples": 390,
+          "system_cpu_seconds": 0.09,
+          "threads": 7,
+          "tokio_threads": 3,
+          "user_cpu_seconds": 0.08
+        }
+      },
+      "sdk_mask": "2,3",
+      "stack_cpu": {
+        "nr_throttled": 0,
+        "system_usec": 25853146,
+        "usage_usec": 72381065,
+        "user_usec": 46527920
+      },
+      "stack_perf": {
+        "context-switches": 490533,
+        "cpu-migrations": 126955
+      }
+    },
+    "3-shared-one/resources.json": {
+      "cpuset_effective": "0-1",
+      "measurement_markers_ns": {
+        "load_finished": 1796936582287935289,
+        "sampler_ready": 1796936535180397195,
+        "warmup_finished": 1796936535084395543
+      },
+      "memory_limit_bytes": 939524096,
+      "memory_peak_sample_bytes": 425852928,
+      "processes": {
+        "server": {
+          "configured_async_workers": 1,
+          "context_switches_observed": 492624,
+          "migrations_observed": 131408,
+          "runnable_average": 2.225806451612903,
+          "samples": 403,
+          "system_cpu_seconds": 25.24,
+          "threads": 97,
+          "tokio_threads": 77,
+          "user_cpu_seconds": 44.18
+        },
+        "worker": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 2641,
+          "migrations_observed": 714,
+          "runnable_average": 0.004962779156327543,
+          "samples": 403,
+          "system_cpu_seconds": 0.1,
+          "threads": 7,
+          "tokio_threads": 3,
+          "user_cpu_seconds": 0.07
+        }
+      },
+      "sdk_mask": "2,3",
+      "stack_cpu": {
+        "nr_throttled": 0,
+        "system_usec": 25335314,
+        "usage_usec": 69585252,
+        "user_usec": 44249938
+      },
+      "stack_perf": {
+        "context-switches": 494724,
+        "cpu-migrations": 126447
+      }
+    },
+    "4-shared/resources.json": {
+      "cpuset_effective": "0-1",
+      "measurement_markers_ns": {
+        "load_finished": 1796936637603987204,
+        "sampler_ready": 1796936591961027527,
+        "warmup_finished": 1796936591879027147
+      },
+      "memory_limit_bytes": 939524096,
+      "memory_peak_sample_bytes": 451784704,
+      "processes": {
+        "server": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 790308,
+          "migrations_observed": 185800,
+          "runnable_average": 3.652054794520548,
+          "samples": 365,
+          "system_cpu_seconds": 28.57,
+          "threads": 145,
+          "tokio_threads": 125,
+          "user_cpu_seconds": 46.99
+        },
+        "worker": {
+          "configured_async_workers": 2,
+          "context_switches_observed": 2475,
+          "migrations_observed": 279,
+          "runnable_average": 0.010958904109589041,
+          "samples": 365,
+          "system_cpu_seconds": 0.1,
+          "threads": 8,
+          "tokio_threads": 4,
+          "user_cpu_seconds": 0.07
+        }
+      },
+      "sdk_mask": "2,3",
+      "stack_cpu": {
+        "nr_throttled": 0,
+        "system_usec": 28658045,
+        "usage_usec": 75711588,
+        "user_usec": 47053543
+      },
+      "stack_perf": {
+        "context-switches": 792240,
+        "cpu-migrations": 179044
+      }
+    },
+    "report.json": {
+      "1-shared": {
+        "context_switches_per_success": 135.10016666666667,
+        "errors": 0,
+        "full_workflows_per_second": 130.39868372877217,
+        "middle_half_completed": 3000,
+        "middle_half_elapsed_ns": 23512211968.0,
+        "middle_half_workflows_per_second": 127.59326957765542,
+        "migrations_per_success": 29.721,
+        "p95_ms": 1564.2052070000002,
+        "p99_ms": 1687.793333,
+        "peak_memory_mib": 428.56640625,
+        "peak_tokio_threads": 112,
+        "perf_cgroup_counts": true,
+        "runnable_average": 3.6864864864864866,
+        "stack_cpu_ms_per_success": 12.351491499999998,
+        "successful": 6000
+      },
+      "2-shared-one": {
+        "context_switches_per_success": 81.7555,
+        "errors": 0,
+        "full_workflows_per_second": 123.15793284851817,
+        "middle_half_completed": 3000,
+        "middle_half_elapsed_ns": 24586185984.0,
+        "middle_half_workflows_per_second": 122.01973913124695,
+        "migrations_per_success": 21.159166666666668,
+        "p95_ms": 1918.695324,
+        "p99_ms": 2162.6585170000003,
+        "peak_memory_mib": 436.0546875,
+        "peak_tokio_threads": 133,
+        "perf_cgroup_counts": true,
+        "runnable_average": 2.2974358974358973,
+        "stack_cpu_ms_per_success": 12.063510833333334,
+        "successful": 6000
+      },
+      "3-shared-one": {
+        "context_switches_per_success": 82.454,
+        "errors": 0,
+        "full_workflows_per_second": 127.38064679462909,
+        "middle_half_completed": 3000,
+        "middle_half_elapsed_ns": 24353353216.0,
+        "middle_half_workflows_per_second": 123.1863215464316,
+        "migrations_per_success": 21.0745,
+        "p95_ms": 1395.7022809999999,
+        "p99_ms": 1435.88725,
+        "peak_memory_mib": 406.125,
+        "peak_tokio_threads": 80,
+        "perf_cgroup_counts": true,
+        "runnable_average": 2.2307692307692304,
+        "stack_cpu_ms_per_success": 11.597541999999999,
+        "successful": 6000
+      },
+      "4-shared": {
+        "context_switches_per_success": 132.04,
+        "errors": 0,
+        "full_workflows_per_second": 131.51003815606163,
+        "middle_half_completed": 3000,
+        "middle_half_elapsed_ns": 22932669440.0,
+        "middle_half_workflows_per_second": 130.8177405098462,
+        "migrations_per_success": 29.840666666666667,
+        "p95_ms": 1858.816179,
+        "p99_ms": 1939.0832630000002,
+        "peak_memory_mib": 430.85546875,
+        "peak_tokio_threads": 129,
+        "perf_cgroup_counts": true,
+        "runnable_average": 3.663013698630137,
+        "stack_cpu_ms_per_success": 12.618598,
+        "successful": 6000
+      }
+    }
+  }
+}
