@@ -249,6 +249,23 @@ if [[ "$shape" == mixed ]]; then
 fi
 
 if [[ "$shape" == metadata ]]; then
+    cell=$out/bootstrap-rejection
+    work=$data/invalid-bootstrap
+    mkdir -p "$cell" "$work"
+    cp -r "$root/go/config" "$work/config"
+    sed -i 's/^  bootstrapHosts:.*/  bootstrapHosts: ["127.0.0.1:17934"]/' "$work/config/development.yaml"
+    status=0
+    timeout 15 docker run --rm --name "$container" --network host --cpuset-cpus "$server_cpus" \
+        --memory 896m --memory-swap 896m --pids-limit 2048 --user "$(id -u):$(id -g)" \
+        -e CADENCE_COLOCATED_HISTORY=1 -e CADENCE_LOCAL_HISTORY=1 \
+        -v "$binaries:/binaries:ro" -v "$work:/work" -w /work \
+        --entrypoint /binaries/cadence-server cadence-local-history-ci \
+        --root /work --env development --zone sqlite start --services frontend,matching,history \
+        > "$cell/startup.log" 2>&1 || status=$?
+    echo "$status" > "$cell/startup.exit"
+    test "$status" = 1
+    grep -q 'requires its advertised TChannel address as the only bootstrap host' "$cell/startup.log"
+
     for opt_in in 0 1; do
         cell=$out/metadata-$opt_in
         work=$data/metadata-$opt_in

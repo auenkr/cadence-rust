@@ -51,7 +51,10 @@ a controlled handler for post-cancellation commit timing.
 | [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact feature build, role aliases and invalid-topology rejection passed on `t3/frontend-metadata-parity-compact` |
 | [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Expected differential failure. Wire persisted zero oversized runs and typed persisted one |
 | [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Passed fresh Clippy and workspace tests with the multiplexed-connection differential |
-| [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Independent thin-LTO paired replay and expanded durable metadata gate |
+| [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Repeated the overly narrow allowlist on thin LTO |
+| [48636367578](https://github.com/auenkr/cadence-rust/actions/runs/48636367578) | harness `1015bbc7b`, binary `7f5c5ec4d` | Rejected oversized starts without rows in both arms. SIGTERM tore down Matching before History. The typed Frontend count exposed the missing default headers |
+| [48637002116](https://github.com/auenkr/cadence-rust/actions/runs/48637002116) | `65e5cc354` | Fresh thin-LTO benchmark after adding the bounded SDK defaults |
+| [48637009285](https://github.com/auenkr/cadence-rust/actions/runs/48637009285) | `65e5cc354` | Fresh opt-in workspace gate for the same runtime source |
 
 The fat-LTO release archive contains the same Rust server, Worker and
 Go SDK executables for all four jobs. Its source is
@@ -73,6 +76,18 @@ treats this historical divergence as an expected failing comparison.
 Both live role hashes matched [the manifest](original-binaries.sha256).
 [Wire results](original-wire.json) · [Typed results](original-typed.json) ·
 [Hosted artifact, ZIP SHA-256 `c79d21b587eb56c69d517fead0e156e0b0bc66b853c3634ccfea2aff018e2fc8`](https://github.com/auenkr/cadence-rust/actions/runs/48630070312/artifacts/16448880576)
+
+## Live SDK defaults
+
+The first guarded executable rejected the oversized TChannel probe in
+both modes and produced identical SQLite row counts. The typed
+Frontend counters stayed at zero, although Matching recorded 12,400
+typed decision starts in the first echo cell. The benchmark stopped
+at its route coverage assertion. Source inspection found that the
+TChannel entry point forwards `as` and `cn` as gRPC metadata. The
+Go SDK also supplies `cadence-client-feature-flags`. These known
+fields use the same byte budget and deadline check in the follow-up
+candidate. This keeps the wire path for other metadata.
 
 ## Transport boundary and compact results
 
