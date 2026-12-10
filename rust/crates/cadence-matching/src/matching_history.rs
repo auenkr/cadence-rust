@@ -298,7 +298,9 @@ impl MatchingHistoryClient {
                 None => {
                     let channel = crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref())
                         .map_err(|error| {
-                            Status::unavailable(format!("Invalid resolved History endpoint: {error}"))
+                            Status::unavailable(format!(
+                                "Invalid resolved History endpoint: {error}"
+                            ))
                         })?;
                     if peers.len() == MAX_CACHED_HISTORY_PEERS {
                         peers.pop_back();
