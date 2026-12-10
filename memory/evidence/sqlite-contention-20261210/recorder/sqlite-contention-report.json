@@ -1,0 +1,1932 @@
+{
+  "measurement": [
+    {
+      "repetition": 1,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 60.31696114,
+      "full_workflows_per_second": 99.47450744531989,
+      "middle_half_workflows_per_second": 98.1112142930836,
+      "latency_ms": {
+        "p50": 1056.2050789999998,
+        "p95": 1902.31891,
+        "p99": 1956.410604
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.643363,
+        "matching": 3.011900333333333,
+        "history": 9.166152833333333,
+        "worker": 0.04343916666666667,
+        "sdk": 2.4641488333333332
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 604,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 604,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 604,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 398,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 369819648,
+      "process_rss_high_water_bytes": {
+        "frontend": 68505600,
+        "matching": 59682816,
+        "history": 179179520,
+        "worker": 86339584
+      }
+    },
+    {
+      "repetition": 1,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 61.018526607,
+      "full_workflows_per_second": 98.3307912143471,
+      "middle_half_workflows_per_second": 97.64128324723876,
+      "latency_ms": {
+        "p50": 1083.744908,
+        "p95": 2029.721773,
+        "p99": 2091.416755
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.715842166666667,
+        "matching": 3.0417816666666666,
+        "history": 9.329480166666666,
+        "worker": 0.04310783333333333,
+        "sdk": 2.5295501666666667
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 611,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 611,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 611,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 409,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 372940800,
+      "process_rss_high_water_bytes": {
+        "frontend": 67989504,
+        "matching": 60948480,
+        "history": 182767616,
+        "worker": 86274048
+      }
+    },
+    {
+      "repetition": 1,
+      "database": "sqlite",
+      "arm": "sampled",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 61.045970211,
+      "full_workflows_per_second": 98.28658598203175,
+      "middle_half_workflows_per_second": 98.26808076825645,
+      "latency_ms": {
+        "p50": 1098.844728,
+        "p95": 2072.2099900000003,
+        "p99": 2110.1253930000003
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.739605166666667,
+        "matching": 3.0330586666666663,
+        "history": 9.409697166666666,
+        "worker": 0.04478916666666667,
+        "sdk": 2.5850911666666665
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 612,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 612,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 612,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 397,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 369852416,
+      "process_rss_high_water_bytes": {
+        "frontend": 68886528,
+        "matching": 58417152,
+        "history": 180023296,
+        "worker": 85663744
+      }
+    },
+    {
+      "repetition": 2,
+      "database": "sqlite",
+      "arm": "sampled",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 62.041838388,
+      "full_workflows_per_second": 96.70893313117084,
+      "middle_half_workflows_per_second": 96.10394269691808,
+      "latency_ms": {
+        "p50": 1078.177087,
+        "p95": 1987.940504,
+        "p99": 2055.427591
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.813478333333334,
+        "matching": 3.124337666666667,
+        "history": 9.568257666666668,
+        "worker": 0.045550333333333325,
+        "sdk": 2.5451018333333333
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 622,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 622,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 622,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 418,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 372510720,
+      "process_rss_high_water_bytes": {
+        "frontend": 68198400,
+        "matching": 59396096,
+        "history": 180883456,
+        "worker": 86028288
+      }
+    },
+    {
+      "repetition": 2,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 60.830783681,
+      "full_workflows_per_second": 98.6342709550535,
+      "middle_half_workflows_per_second": 97.91755838065538,
+      "latency_ms": {
+        "p50": 1083.972865,
+        "p95": 2054.808862,
+        "p99": 2194.228022
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.729583666666667,
+        "matching": 3.0372836666666667,
+        "history": 9.366742833333333,
+        "worker": 0.04494816666666667,
+        "sdk": 2.4853186666666662
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 609,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 610,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 609,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 410,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 369991680,
+      "process_rss_high_water_bytes": {
+        "frontend": 68091904,
+        "matching": 60489728,
+        "history": 179343360,
+        "worker": 85262336
+      }
+    },
+    {
+      "repetition": 2,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 61.540225357,
+      "full_workflows_per_second": 97.49720553009837,
+      "middle_half_workflows_per_second": 95.59801669362987,
+      "latency_ms": {
+        "p50": 1086.9090919999999,
+        "p95": 2064.4028799999996,
+        "p99": 2350.043456
+      },
+      "cpu_s_per_1000": {
+        "frontend": 4.764210833333333,
+        "matching": 3.0734774999999996,
+        "history": 9.437556333333333,
+        "worker": 0.04617533333333334,
+        "sdk": 2.581395333333333
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 617,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 617,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 617,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 418,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 369139712,
+      "process_rss_high_water_bytes": {
+        "frontend": 67153920,
+        "matching": 58978304,
+        "history": 183746560,
+        "worker": 85921792
+      }
+    }
+  ],
+  "sampling_overhead": [
+    {
+      "repetition": 1,
+      "concurrency": 128,
+      "full_workflows_per_second_disabled_vs_stock_pct": -1.149758124312883,
+      "full_workflows_per_second_sampled_vs_disabled_pct": -0.0449556357367098,
+      "middle_half_workflows_per_second_disabled_vs_stock_pct": -0.478977912189571,
+      "middle_half_workflows_per_second_sampled_vs_disabled_pct": 0.6419390448101359
+    },
+    {
+      "repetition": 2,
+      "concurrency": 128,
+      "full_workflows_per_second_disabled_vs_stock_pct": 1.1662543749565213,
+      "full_workflows_per_second_sampled_vs_disabled_pct": -1.9519968112908903,
+      "middle_half_workflows_per_second_disabled_vs_stock_pct": 2.426349172555664,
+      "middle_half_workflows_per_second_sampled_vs_disabled_pct": -1.8521863838626862
+    }
+  ],
+  "probe": [
+    {
+      "repetition": 1,
+      "concurrency": 128,
+      "role": "history",
+      "sample_rate": 32,
+      "window_seconds": 60.020268621,
+      "successful_sdk_workflows": 5860,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 133156,
+          "successful_calls": 133156,
+          "calls_per_successful_sdk_workflow": 22.722866894197953,
+          "timing_samples": 4139,
+          "sample_mean_us": 887.9160973665137,
+          "sample_p50_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p95_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 20.175999293674998,
+          "estimated_phase_seconds_per_wall_second": 1.969857159545742
+        },
+        "pool_auto_hold": {
+          "calls": 133157,
+          "successful_calls": 133157,
+          "calls_per_successful_sdk_workflow": 22.723037542662116,
+          "timing_samples": 4139,
+          "sample_mean_us": 248.08177893210922,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.637171576324721,
+          "estimated_phase_seconds_per_wall_second": 0.5503778339589925
+        },
+        "pool_tx_wait": {
+          "calls": 41670,
+          "successful_calls": 41670,
+          "calls_per_successful_sdk_workflow": 7.110921501706485,
+          "timing_samples": 1315,
+          "sample_mean_us": 1225.481944486692,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "sample_p99_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 8.71430590900349,
+          "estimated_phase_seconds_per_wall_second": 0.8508097980903314
+        },
+        "pool_tx_hold": {
+          "calls": 41669,
+          "successful_calls": 41669,
+          "calls_per_successful_sdk_workflow": 7.110750853242321,
+          "timing_samples": 1315,
+          "sample_mean_us": 799.299422053232,
+          "sample_p50_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.6836190473611135,
+          "estimated_phase_seconds_per_wall_second": 0.554912671715084
+        },
+        "pool_begin": {
+          "calls": 41670,
+          "successful_calls": 41670,
+          "calls_per_successful_sdk_workflow": 7.110921501706485,
+          "timing_samples": 1315,
+          "sample_mean_us": 45.34046920152092,
+          "sample_p50_us_interval": [
+            8.192,
+            16.383
+          ],
+          "sample_p95_us_interval": [
+            16.384,
+            32.767
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.32241251734255566,
+          "estimated_phase_seconds_per_wall_second": 0.031478322157430856
+        },
+        "pool_commit": {
+          "calls": 41669,
+          "successful_calls": 41669,
+          "calls_per_successful_sdk_workflow": 7.110750853242321,
+          "timing_samples": 1315,
+          "sample_mean_us": 520.9714737642586,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 3.704498351584111,
+          "estimated_phase_seconds_per_wall_second": 0.3616838251318244
+        },
+        "pool_query": {
+          "calls": 192934,
+          "successful_calls": 192934,
+          "calls_per_successful_sdk_workflow": 32.92389078498294,
+          "timing_samples": 6014,
+          "sample_mean_us": 29.55687545726638,
+          "sample_p50_us_interval": [
+            8.192,
+            16.383
+          ],
+          "sample_p95_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p99_us_interval": [
+            131.072,
+            262.143
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.9731273395003809,
+          "estimated_phase_seconds_per_wall_second": 0.09501000812710494
+        },
+        "pool_execute": {
+          "calls": 185256,
+          "successful_calls": 185256,
+          "calls_per_successful_sdk_workflow": 31.613651877133105,
+          "timing_samples": 5760,
+          "sample_mean_us": 157.53141996527776,
+          "sample_p50_us_interval": [
+            16.384,
+            32.767
+          ],
+          "sample_p95_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 4.980143470492748,
+          "estimated_phase_seconds_per_wall_second": 0.4862297588397776
+        },
+        "pool_outcome": {
+          "calls": 41669,
+          "successful_calls": 41669,
+          "calls_per_successful_sdk_workflow": 7.110750853242321,
+          "timing_samples": 1315,
+          "sample_mean_us": 747.6909041825095,
+          "sample_p50_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.316643734877302,
+          "estimated_phase_seconds_per_wall_second": 0.5190835196542295
+        },
+        "matching_wait": {
+          "calls": 65,
+          "successful_calls": 65,
+          "calls_per_successful_sdk_workflow": 0.011092150170648464,
+          "timing_samples": 2,
+          "sample_mean_us": 0.091,
+          "sample_p50_us_interval": [
+            0.032,
+            0.063
+          ],
+          "sample_p95_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p99_us_interval": [
+            0.128,
+            0.255
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.0093856655290104e-06,
+          "estimated_phase_seconds_per_wall_second": 9.855004210911593e-08
+        },
+        "matching_hold": {
+          "calls": 65,
+          "successful_calls": 65,
+          "calls_per_successful_sdk_workflow": 0.011092150170648464,
+          "timing_samples": 2,
+          "sample_mean_us": 45.52,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p99_us_interval": [
+            32.768,
+            65.535
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.000504914675767918,
+          "estimated_phase_seconds_per_wall_second": 4.9296680404472067e-05
+        },
+        "matching_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 41670,
+          "successful_calls": 41670,
+          "calls_per_successful_sdk_workflow": 7.110921501706485,
+          "timing_samples": 1315,
+          "sample_mean_us": 180.53888288973386,
+          "sample_p50_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.2837978242346773,
+          "estimated_phase_seconds_per_wall_second": 0.12534191237163222
+        }
+      }
+    },
+    {
+      "repetition": 1,
+      "concurrency": 128,
+      "role": "matching",
+      "sample_rate": 32,
+      "window_seconds": 60.013381136,
+      "successful_sdk_workflows": 5936,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_auto_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_query": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_execute": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_outcome": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_wait": {
+          "calls": 4112,
+          "successful_calls": 4112,
+          "calls_per_successful_sdk_workflow": 0.692722371967655,
+          "timing_samples": 127,
+          "sample_mean_us": 16349.122417322835,
+          "sample_p50_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p95_us_interval": [
+            8388.608,
+            null
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 11.325402860517435,
+          "estimated_phase_seconds_per_wall_second": 1.1202100282882401
+        },
+        "matching_hold": {
+          "calls": 4112,
+          "successful_calls": 4112,
+          "calls_per_successful_sdk_workflow": 0.692722371967655,
+          "timing_samples": 127,
+          "sample_mean_us": 10694.621771653545,
+          "sample_p50_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p95_us_interval": [
+            8388.608,
+            null
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 7.408403760956767,
+          "estimated_phase_seconds_per_wall_second": 0.7327746561284727
+        },
+        "matching_begin": {
+          "calls": 2005,
+          "successful_calls": 2005,
+          "calls_per_successful_sdk_workflow": 0.3377695417789757,
+          "timing_samples": 60,
+          "sample_mean_us": 20047.72605,
+          "sample_p50_us_interval": [
+            16.384,
+            32.767
+          ],
+          "sample_p95_us_interval": [
+            8388.608,
+            null
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 6.771511241618935,
+          "estimated_phase_seconds_per_wall_second": 0.6697788054827319
+        },
+        "matching_commit": {
+          "calls": 2005,
+          "successful_calls": 2005,
+          "calls_per_successful_sdk_workflow": 0.3377695417789757,
+          "timing_samples": 60,
+          "sample_mean_us": 562.57775,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.19002162883254717,
+          "estimated_phase_seconds_per_wall_second": 0.01879528144221439
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        }
+      }
+    },
+    {
+      "repetition": 1,
+      "concurrency": 128,
+      "role": "frontend",
+      "sample_rate": 32,
+      "window_seconds": 60.018537541,
+      "successful_sdk_workflows": 5937,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 17752,
+          "successful_calls": 17752,
+          "calls_per_successful_sdk_workflow": 2.990062321037561,
+          "timing_samples": 556,
+          "sample_mean_us": 4.102823741007194,
+          "sample_p50_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p95_us_interval": [
+            0.256,
+            0.511
+          ],
+          "sample_p99_us_interval": [
+            65.536,
+            131.071
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.012267698677843981,
+          "estimated_phase_seconds_per_wall_second": 0.0012135138581243442
+        },
+        "pool_auto_hold": {
+          "calls": 17752,
+          "successful_calls": 17752,
+          "calls_per_successful_sdk_workflow": 2.990062321037561,
+          "timing_samples": 556,
+          "sample_mean_us": 232.67325359712228,
+          "sample_p50_us_interval": [
+            131.072,
+            262.143
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.6957075286939727,
+          "estimated_phase_seconds_per_wall_second": 0.06881899771440675
+        },
+        "pool_tx_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_query": {
+          "calls": 17752,
+          "successful_calls": 17752,
+          "calls_per_successful_sdk_workflow": 2.990062321037561,
+          "timing_samples": 556,
+          "sample_mean_us": 228.79247841726618,
+          "sample_p50_us_interval": [
+            131.072,
+            262.143
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.6841037690522671,
+          "estimated_phase_seconds_per_wall_second": 0.06767116033256877
+        },
+        "pool_execute": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_outcome": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_wait": {
+          "calls": 64,
+          "successful_calls": 64,
+          "calls_per_successful_sdk_workflow": 0.01077985514569648,
+          "timing_samples": 2,
+          "sample_mean_us": 0.121,
+          "sample_p50_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p95_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p99_us_interval": [
+            0.128,
+            0.255
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.3043624726292739e-06,
+          "estimated_phase_seconds_per_wall_second": 1.2902680267258932e-07
+        },
+        "matching_hold": {
+          "calls": 64,
+          "successful_calls": 64,
+          "calls_per_successful_sdk_workflow": 0.01077985514569648,
+          "timing_samples": 2,
+          "sample_mean_us": 87.092,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p99_us_interval": [
+            65.536,
+            131.071
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.0009388391443489978,
+          "estimated_phase_seconds_per_wall_second": 9.286944048232353e-05
+        },
+        "matching_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        }
+      }
+    },
+    {
+      "repetition": 2,
+      "concurrency": 128,
+      "role": "history",
+      "sample_rate": 32,
+      "window_seconds": 61.018966036,
+      "successful_sdk_workflows": 5937,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 134021,
+          "successful_calls": 134021,
+          "calls_per_successful_sdk_workflow": 22.573858851271687,
+          "timing_samples": 4164,
+          "sample_mean_us": 900.9145583573487,
+          "sample_p50_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p95_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 20.33711807741456,
+          "estimated_phase_seconds_per_wall_second": 1.9787531298772763
+        },
+        "pool_auto_hold": {
+          "calls": 134022,
+          "successful_calls": 134022,
+          "calls_per_successful_sdk_workflow": 22.574027286508336,
+          "timing_samples": 4164,
+          "sample_mean_us": 251.25956988472623,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.671940386574159,
+          "estimated_phase_seconds_per_wall_second": 0.5518662845782013
+        },
+        "pool_tx_wait": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 1120.2724138719511,
+          "sample_p50_us_interval": [
+            131.072,
+            262.143
+          ],
+          "sample_p95_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "sample_p99_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 7.85492673819464,
+          "estimated_phase_seconds_per_wall_second": 0.7642656549956618
+        },
+        "pool_tx_hold": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 828.5246013719511,
+          "sample_p50_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.809301348477613,
+          "estimated_phase_seconds_per_wall_second": 0.5652311788692594
+        },
+        "pool_begin": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 38.255016768292684,
+          "sample_p50_us_interval": [
+            8.192,
+            16.383
+          ],
+          "sample_p95_us_interval": [
+            16.384,
+            32.767
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.26822971838141957,
+          "estimated_phase_seconds_per_wall_second": 0.026098112463769967
+        },
+        "pool_commit": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 550.5443917682926,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 3.8602091865471597,
+          "estimated_phase_seconds_per_wall_second": 0.3755891557882065
+        },
+        "pool_query": {
+          "calls": 193811,
+          "successful_calls": 193811,
+          "calls_per_successful_sdk_workflow": 32.64460165066532,
+          "timing_samples": 6018,
+          "sample_mean_us": 31.211405782652044,
+          "sample_p50_us_interval": [
+            8.192,
+            16.383
+          ],
+          "sample_p95_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p99_us_interval": [
+            262.144,
+            524.287
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.018883908731948,
+          "estimated_phase_seconds_per_wall_second": 0.09913497653455347
+        },
+        "pool_execute": {
+          "calls": 185131,
+          "successful_calls": 185131,
+          "calls_per_successful_sdk_workflow": 31.182583796530235,
+          "timing_samples": 5775,
+          "sample_mean_us": 151.88671896103895,
+          "sample_p50_us_interval": [
+            16.384,
+            32.767
+          ],
+          "sample_p95_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p99_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 4.736220341582635,
+          "estimated_phase_seconds_per_wall_second": 0.4608229538236764
+        },
+        "pool_outcome": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 775.646381859756,
+          "sample_p50_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 5.438539259568457,
+          "estimated_phase_seconds_per_wall_second": 0.5291569110661147
+        },
+        "matching_wait": {
+          "calls": 66,
+          "successful_calls": 66,
+          "calls_per_successful_sdk_workflow": 0.011116725618999495,
+          "timing_samples": 2,
+          "sample_mean_us": 0.1305,
+          "sample_p50_us_interval": [
+            0.032,
+            0.063
+          ],
+          "sample_p95_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p99_us_interval": [
+            0.128,
+            0.255
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.4507326932794339e-06,
+          "estimated_phase_seconds_per_wall_second": 1.4115283426661963e-07
+        },
+        "matching_hold": {
+          "calls": 66,
+          "successful_calls": 66,
+          "calls_per_successful_sdk_workflow": 0.011116725618999495,
+          "timing_samples": 2,
+          "sample_mean_us": 55.9895,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p99_us_interval": [
+            65.536,
+            131.071
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.0006224199090449723,
+          "estimated_phase_seconds_per_wall_second": 6.0559974054949424e-05
+        },
+        "matching_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 41628,
+          "successful_calls": 41628,
+          "calls_per_successful_sdk_workflow": 7.011622031328954,
+          "timing_samples": 1312,
+          "sample_mean_us": 185.98530716463415,
+          "sample_p50_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 1.3040586772190317,
+          "estimated_phase_seconds_per_wall_second": 0.12688180199713062
+        }
+      }
+    },
+    {
+      "repetition": 2,
+      "concurrency": 128,
+      "role": "matching",
+      "sample_rate": 32,
+      "window_seconds": 61.016534989,
+      "successful_sdk_workflows": 5912,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_auto_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_query": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_execute": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_outcome": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_wait": {
+          "calls": 4234,
+          "successful_calls": 4234,
+          "calls_per_successful_sdk_workflow": 0.7161705006765899,
+          "timing_samples": 131,
+          "sample_mean_us": 3285.9891526717556,
+          "sample_p50_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p95_us_interval": [
+            4194.304,
+            8388.607
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 2.353328496686775,
+          "estimated_phase_seconds_per_wall_second": 0.22801816056779386
+        },
+        "matching_hold": {
+          "calls": 4233,
+          "successful_calls": 4233,
+          "calls_per_successful_sdk_workflow": 0.7160013531799729,
+          "timing_samples": 131,
+          "sample_mean_us": 6983.138671755725,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            8388.608,
+            null
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 4.999936738420498,
+          "estimated_phase_seconds_per_wall_second": 0.4844527143809619
+        },
+        "matching_begin": {
+          "calls": 2046,
+          "successful_calls": 2046,
+          "calls_per_successful_sdk_workflow": 0.34607577807848444,
+          "timing_samples": 63,
+          "sample_mean_us": 26857.408269841268,
+          "sample_p50_us_interval": [
+            65.536,
+            131.071
+          ],
+          "sample_p95_us_interval": [
+            8388.608,
+            null
+          ],
+          "sample_p99_us_interval": [
+            8388.608,
+            null
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 9.29469846415684,
+          "estimated_phase_seconds_per_wall_second": 0.9005797744824681
+        },
+        "matching_commit": {
+          "calls": 2046,
+          "successful_calls": 2046,
+          "calls_per_successful_sdk_workflow": 0.34607577807848444,
+          "timing_samples": 63,
+          "sample_mean_us": 511.14014285714285,
+          "sample_p50_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p95_us_interval": [
+            1048.576,
+            2097.151
+          ],
+          "sample_p99_us_interval": [
+            2097.152,
+            4194.303
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.1768932226464334,
+          "estimated_phase_seconds_per_wall_second": 0.0171394972276654
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        }
+      }
+    },
+    {
+      "repetition": 2,
+      "concurrency": 128,
+      "role": "frontend",
+      "sample_rate": 32,
+      "window_seconds": 61.023098425,
+      "successful_sdk_workflows": 5914,
+      "metrics": {
+        "pool_auto_wait": {
+          "calls": 17733,
+          "successful_calls": 17733,
+          "calls_per_successful_sdk_workflow": 2.998478187352046,
+          "timing_samples": 556,
+          "sample_mean_us": 3.0596456834532373,
+          "sample_p50_us_interval": [
+            0.032,
+            0.063
+          ],
+          "sample_p95_us_interval": [
+            0.128,
+            0.255
+          ],
+          "sample_p99_us_interval": [
+            65.536,
+            131.071
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.009174280842860375,
+          "estimated_phase_seconds_per_wall_second": 0.0008891173720285616
+        },
+        "pool_auto_hold": {
+          "calls": 17733,
+          "successful_calls": 17733,
+          "calls_per_successful_sdk_workflow": 2.998478187352046,
+          "timing_samples": 556,
+          "sample_mean_us": 238.13937589928057,
+          "sample_p50_us_interval": [
+            131.072,
+            262.143
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.7140557241836223,
+          "estimated_phase_seconds_per_wall_second": 0.06920208350305415
+        },
+        "pool_tx_wait": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_tx_hold": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_query": {
+          "calls": 17733,
+          "successful_calls": 17733,
+          "calls_per_successful_sdk_workflow": 2.998478187352046,
+          "timing_samples": 556,
+          "sample_mean_us": 236.0609892086331,
+          "sample_p50_us_interval": [
+            131.072,
+            262.143
+          ],
+          "sample_p95_us_interval": [
+            262.144,
+            524.287
+          ],
+          "sample_p99_us_interval": [
+            524.288,
+            1048.575
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.7078237270268329,
+          "estimated_phase_seconds_per_wall_second": 0.06859811497086712
+        },
+        "pool_execute": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_outcome": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_wait": {
+          "calls": 66,
+          "successful_calls": 66,
+          "calls_per_successful_sdk_workflow": 0.011159959418329387,
+          "timing_samples": 2,
+          "sample_mean_us": 0.0745,
+          "sample_p50_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p95_us_interval": [
+            0.064,
+            0.127
+          ],
+          "sample_p99_us_interval": [
+            0.064,
+            0.127
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 8.314169766655394e-07,
+          "estimated_phase_seconds_per_wall_second": 8.057604623343082e-08
+        },
+        "matching_hold": {
+          "calls": 66,
+          "successful_calls": 66,
+          "calls_per_successful_sdk_workflow": 0.011159959418329387,
+          "timing_samples": 2,
+          "sample_mean_us": 58.404,
+          "sample_p50_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p95_us_interval": [
+            32.768,
+            65.535
+          ],
+          "sample_p99_us_interval": [
+            32.768,
+            65.535
+          ],
+          "estimated_ms_per_successful_sdk_workflow": 0.0006517862698681095,
+          "estimated_phase_seconds_per_wall_second": 6.316729401633951e-05
+        },
+        "matching_begin": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_commit": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "matching_busy": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        },
+        "pool_body": {
+          "calls": 0,
+          "successful_calls": 0,
+          "calls_per_successful_sdk_workflow": 0.0,
+          "timing_samples": 0,
+          "sample_mean_us": null,
+          "sample_p50_us_interval": null,
+          "sample_p95_us_interval": null,
+          "sample_p99_us_interval": null,
+          "estimated_ms_per_successful_sdk_workflow": null,
+          "estimated_phase_seconds_per_wall_second": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+18628 /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history --root /tmp/cadence-sqlite --env development --zone sqlite start --services history
+18641 /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server --root /tmp/cadence-sqlite --env development --zone sqlite start --services matching
+18656 /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server --root /tmp/cadence-sqlite --env development --zone sqlite start --services frontend
+18681 /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker --root /tmp/cadence-sqlite --env development --zone sqlite start --services worker

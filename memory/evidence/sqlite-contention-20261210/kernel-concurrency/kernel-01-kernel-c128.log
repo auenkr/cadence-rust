@@ -1,0 +1,147 @@
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:38:3-27: WARNING: Return value discarded.
+  delete(@sync_start[tid]);
+  ~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:32-40: WARNING: expanded from
+/@sync_start[tid]/
+{
+  $duration = nsecs - @sync_start[tid];
+  @sync_calls[pid, @sync_file[tid], args->ret] = count();
+  @sync_ns[pid, @sync_file[tid]] = sum($duration);
+  @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
+  delete(@sync_start[tid]);
+  delete(@sync_file[tid]);
+}
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:39:3-26: WARNING: Return value discarded.
+  delete(@sync_file[tid]);
+  ~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:32-40: WARNING: expanded from
+/@sync_start[tid]/
+{
+  $duration = nsecs - @sync_start[tid];
+  @sync_calls[pid, @sync_file[tid], args->ret] = count();
+  @sync_ns[pid, @sync_file[tid]] = sum($duration);
+  @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
+  delete(@sync_start[tid]);
+  delete(@sync_file[tid]);
+}
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:38:3-27: WARNING: Return value discarded.
+  delete(@sync_start[tid]);
+  ~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:32-40: WARNING: expanded from
+/@sync_start[tid]/
+{
+  $duration = nsecs - @sync_start[tid];
+  @sync_calls[pid, @sync_file[tid], args->ret] = count();
+  @sync_ns[pid, @sync_file[tid]] = sum($duration);
+  @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
+  delete(@sync_start[tid]);
+  delete(@sync_file[tid]);
+}
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:39:3-26: WARNING: Return value discarded.
+  delete(@sync_file[tid]);
+  ~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:32-40: WARNING: expanded from
+/@sync_start[tid]/
+{
+  $duration = nsecs - @sync_start[tid];
+  @sync_calls[pid, @sync_file[tid], args->ret] = count();
+  @sync_ns[pid, @sync_file[tid]] = sum($duration);
+  @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
+  delete(@sync_start[tid]);
+  delete(@sync_file[tid]);
+}
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:59:5-33: WARNING: Return value discarded.
+    delete(@wal_write_lock[tid]);
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/kernel-01-kernel-c128.bt:61:3-27: WARNING: Return value discarded.
+  delete(@posix_lock[tid]);
+  ~~~~~~~~~~~~~~~~~~~~~~~~
+Attached 9 probes
+SQLITE_KERNEL_READY
+
+
+@posix_lock_calls[26694, 0]: 14
+@posix_lock_calls[26688, -11]: 94
+@posix_lock_calls[26503, -11]: 282
+@posix_lock_calls[26696, -11]: 555
+@posix_lock_calls[26696, 0]: 3510
+@posix_lock_calls[26688, 0]: 8942
+@posix_lock_calls[26503, 0]: 123364
+@sync_calls[26696, cadence.db, 0]: 15
+@sync_calls[26503, cadence_visibility.db, 0]: 28
+@sync_calls[26503, cadence.db, 0]: 75
+@sync_calls[26696, cadence.db-wal, 0]: 302
+@sync_calls[26503, cadence_visibility.db-wal, 0]: 2456
+@sync_calls[26503, cadence.db-wal, 0]: 14709
+@sync_ns[26696, cadence.db]: 11461325
+@sync_ns[26503, cadence_visibility.db]: 45434340
+@sync_ns[26696, cadence.db-wal]: 111638716
+@sync_ns[26503, cadence.db]: 129463573
+@sync_ns[26503, cadence_visibility.db-wal]: 1272404944
+@sync_ns[26503, cadence.db-wal]: 5194702192
+@sync_us[26696, cadence.db]:
+[128, 256)             4 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@                  |
+[256, 512)             6 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[512, 1K)              1 |@@@@@@@@                                            |
+[1K, 2K)               4 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@                  |
+
+@sync_us[26503, cadence_visibility.db]:
+[512, 1K)              1 |@@                                                  |
+[1K, 2K)              23 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[2K, 4K)               4 |@@@@@@@@@                                           |
+
+@sync_us[26503, cadence.db]:
+[256, 512)             6 |@@@@@@                                              |
+[512, 1K)              3 |@@@                                                 |
+[1K, 2K)              49 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[2K, 4K)              17 |@@@@@@@@@@@@@@@@@@                                  |
+
+@sync_us[26696, cadence.db-wal]:
+[2, 4)                12 |@@@@                                                |
+[4, 8)                 1 |                                                    |
+[8, 16)                0 |                                                    |
+[16, 32)               0 |                                                    |
+[32, 64)               0 |                                                    |
+[64, 128)             25 |@@@@@@@@@                                           |
+[128, 256)            69 |@@@@@@@@@@@@@@@@@@@@@@@@@                           |
+[256, 512)           141 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[512, 1K)             45 |@@@@@@@@@@@@@@@@                                    |
+[1K, 2K)               8 |@@                                                  |
+[2K, 4K)               1 |                                                    |
+
+@sync_us[26503, cadence_visibility.db-wal]:
+[2, 4)                24 |@                                                   |
+[4, 8)                 4 |                                                    |
+[8, 16)                0 |                                                    |
+[16, 32)               0 |                                                    |
+[32, 64)               0 |                                                    |
+[64, 128)             68 |@@@                                                 |
+[128, 256)           509 |@@@@@@@@@@@@@@@@@@@@@@@@@@                          |
+[256, 512)           983 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[512, 1K)            637 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@                   |
+[1K, 2K)             198 |@@@@@@@@@@                                          |
+[2K, 4K)              30 |@                                                   |
+[4K, 8K)               2 |                                                    |
+[8K, 16K)              1 |                                                    |
+
+@sync_us[26503, cadence.db-wal]:
+[1]                    2 |                                                    |
+[2, 4)                68 |                                                    |
+[4, 8)                 5 |                                                    |
+[8, 16)                0 |                                                    |
+[16, 32)               1 |                                                    |
+[32, 64)               0 |                                                    |
+[64, 128)           2639 |@@@@@@@@@@@@@@@@@@@@@@@@@                           |
+[128, 256)          4069 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@             |
+[256, 512)          5293 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[512, 1K)           2167 |@@@@@@@@@@@@@@@@@@@@@                               |
+[1K, 2K)             416 |@@@@                                                |
+[2K, 4K)              39 |                                                    |
+[4K, 8K)               8 |                                                    |
+[8K, 16K)              2 |                                                    |
+
+@wal_write_lock_calls[26688, 0]: 1
+@wal_write_lock_calls[26503, -11]: 162
+@wal_write_lock_calls[26696, 0]: 303
+@wal_write_lock_calls[26696, -11]: 518
+@wal_write_lock_calls[26503, 0]: 16966

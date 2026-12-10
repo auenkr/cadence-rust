@@ -1,0 +1,20 @@
+Run: https://github.com/auenkr/cadence-rust/actions/runs/48509178537
+Artifact: https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977
+Artifact verified SHA-256: 0b3426f0fde677a93663b9e3eda52d89964b972bd25b369ad86727175d909ae5
+File: paired-benchmark/profile-00-control-c128.folded
+Control source: f60a9e220aa2bd621dbd62e98df57c8abe15e9bd
+Control profiled History executable SHA-256: 230a7d645573e28dfcadf65272b2ad999f0f70285c2c7558c2ff899ced9a7325
+
+For each regex, sum the trailing folded-stack weight once for every line that matches.
+Total weight: 108760171499
+
+re (Python)                                                     weight        share
+sqlite3_step|sqlite3VdbeExec                                    20658826194   18.995%
+Check[Pp]oint|checkpoint                                        1272260981    1.170%
+fdatasync|fsync|unixSync                                         7030843114    6.465%
+Mutex::lock|futex                                               5701887171    5.243%
+sqliteDefaultBusyCallback|unixShmLock|sqlite3WalBeginWriteTransaction 107710834 0.099%
+
+Inclusive buckets overlap. The mutex bucket pools all runtime mutexes.
+On-CPU samples cannot measure time asleep in a lock or sync. The paired
+instrumented measurements quantify these phases independently.
