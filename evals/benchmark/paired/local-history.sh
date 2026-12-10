@@ -244,6 +244,49 @@ if [[ "$shape" == mixed ]]; then
     exit 0
 fi
 
+if [[ "$shape" == metadata ]]; then
+    for opt_in in 0 1; do
+        cell=$out/metadata-$opt_in
+        work=$data/metadata-$opt_in
+        mkdir -p "$cell"
+        create_schema
+        start_cluster "$opt_in" initial
+        register > "$cell/domain.log" 2>&1
+        check_databases > "$cell/db-before.txt"
+        if (( opt_in )); then report_calls initial before; fi
+        timeout 45 taskset -c "$driver_cpus" "$binaries/history-metadata" > "$cell/results.jsonl"
+        if (( opt_in )); then report_calls initial after; fi
+        check_databases > "$cell/db-after.txt"
+        cmp "$cell/db-before.txt" "$cell/db-after.txt"
+        python3 - "$work/cadence.db" "$cell/results.jsonl" <<'PY_PROBE'
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+with sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True) as db:
+    for row in map(json.loads, Path(sys.argv[2]).read_text().splitlines()):
+        expected = int(bool(row["run_id"]))
+        for table in ("executions", "current_executions"):
+            count, run_id = db.execute(
+                f"select count(*), lower(hex(run_id)) from {table} where workflow_id = ?",
+                (row["workflow_id"],),
+            ).fetchone()
+            assert count == expected, (table, row, count)
+            if expected:
+                assert run_id == row["run_id"].replace("-", ""), (table, row, run_id)
+        print(f"case={row['case']} persisted_runs={expected}")
+PY_PROBE
+        docker rm -f "$container"
+    done
+    jq -sS 'map({case, error_type, error, committed: (.run_id != "")})' "$out/metadata-0/results.jsonl" > "$out/wire.json"
+    jq -sS 'map({case, error_type, error, committed: (.run_id != "")})' "$out/metadata-1/results.jsonl" > "$out/selected.json"
+    diff -u "$out/wire.json" "$out/selected.json"
+    read -r before after < <(awk '$2 == "method=StartWorkflowExecution" { print substr($3,7) }' "$out/metadata-1/"{before,after}-local-calls.txt | xargs)
+    test "$((after - before))" = 3
+    exit 0
+fi
+
 run_profiler() {
     local cell=$1 prefix=$2
     local pid

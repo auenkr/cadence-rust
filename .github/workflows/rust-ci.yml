@@ -28,6 +28,10 @@ on:
         description: "Use a fresh uncached target for final validation"
         type: boolean
         default: false
+      colocated_history_checks:
+        description: "Include opt-in co-located History in workspace Clippy and tests"
+        type: boolean
+        default: false
       dynamodb_local:
         description: "Verify DynamoDB persistence across a DynamoDB Local restart"
         type: boolean
@@ -255,6 +259,7 @@ jobs:
       CARGO_TERM_COLOR: never
       PKG: ${{ github.event.inputs.package }}
       DYNAMODB_LOCAL: ${{ inputs.dynamodb_local }}
+      COLOCATED_HISTORY_CHECKS: ${{ inputs.colocated_history_checks }}
     steps:
       - uses: actions/checkout@v5
       - name: Init IDL submodule
@@ -759,6 +764,9 @@ jobs:
                 features=(--features "$PKG/dynamodb") ;;
             esac
           fi
+          if [[ "$COLOCATED_HISTORY_CHECKS" == true && ( -z "$PKG" || "$PKG" == cadence-server ) ]]; then
+            features+=(--features cadence-server/colocated-history)
+          fi
           cargo clippy --locked $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
@@ -792,7 +800,12 @@ jobs:
                 features=(--features "$PKG/dynamodb") ;;
             esac
           fi
-          cargo test --locked $SEL "${features[@]}" 2>&1 | tee test.log
+          if [[ "$COLOCATED_HISTORY_CHECKS" == true && ( -z "$PKG" || "$PKG" == cadence-server ) ]]; then
+            features+=(--features cadence-server/colocated-history)
+          fi
+          test_args=()
+          if [[ "$COLOCATED_HISTORY_CHECKS" == true ]]; then test_args=(-- --show-output); fi
+          cargo test --locked $SEL "${features[@]}" "${test_args[@]}" 2>&1 | tee test.log
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
           exit "$result"
