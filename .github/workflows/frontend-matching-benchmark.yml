@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       service:
-        description: Isolated service to replace in SDK benchmark
+        description: Isolated service to replace in SDK benchmark or in SQLite candidate pairs
         type: choice
         options: [matching, frontend, history, all]
         default: matching
@@ -75,7 +75,7 @@ on:
       profile:
         description: 'Rust service to sample with perf (1 = history, 0 = off, 2 = SQL general log)'
         type: choice
-        options: ['0', '1', '2', frontend, matching, history, worker]
+        options: ['0', '1', '2', frontend, matching, history, worker, history-links]
         default: '0'
       heap_profile:
         description: 'Build Rust History with jemalloc heap profiling and attach jeprof --text of the peak dump (1 = on)'
@@ -90,16 +90,15 @@ on:
       database:
         description: Persistence for the paired benchmark (mysql = unchanged default)
         type: choice
-        options: [mysql, postgres, cassandra]
+        options: [mysql, postgres, cassandra, sql-compare, sqlite-compare, sqlite-frontend]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, low-end-sql, history-wire]
         default: 'false'
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ github.run_id }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -172,7 +171,7 @@ jobs:
   build-control:
     if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     outputs:
       same: ${{ steps.cmp.outputs.same }}
     steps:
@@ -217,12 +216,12 @@ jobs:
           path: |
             /tmp/ctrlbin/bin.tgz
             /tmp/ctrlbin/control-head.txt
-          retention-days: 1
+          retention-days: 3
   paired-benchmark:
     if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
         with:
@@ -239,6 +238,45 @@ jobs:
           mkdir -p out
           python3 -m unittest discover -s evals/benchmark/paired -p 'test_*.py' > out/python-tests.log 2>&1
           python3 -m py_compile evals/e2e/frontend-gate/benchmark/paired-run.py
+      - name: Verify the History wire observer
+        if: ${{ inputs.trace_decision == 'history-wire' }}
+        env:
+          PYTHONPATH: evals/benchmark/paired
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tcpdump tshark
+          python3 - <<'PY'
+          import os
+          import socket
+          import subprocess
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          from history_wire import capture_rows, starts_connection
+
+          with TemporaryDirectory(dir="/dev/shm") as directory, socket.socket() as listener:
+              listener.bind(("127.0.0.1", 0))
+              listener.listen()
+              address = listener.getsockname()
+              capture = Path(directory) / "preflight.pcap"
+              capture.touch(mode=0o600)
+              command = [
+                  "sudo", "-n", "timeout", "--preserve-status", "--signal=INT", "5s",
+                  "tcpdump", "-i", "lo", "-Z", os.environ["USER"], "-p",
+                  "-c", "1", "-w", str(capture), f"tcp dst port {address[1]}",
+              ]
+              with subprocess.Popen(command, stderr=subprocess.PIPE, text=True) as recorder:
+                  for line in recorder.stderr:
+                      if "listening on " in line:
+                          break
+                  else:
+                      raise RuntimeError("loopback tcpdump did not start")
+                  with socket.create_connection(address, timeout=2):
+                      if recorder.wait():
+                          raise RuntimeError("loopback tcpdump failed")
+              flags, = list(capture_rows(capture, [], ["tcp.flags"]))
+              if not starts_connection(flags.strip()):
+                  raise RuntimeError(f"could not detect the loopback SYN: {flags!r}")
+          PY
       - name: Build Go server image
         env:
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
@@ -272,7 +310,10 @@ jobs:
           cache_args=(--no-cache)
           if [[ "$FRESH_BUILD" != true ]]; then
             cache_scope="rust-image-fat-p$PROFILE_BUILD"
-            cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
+            cache_args=(--cache-from "type=gha,scope=$cache_scope")
+            if [[ "${{ inputs.database }}" != sqlite-frontend ]]; then
+              cache_args+=(--cache-to "type=gha,mode=max,scope=$cache_scope")
+            fi
           fi
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
@@ -283,6 +324,7 @@ jobs:
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-worker >> out/rust-binary.sha256
       - name: Download control Rust binaries
         if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
@@ -306,6 +348,8 @@ jobs:
           docker run --entrypoint cat cadence-rust-control:ci /etc/cadence/cadence-server.sha256 > out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history >> out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-server-real >> out/control-binary.sha256
+          docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-worker >> out/control-binary.sha256
+          docker image inspect cadence-rust-control:ci --format '{{.Id}} {{.Size}}' > out/control-image.txt
       - name: Build CLI and SDK benchmark driver
         working-directory: evals/e2e/frontend-gate
         run: |
@@ -324,10 +368,23 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
-      - name: Run paired Go and Rust workload
+      - name: Verify both durable SQL schemas and all-Rust service sets
+        if: ${{ inputs.database == 'sql-compare' || inputs.database == 'sqlite-compare' }}
+        env:
+          MYSQL_ARGS: ${{ inputs.mysql_args }}
+          SQL_BACKENDS: ${{ inputs.database }}
+        run: |
+          test "$MYSQL_ARGS" = none
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
+            --output-dir out/sql-preflight
+      - name: Run paired workload
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
-          PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
+          PROFILE_SERVICES: ${{ inputs.profile == 'history-links' && 'frontend,history,matching' || (inputs.profile == '1' && 'history' || inputs.profile) }}
+          PERF_FREQ: ${{ inputs.database == 'sqlite-frontend' && '199' || '999' }}
+          PERF_EVENT: ${{ inputs.database == 'sqlite-frontend' && 'cpu-clock' || '' }}
           BENCH_HEAP_PROFILE: ${{ inputs.heap_profile }}
           FLAMEGRAPH_DIR: /tmp/FlameGraph
           REQUESTS: ${{ inputs.requests || 1000 }}
@@ -337,15 +394,19 @@ jobs:
           PAYLOAD_BYTES: ${{ inputs.payload_bytes || 1024 }}
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
+          BENCH_HISTORY_WIRE: ${{ inputs.trace_decision == 'history-wire' }}
+          BENCH_SQLITE_CANDIDATE_SERVICE: ${{ inputs.service }}
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
+          MYSQL_ARGS: ${{ inputs.mysql_args }}
         run: |
           set +e
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -386,7 +447,7 @@ jobs:
             echo "- Kernel: $(uname -r)"
             echo "- OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
             echo "- Runner image: ${ImageOS:-?} ${ImageVersion:-?}; runner name: ${RUNNER_NAME:-?}"
-            echo "- Database: $(docker image inspect ${{ inputs.database == 'postgres' && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}}' 2>/dev/null)"
+            echo "- Database: $(docker image inspect ${{ inputs.database == 'sql-compare' && 'mysql:8.0 postgres:13' || (inputs.database == 'postgres' || inputs.database == 'sqlite-compare') && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}} {{json .RepoDigests}}' 2>/dev/null)"
             echo "- Container limits (mem/cpu per service):"
             for f in out/paired-benchmark/compose-*-rust.yaml; do [ -f "$f" ] && grep -E 'mem_limit|cpus:' "$f" | sort | uniq -c | sed 's/^/    /' && break; done
             echo "- rust_services: ${{ inputs.rust_services || 'frontend,matching' }}"
@@ -394,6 +455,14 @@ jobs:
           cat out/machine-spec.md
           {
             echo "# Benchmark report ($(git rev-parse --short HEAD))"
+            if [ -f out/paired-benchmark/sql-backend-summary.json ]; then
+              echo
+              echo 'Full and middle-half throughput, tail latency and CPU by backend'
+              echo
+              echo '```json'
+              cat out/paired-benchmark/sql-backend-summary.json
+              echo '```'
+            fi
             for f in out/paired-benchmark/three-arm-report.md out/three-arm-report.md out/paired-benchmark/comparison-c*.md out/comparison-c*.md; do
               [ -f "$f" ] && { echo; cat "$f"; }
             done

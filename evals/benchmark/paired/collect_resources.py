@@ -59,6 +59,13 @@ def snapshot(containers):
     return current
 
 
+def io_pressure_total(path):
+    if not path.exists():
+        return {}
+    return {kind: int(fields.split("total=")[-1]) for kind, fields in
+            (line.split(" ", 1) for line in path.read_text().splitlines())}
+
+
 def extra_snapshot(containers):
     """cpu.stat throttling counters and memory for every container (cgroup v2 only)."""
     out = {}
@@ -109,13 +116,20 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
     first = snapshot(selected)
     all_cgroups = _container_cgroups() if extra_output else {}
     extra_first = extra_snapshot(all_cgroups) if extra_output else None
+    pressure_paths = {"runner": Path("/proc/pressure/io"), **{
+        name: paths / "io.pressure" for name, (paths, version) in all_cgroups.items() if version == "v2"
+    }}
+    pressure_first = {name: io_pressure_total(path) for name, path in pressure_paths.items()}
     if ready_event:
         Path(ready_event).write_text(started_at, encoding="utf-8")
     memory_metrics = {"memory_bytes": "peak_cgroup_memory_bytes",
                       "anon_bytes": "peak_cgroup_anon_bytes", "file_bytes": "peak_cgroup_file_bytes"}
     peaks = defaultdict(dict)
+    total_peak = 0
 
     def record_peaks(readings):
+        nonlocal total_peak
+        total_peak = max(total_peak, sum(data["memory_bytes"] for data in readings.values()))
         for name, data in readings.items():
             for counter, metric in memory_metrics.items():
                 peaks[name][metric] = max(peaks[name].get(metric, 0), data[counter])
@@ -136,8 +150,15 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
     last = snapshot(selected)
     if extra_output:
         extra_last = extra_snapshot(all_cgroups)
-        delta = {n: {k: extra_last[n][k] - extra_first[n][k] for k in ("usage_usec", "nr_periods", "nr_throttled", "throttled_usec")} for n in extra_last}
-        Path(extra_output).write_text(json.dumps({"before": extra_first, "after": extra_last, "delta": delta}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        delta = {n: {k: extra_last[n][k] - extra_first[n][k] for k in
+                     ("usage_usec", "user_usec", "system_usec", "nr_periods", "nr_throttled", "throttled_usec")}
+                 for n in extra_last}
+        pressure = {name: {kind: total - pressure_first[name][kind]
+                           for kind, total in io_pressure_total(path).items()}
+                    for name, path in pressure_paths.items()}
+        Path(extra_output).write_text(json.dumps({
+            "before": extra_first, "after": extra_last, "delta": delta, "io_pressure_usec": pressure,
+        }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     samples += 1
     record_peaks(last)
     elapsed = time.monotonic() - started
@@ -156,6 +177,7 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
               "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
               "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
               "interval_method": "start/end marker files" if start_event else "fixed duration",
+              "peak_total_sampled_cgroup_memory_bytes": total_peak,
               "containers": containers_result}
     Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 

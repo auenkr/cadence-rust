@@ -5,7 +5,12 @@ use cadence_common::{backoff::NO_INTERVAL, ExponentialRetryPolicy, Retrier};
 use cadence_persistence::matching_sqlite::AllocatedTask;
 use cadence_proto::{api as p, history as h, matching as m, shared};
 use prost::Message;
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tonic::{transport::Channel, Code, Request, Status};
 use uuid::Uuid;
 
@@ -123,6 +128,7 @@ pub(crate) fn service_busy(error: &Status) -> bool {
 pub struct MatchingHistoryClient {
     history: h::history_api_client::HistoryApiClient<Channel>,
     channel: Channel,
+    peer_channels: Arc<Mutex<VecDeque<HistoryPeerChannels>>>,
     /// Matching's default per-attempt budget for the two Record*Started RPCs.
     operation_timeout: Duration,
     /// Go factory History timeout, applied afresh for each resource retry.
@@ -143,6 +149,14 @@ pub struct MatchingHistoryClient {
         Option<Arc<crate::matching_history_peer_resolver::MatchingHistoryPeerResolver>>,
     metrics: crate::matching_metrics::MatchingMetrics,
 }
+const MAX_CACHED_HISTORY_PEERS: usize = 64;
+const HISTORY_CHANNELS_PER_PEER: usize = 4;
+
+struct HistoryPeerChannels {
+    address: String,
+    channels: Vec<Arc<Channel>>,
+}
+
 #[derive(Clone)]
 enum HistoryConnection {
     /// Typed client plus its configured channel, for native raw-byte calls.
@@ -169,6 +183,7 @@ impl MatchingHistoryClient {
     pub fn new(channel: Channel, operation_timeout: Duration, max_message_size: usize) -> Self {
         Self {
             channel: channel.clone(),
+            peer_channels: Arc::default(),
             history: h::history_api_client::HistoryApiClient::new(channel)
                 .max_decoding_message_size(max_message_size)
                 .max_encoding_message_size(max_message_size),
@@ -188,6 +203,7 @@ impl MatchingHistoryClient {
     #[must_use]
     pub fn with_tls(mut self, tls: Option<crate::grpc_tls::ClientTls>) -> Self {
         self.tls = tls;
+        self.peer_channels = Arc::default();
         self
     }
     /// Install a metrics sink. The default sink is a no-op to preserve existing behavior.
@@ -269,20 +285,52 @@ impl MatchingHistoryClient {
             .map(|resolver| resolver.host_address(address))
             .transpose()
     }
-    fn client_for_peer(
+    fn connection_for_peer(
         &self,
         peer: &str,
-    ) -> Result<(h::history_api_client::HistoryApiClient<Channel>, Channel), Status> {
-        let channel =
-            crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref()).map_err(|error| {
-                Status::unavailable(format!("Invalid resolved History endpoint: {error}"))
-            })?;
-        Ok((
-            h::history_api_client::HistoryApiClient::new(channel.clone())
-                .max_decoding_message_size(self.max_message_size)
-                .max_encoding_message_size(self.max_message_size),
-            channel,
-        ))
+    ) -> Result<(HistoryConnection, Arc<Channel>), Status> {
+        let slot = {
+            let mut peers = self.peer_channels.lock().expect("History peer channels");
+            let entry = match peers.iter().position(|entry| entry.address == peer) {
+                Some(index) => peers.remove(index).expect("cached History peer"),
+                None => {
+                    let channels = (0..HISTORY_CHANNELS_PER_PEER)
+                        .map(|_| {
+                            crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref())
+                                .map(Arc::new)
+                                .map_err(|error| {
+                                    Status::unavailable(format!(
+                                        "Invalid resolved History endpoint: {error}"
+                                    ))
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if peers.len() == MAX_CACHED_HISTORY_PEERS {
+                        peers.pop_back();
+                    }
+                    HistoryPeerChannels {
+                        address: peer.to_owned(),
+                        channels,
+                    }
+                }
+            };
+            // The cache holds one reference per channel. Each call holds one
+            // additional reference through completion or cancellation. Take
+            // the least busy lane without adding a second admission queue.
+            let slot = entry
+                .channels
+                .iter()
+                .min_by_key(|channel| Arc::strong_count(channel))
+                .expect("History peer channels")
+                .clone();
+            peers.push_front(entry);
+            slot
+        };
+        let channel = Channel::clone(&slot);
+        let client = h::history_api_client::HistoryApiClient::new(channel.clone())
+            .max_decoding_message_size(self.max_message_size)
+            .max_encoding_message_size(self.max_message_size);
+        Ok((HistoryConnection::Grpc(Box::new(client), channel), slot))
     }
     fn initial_peer(&self, workflow_id: &[u8]) -> Result<Option<String>, Status> {
         self.peer_resolver
@@ -520,10 +568,13 @@ impl MatchingHistoryClient {
             (None, Some(operation)) => Some(operation),
             (None, None) => None,
         };
-        let mut connection = match (using_tchannel, initial_peer.as_deref()) {
-            (true, Some(peer)) => HistoryConnection::Tchannel(
-                crate::matching_history_tchannel::TChannelHistoryClient::new(peer.to_owned()),
-                self.history_rpc_timeout,
+        let (mut connection, mut slot) = match (using_tchannel, initial_peer.as_deref()) {
+            (true, Some(peer)) => (
+                HistoryConnection::Tchannel(
+                    crate::matching_history_tchannel::TChannelHistoryClient::new(peer.to_owned()),
+                    self.history_rpc_timeout,
+                ),
+                None,
             ),
             (true, None) => {
                 return Err(Status::unavailable(
@@ -531,12 +582,13 @@ impl MatchingHistoryClient {
                 ))
             }
             (false, Some(peer)) => {
-                let (client, channel) = self.client_for_peer(peer)?;
-                HistoryConnection::Grpc(Box::new(client), channel)
+                let (connection, slot) = self.connection_for_peer(peer)?;
+                (connection, Some(slot))
             }
-            (false, None) => {
-                HistoryConnection::Grpc(Box::new(self.history.clone()), self.channel.clone())
-            }
+            (false, None) => (
+                HistoryConnection::Grpc(Box::new(self.history.clone()), self.channel.clone()),
+                None,
+            ),
         };
         loop {
             let remaining =
@@ -566,6 +618,7 @@ impl MatchingHistoryClient {
             } else {
                 result.await
             };
+            drop(slot.take());
             match result {
                 Ok(result) => return Ok(result),
                 Err(error) => {
@@ -581,15 +634,16 @@ impl MatchingHistoryClient {
                         return Err(error);
                     };
                     let peer = resolver.host_address(&owner)?;
-                    connection = if using_tchannel {
-                        HistoryConnection::Tchannel(
+                    if using_tchannel {
+                        connection = HistoryConnection::Tchannel(
                             crate::matching_history_tchannel::TChannelHistoryClient::new(peer),
                             self.history_rpc_timeout,
-                        )
+                        );
                     } else {
-                        let (client, channel) = self.client_for_peer(&peer)?;
-                        HistoryConnection::Grpc(Box::new(client), channel)
-                    };
+                        let (next_connection, next_slot) = self.connection_for_peer(&peer)?;
+                        connection = next_connection;
+                        slot = Some(next_slot);
+                    }
                 }
             }
         }
