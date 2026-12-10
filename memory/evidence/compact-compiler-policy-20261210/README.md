@@ -11,8 +11,10 @@ The paired harness is pinned at `32ee56c5ecd5dcad23e14bb26764645e9655cff5`. Its 
 | Run | Workflow head | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48494427966](https://github.com/auenkr/cadence-rust/actions/runs/48494427966) | `501f6fb549c4021807f7d46585760446c7b86d2e` | Compiler flags, package byte counts and hashes, paired c128 MySQL and candidate SQLite crash recovery | In progress |
-| [48494435258](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) | `501f6fb549c4021807f7d46585760446c7b86d2e` | Fresh uncached default workspace formatting, Clippy, and tests on the experiment branch | In progress |
+| [48494435258](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) | `501f6fb549c4021807f7d46585760446c7b86d2e` | Fresh uncached default workspace formatting, Clippy, and tests on the experiment branch | Success. 4,092 passed and 45 ignored. Separate Worker SQL regression passed. |
 | [48486997455](https://github.com/auenkr/cadence-rust/actions/runs/48486997455) | `da97f8500a0b45c76318eed2692212b047e9e460` | Fresh uncached default workspace formatting, Clippy, and tests on the exact package source | Success |
+
+The experiment branch workflow used the fresh target `/home/runner/work/_temp/cargo-target-final` and recorded exit code 0 for Clippy, workspace tests and the separate Worker SQL regression. [Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48494435258/artifacts/16378080021)
 
 Re-run the experiment and workspace checks from the branch with GitHub Actions.
 
