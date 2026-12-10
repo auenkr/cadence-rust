@@ -500,10 +500,13 @@ same-source packages measured 50,357,136 bytes without Kafka, 47,921,936
 bytes without Kafka and Cassandra, and 46,668,048 bytes without the
 remote SQL drivers as well. The final tool-free archive measured
 14,182,280 bytes. All three package checks and the fresh default-feature
-workspace gate passed at `14fce2a34`. The native SQLite recovery check
-for this exact archive is in progress. Once this size experiment
-finishes, the development priority is workflow throughput, CPU cost,
-and tail latency on the constrained-host benchmark.
+workspace gate passed at `14fce2a34`. Native SQLite recovery preserved
+WAL mode and the workflow's open visibility row after all four services
+were killed. The same SDK workflow resumed, 20 fresh workflows passed,
+and all 20 unsupported startup attempts were rejected. This closes the
+size experiments for this phase. Development now prioritizes workflow
+throughput, CPU cost, and tail latency on the constrained-host benchmark.
+[Checksums and reproduction](evidence/compact-sqlite-driver-pruning-20261210.md) ·
 [Package comparison and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48495313431) ·
 [Workspace gate](https://github.com/auenkr/cadence-rust/actions/runs/48495312861)
 
