@@ -1,0 +1,90 @@
+There are 28 section headers, starting at offset 0xb4def48:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .note.gnu.build-id NOTE            0000000000000270 000270 000024 00   A  0   0  4
+  [ 2] .gnu.hash         GNU_HASH        0000000000000298 000298 00001c 00   A  3   0  8
+  [ 3] .dynsym           DYNSYM          00000000000002b8 0002b8 000018 18   A  4   1  8
+  [ 4] .dynstr           STRTAB          00000000000002d0 0002d0 000001 00   A  0   0  1
+  [ 5] .rela.dyn         RELA            00000000000002d8 0002d8 4c11a8 18   A  3   0  8
+  [ 6] .init             PROGBITS        00000000004c2000 4c2000 000008 00  AX  0   0  1
+  [ 7] .plt              PROGBITS        00000000004c2010 4c2010 000010 10  AX  0   0 16
+  [ 8] .plt.got          PROGBITS        00000000004c2020 4c2020 000038 08  AX  0   0  8
+  [ 9] .text             PROGBITS        00000000004c2080 4c2080 5993277 00  AX  0   0 64
+  [10] .fini             PROGBITS        0000000005e552f7 5e552f7 000003 00  AX  0   0  1
+  [11] .rodata           PROGBITS        0000000005e56000 5e56000 57b714 00   A  0   0 4096
+  [12] .eh_frame_hdr     PROGBITS        00000000063d1714 63d1714 1c4c5c 00   A  0   0  4
+  [13] .eh_frame         PROGBITS        0000000006596370 6596370 bb4450 00   A  0   0  8
+  [14] .gcc_except_table PROGBITS        000000000714a7c0 714a7c0 85b9ac 00   A  0   0  4
+  [15] .tdata            PROGBITS        00000000079a7608 79a6608 000d28 00 WAT  0   0  8
+  [16] .tbss             NOBITS          00000000079a8330 79a7330 000228 00 WAT  0   0  8
+  [17] .init_array       INIT_ARRAY      00000000079a8330 79a7330 000018 08  WA  0   0  8
+  [18] .fini_array       FINI_ARRAY      00000000079a8348 79a7348 000018 08  WA  0   0  8
+  [19] .data.rel.ro      PROGBITS        00000000079a8360 79a7360 3c7f18 00  WA  0   0 32
+  [20] .dynamic          DYNAMIC         0000000007d70278 7d6f278 000180 10  WA  4   0  8
+  [21] .got              PROGBITS        0000000007d703f8 7d6f3f8 01bbf8 08  WA  0   0  8
+  [22] .data             PROGBITS        0000000007d8c000 7d8b000 052cb8 00  WA  0   0 128
+  [23] .bss              NOBITS          0000000007dded00 7dddcb8 215220 00  WA  0   0 128
+  [24] .comment          PROGBITS        0000000000000000 7dddcb8 00005a 01  MS  0   0  1
+  [25] .symtab           SYMTAB          0000000000000000 7dddd18 8f7a38 18     26 338095  8
+  [26] .strtab           STRTAB          0000000000000000 86d5750 2e09701 00      0   0  1
+  [27] .shstrtab         STRTAB          0000000000000000 b4dee51 0000f3 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), l (large), p (processor specific)
+
+Elf file type is DYN (Position-Independent Executable file)
+Entry point 0x591f20
+There are 10 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x4c1480 0x4c1480 R   0x1000
+  LOAD           0x4c2000 0x00000000004c2000 0x00000000004c2000 0x59932fa 0x59932fa R E 0x1000
+  LOAD           0x5e56000 0x0000000005e56000 0x0000000005e56000 0x1b5016c 0x1b5016c R   0x1000
+  LOAD           0x79a6608 0x00000000079a7608 0x00000000079a7608 0x4376b0 0x64c918 RW  0x1000
+  DYNAMIC        0x7d6f278 0x0000000007d70278 0x0000000007d70278 0x000180 0x000180 RW  0x8
+  NOTE           0x000270 0x0000000000000270 0x0000000000000270 0x000024 0x000024 R   0x4
+  TLS            0x79a6608 0x00000000079a7608 0x00000000079a7608 0x000d28 0x000f50 R   0x8
+  GNU_EH_FRAME   0x63d1714 0x00000000063d1714 0x00000000063d1714 0x1c4c5c 0x1c4c5c R   0x4
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10
+  GNU_RELRO      0x79a6608 0x00000000079a7608 0x00000000079a7608 0x3e49f8 0x3e49f8 R   0x1
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .note.gnu.build-id .gnu.hash .dynsym .dynstr .rela.dyn 
+   01     .init .plt .plt.got .text .fini 
+   02     .rodata .eh_frame_hdr .eh_frame .gcc_except_table 
+   03     .tdata .init_array .fini_array .data.rel.ro .dynamic .got .data .bss 
+   04     .dynamic 
+   05     .note.gnu.build-id 
+   06     .tdata .tbss 
+   07     .eh_frame_hdr 
+   08     
+   09     .tdata .init_array .fini_array .data.rel.ro .dynamic .got 
+
+Dynamic section at offset 0x7d6f278 contains 20 entries:
+  Tag        Type                         Name/Value
+ 0x000000000000000c (INIT)               0x4c2000
+ 0x000000000000000d (FINI)               0x5e552f7
+ 0x0000000000000019 (INIT_ARRAY)         0x79a8330
+ 0x000000000000001b (INIT_ARRAYSZ)       24 (bytes)
+ 0x000000000000001a (FINI_ARRAY)         0x79a8348
+ 0x000000000000001c (FINI_ARRAYSZ)       24 (bytes)
+ 0x000000006ffffef5 (GNU_HASH)           0x298
+ 0x0000000000000005 (STRTAB)             0x2d0
+ 0x0000000000000006 (SYMTAB)             0x2b8
+ 0x000000000000000a (STRSZ)              1 (bytes)
+ 0x000000000000000b (SYMENT)             24 (bytes)
+ 0x0000000000000015 (DEBUG)              0x0
+ 0x0000000000000003 (PLTGOT)             0x7d703f8
+ 0x0000000000000007 (RELA)               0x2d8
+ 0x0000000000000008 (RELASZ)             4985256 (bytes)
+ 0x0000000000000009 (RELAENT)            24 (bytes)
+ 0x000000000000001e (FLAGS)              BIND_NOW
+ 0x000000006ffffffb (FLAGS_1)            Flags: NOW PIE
+ 0x000000006ffffff9 (RELACOUNT)          207719
+ 0x0000000000000000 (NULL)               0x0

@@ -1,0 +1,81 @@
+
+cadence-history
+0000000127924544 0000000000040000 d kObjects
+0000000063566336 0000000000044446 t <<cadence_persistence::history_contract::WorkflowExecutionInfo as serde_core::de::Deserialize>::deserialize::__Visitor as serde_core::de::Visitor>::visit_map::<serde_json::de::MapAccess<serde_json::read::SliceRead>>
+0000000053780288 0000000000044482 T cadence_proto::convert::history_in::event
+0000000090657600 0000000000045960 T <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+0000000089738112 0000000000048302 t sqlite3VdbeExec
+0000000094776440 0000000000048384 t Lcurve25519_x25519base_alt_edwards25519_gtable
+0000000094715752 0000000000048384 t Lcurve25519_x25519base_edwards25519_gtable
+0000000094925454 0000000000048384 t Ledwards25519_scalarmulbase_alt_gtable
+0000000094864211 0000000000048384 t Ledwards25519_scalarmulbase_gtable
+0000000127636384 0000000000059480 d nid_objs
+0000000103631840 0000000000062208 r p521_g_pre_comp
+0000000064399920 0000000000096813 t <cadence_persistence::executions::InMemoryExecutionStore>::apply_decisions_locked
+0000000007087696 0000000000107480 t cadence_matching::launcher::run_with_lifecycle::{closure#0}
+0000000131531768 0000000000113656 d _GLOBAL_OFFSET_TABLE_
+0000000102420480 0000000000151552 R ecp_nistz256_precomputed
+0000000103727104 0000000000151552 r ecp_nistz256_precomputed
+0000000103952384 0000000000151552 r ecp_nistz256_precomputed
+0000000104108032 0000000000187552 r K256
+0000000081960384 0000000000337638 T ossl_aes_gcm_decrypt_avx512
+0000000081622720 0000000000337642 T ossl_aes_gcm_encrypt_avx512
+0000000094215424 0000000000339921 t aws_lc_0_46_0_aes_gcm_decrypt_avx512
+0000000093875488 0000000000339925 t aws_lc_0_46_0_aes_gcm_encrypt_avx512
+0000000104666900 0000000001854556 r __GNU_EH_FRAME_HDR
+0000000132056096 0000000002097272 B _rjem_je_arena_emap_global
+0000000106521432 0000000012272740 r __EH_FRAME_LIST__
+
+cadence-server-real
+0000000018834224 0000000000084639 t <cadence_frontend::workflow_backend::ProductionBackend>::dispatch::{closure#0}
+0000000020772304 0000000000091275 t <cadence_frontend::grpc_outbound::GrpcOutbound>::matching::{closure#0}
+0000000018726368 0000000000091719 t <cadence_frontend::grpc_outbound::GrpcOutbound>::matching::{closure#0}
+0000000022994240 0000000000095057 t <cadence_frontend::grpc_outbound::GrpcOutbound>::matching::{closure#0}
+0000000060251616 0000000000096813 t <cadence_persistence::executions::InMemoryExecutionStore>::apply_decisions_locked
+0000000125656288 0000000000103200 d _GLOBAL_OFFSET_TABLE_
+0000000008258592 0000000000107432 t cadence_matching::launcher::run_with_lifecycle::{closure#0}
+0000000098111488 0000000000151552 R ecp_nistz256_precomputed
+0000000099418112 0000000000151552 r ecp_nistz256_precomputed
+0000000099643392 0000000000151552 r ecp_nistz256_precomputed
+0000000099799040 0000000000188608 r K256
+0000000018501888 0000000000224476 t <cadence_frontend::grpc_outbound::GrpcOutbound>::history::{closure#0}
+0000000020547728 0000000000224565 t <cadence_frontend::grpc_outbound::GrpcOutbound>::history::{closure#0}
+0000000022757392 0000000000236845 t <cadence_frontend::grpc_outbound::GrpcOutbound>::history::{closure#0}
+0000000077773792 0000000000337638 T ossl_aes_gcm_decrypt_avx512
+0000000077436128 0000000000337642 T ossl_aes_gcm_encrypt_avx512
+0000000090039168 0000000000339921 t aws_lc_0_46_0_aes_gcm_decrypt_avx512
+0000000089699232 0000000000339925 t aws_lc_0_46_0_aes_gcm_encrypt_avx512
+0000000020866784 0000000000506076 t cadence_service_core::frontend_remote_grpc::call::{closure#0}
+0000000018969696 0000000000506161 t cadence_service_core::frontend_remote_grpc::call::{closure#0}
+0000000024040432 0000000000518318 t cadence_service_core::frontend_remote_grpc::call::{closure#0}
+0000000096272279 0000000000527465 R jmespath::DEFAULT_RUNTIME
+0000000100356276 0000000001745860 r __GNU_EH_FRAME_HDR
+0000000126160736 0000000002097272 B _rjem_je_arena_emap_global
+0000000102102112 0000000011568452 r __EH_FRAME_LIST__
+
+cadence-worker
+0000000013468256 0000000000042712 t <cadence_worker::sdk::activity::ActivityWorker>::process_next::{closure#0}
+0000000038610672 0000000000044446 t <<cadence_persistence::history_contract::WorkflowExecutionInfo as serde_core::de::Deserialize>::deserialize::__Visitor as serde_core::de::Visitor>::visit_map::<serde_json::de::MapAccess<serde_json::read::SliceRead>>
+0000000029603504 0000000000044482 T cadence_proto::convert::history_in::event
+0000000065917264 0000000000045960 T <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+0000000064997952 0000000000048302 t sqlite3VdbeExec
+0000000069903864 0000000000048384 t Lcurve25519_x25519base_alt_edwards25519_gtable
+0000000069843176 0000000000048384 t Lcurve25519_x25519base_edwards25519_gtable
+0000000070052878 0000000000048384 t Ledwards25519_scalarmulbase_alt_gtable
+0000000069991635 0000000000048384 t Ledwards25519_scalarmulbase_gtable
+0000000013351552 0000000000057096 t <cadence_worker::batcher::activity::Shared<cadence_worker::batcher::grpc::GrpcBackend, cadence_worker::sdk::activity::ActivityContext>>::apply::{closure#0}
+0000000093821824 0000000000059480 d nid_objs
+0000000076745856 0000000000062208 r p521_g_pre_comp
+0000000097258728 0000000000090888 d _GLOBAL_OFFSET_TABLE_
+0000000039396272 0000000000096813 t <cadence_persistence::executions::InMemoryExecutionStore>::apply_decisions_locked
+0000000094386496 0000000000135040 d rd_kafka_properties
+0000000075329536 0000000000151552 R ecp_nistz256_precomputed
+0000000076840960 0000000000151552 r ecp_nistz256_precomputed
+0000000077066240 0000000000151552 r ecp_nistz256_precomputed
+0000000077225066 0000000000193246 r log::logger::NOP
+0000000056399584 0000000000337638 T ossl_aes_gcm_decrypt_avx512
+0000000056061920 0000000000337642 T ossl_aes_gcm_encrypt_avx512
+0000000069342848 0000000000339921 t aws_lc_0_46_0_aes_gcm_decrypt_avx512
+0000000069002912 0000000000339925 t aws_lc_0_46_0_aes_gcm_encrypt_avx512
+0000000077526948 0000000001379948 r __GNU_EH_FRAME_HDR
+0000000078906872 0000000008984156 r __EH_FRAME_LIST__
