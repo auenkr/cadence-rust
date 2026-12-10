@@ -1,0 +1,13 @@
+FROM rust:1-alpine AS compile
+RUN apk add --no-cache build-base cmake git perl pkgconf linux-headers openssl-dev openssl-libs-static
+COPY go/idls /src/go/idls
+COPY go/proto /src/go/proto
+COPY rust /src/rust
+WORKDIR /src/rust
+ENV CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 OPENSSL_STATIC=1 OPENSSL_DIR=/usr
+RUN rustc -vV > /rustc-vV.txt && \
+    cargo build --locked -p cadence-history --features jemalloc-default,transfer-fault-injection
+
+FROM scratch
+COPY --from=compile /rustc-vV.txt /
+COPY --from=compile /src/rust/target/debug/cadence-history /

@@ -83,12 +83,16 @@ def recover(media, cell, phase):
     databases = cell.databases("initial")
     env = {**os.environ, "GOMAXPROCS": str(len(cell.driver_cpus))}
     sdk_output = cell.out / "sdk.json"
+    marks = {name: cell.out / name for name in ("start", "ready", "end")}
     sdk_command = [
         "taskset", "-c", ",".join(map(str, cell.driver_cpus)),
         str(cell.bundle / "cadence-benchmark"),
         "-endpoint", f"127.0.0.1:{media.CLIENT_PORT}", "-domain", "benchmark",
         "-label", f"transfer-{phase}", "-shape", "echo", "-payload-bytes", "16",
         "-sticky=false", "-warmup", "0", "-requests", "1", "-concurrency", "1",
+        "-measurement-start-file", str(marks["start"]),
+        "-collector-ready-file", str(marks["ready"]),
+        "-measurement-end-file", str(marks["end"]),
         "-output", str(sdk_output),
     ]
     media.save(cell.out / "sdk-command.json", sdk_command)
@@ -96,13 +100,17 @@ def recover(media, cell, phase):
     with (cell.out / "sdk.log").open("w") as sdk_log:
         sdk = subprocess.Popen(sdk_command, env=env, stdout=sdk_log, stderr=subprocess.STDOUT)
         try:
-            media.wait_until(lambda: marker.exists() or sdk.poll() is not None, 45)
-            if not marker.exists():
-                raise RuntimeError("SDK exited without reaching the fault checkpoint")
+            media.wait_until(lambda: marks["start"].exists() or sdk.poll() is not None, 45)
+            if sdk.poll() is not None or marks["end"].exists():
+                raise RuntimeError("SDK exited before it started the requested workload")
             sdk_hash = media.digest_live(sdk.pid)
             if sdk_hash != (cell.bundle / "driver.sha256").read_text().split()[0]:
                 raise RuntimeError(f"unexpected SDK live SHA-256 {sdk_hash}")
             media.save(cell.out / "driver.json", {"pid": sdk.pid, "sha256": sdk_hash})
+            marks["ready"].touch()
+            media.wait_until(lambda: marker.exists() or sdk.poll() is not None, 45)
+            if not marker.exists():
+                raise RuntimeError("SDK exited without reaching the fault checkpoint")
             task = json.loads(marker.read_text())
             if task["phase"] != phase or task["schedule_id"] != 8:
                 raise RuntimeError(f"unexpected intercepted task: {task}")
