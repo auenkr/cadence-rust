@@ -10,6 +10,11 @@ sampler=
 sdk_pid=
 domain=benchmark
 shape=${1:?workflow shape required}
+profile=0
+if [[ "$shape" == profile ]]; then
+    profile=1
+    shape=echo
+fi
 cleanup() {
     status=$?
     if [[ -n "$sampler" ]]; then kill "$sampler" 2>/dev/null || true; fi
@@ -142,14 +147,35 @@ report_calls() {
     test "$(wc -l < "$cell/$phase-local-calls.txt")" = 6
 }
 
+run_profiler() {
+    local cell=$1 prefix=$2
+    local pid
+    pid=$(awk '$2 == "/binaries/cadence-server" { print $1 }' "$cell/initial-processes.txt")
+    test -n "$pid"
+    until [[ -e "$prefix.start" || -e "$prefix.end" ]]; do sleep 0.1; done
+    sudo perf record -q -F 199 -e cpu-clock -p "$pid" --call-graph fp -o "$data/perf.data" -- \
+        sudo perf stat -e task-clock,context-switches,cpu-migrations -p "$pid" -o "$cell/perf-stat.txt" -- \
+        bash -c 'until [[ -e "$1" ]]; do sleep 0.2; done' waiter "$prefix.end"
+    sudo perf report --stdio --no-children -i "$data/perf.data" > "$cell/perf.txt"
+    sudo perf script -i "$data/perf.data" | gzip > "$cell/perf-stacks.txt.gz"
+    sudo rm -f "$data/perf.data"
+}
+
 number=0
+modes=(network local local network)
 requests=6000
 warmup=200
 if [[ "$shape" == activities ]]; then
     requests=1500
     warmup=100
 fi
-for mode in network local local network; do
+if (( profile )); then
+    modes=(network local)
+    requests=2000
+    warmup=100
+    command -v perf
+fi
+for mode in "${modes[@]}"; do
     number=$((number + 1))
     cell=$out/$number-$mode
     work=$data/$number
@@ -166,11 +192,16 @@ for mode in network local local network; do
         --event-timeout 900 --interval 0.05 --output "$cell/resources.json" \
         --extra-output "$cell/cgroups.json" --containers "$container" > "$cell/resources.log" 2>&1 &
     sampler=$!
+    if (( profile )); then
+        run_profiler "$cell" "$prefix" > "$cell/perf.log" 2>&1 &
+        profiler=$!
+    fi
     run_sdk -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency 128 \
         -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
         -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1
     wait "$sampler"
     sampler=
+    if (( profile )); then wait "$profiler"; fi
     jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
     if [[ "$opt_in" == 1 ]]; then
         report_calls initial
@@ -206,7 +237,7 @@ for path in sorted(out.glob("[1-4]-*")):
           f"{latencies['p99']:.1f} | {cpu:.3f} | {memory:.2f} | {sdk['failed']} |")
 PY
 
-if [[ "$shape" != echo ]]; then exit 0; fi
+if [[ "$shape" != echo ]] || (( profile )); then exit 0; fi
 
 cell=$out/recovery
 domain=cadence-samples
