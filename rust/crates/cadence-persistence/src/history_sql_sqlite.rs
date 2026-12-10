@@ -12,14 +12,20 @@ use crate::{
     history_contract::PersistenceError,
     history_sql_backend::{internal, Column, SqlTx, Value},
 };
-use rusqlite::{types::ValueRef, Connection};
-use std::{sync::Mutex, time::Duration};
+use rusqlite::{
+    types::{ToSqlOutput, ValueRef},
+    Connection, ToSql,
+};
+use std::{borrow::Cow, sync::Mutex, time::Duration};
 
 /// Go mysql `minMySQLDateTime` (1000-01-01T00:00:00Z). The shared MySQL code
 /// binds it for zero times; Go's sqlite converter is a no-op, so the zero
 /// time `0001-01-01` is stored instead.
 const MIN_MYSQL_DATETIME_SECONDS: i64 = -30_610_224_000;
 const GO_ZERO_SECONDS: i64 = -62_135_596_800;
+// Keep the recurring execution, event and queue statements on each serialized
+// connection so the interleaved operations do not repeatedly compile SQL.
+const STATEMENT_CACHE_CAPACITY: usize = 64;
 
 /// One shared connection per database, like Go's `createSharedDBConn` with
 /// the default `SetMaxOpenConns(1)`.
@@ -80,6 +86,7 @@ impl SqlitePool {
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
+        connection.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
         Ok(Self::from_connection(connection))
     }
 
@@ -148,10 +155,20 @@ pub fn sqlite_error(error: rusqlite::Error) -> PersistenceError {
 
 /// Applies Go's sqlite query overrides to a MySQL statement.
 pub fn sqlite_sql(mysql: &str) -> String {
-    let mut sql = mysql
-        .replace(" FOR UPDATE", "")
-        .replace(" LOCK IN SHARE MODE", "")
-        .replace("INSERT IGNORE INTO", "INSERT OR IGNORE INTO");
+    sqlite_statement(mysql).into_owned()
+}
+
+fn sqlite_statement(mysql: &str) -> Cow<'_, str> {
+    let mut sql = Cow::Borrowed(mysql);
+    for (from, to) in [
+        (" FOR UPDATE", ""),
+        (" LOCK IN SHARE MODE", ""),
+        ("INSERT IGNORE INTO", "INSERT OR IGNORE INTO"),
+    ] {
+        if sql.contains(from) {
+            sql = Cow::Owned(sql.replace(from, to));
+        }
+    }
     // `DELETE FROM t WHERE c [ORDER BY o] LIMIT ?` ->
     // `DELETE FROM t WHERE rowid IN (SELECT rowid FROM t WHERE c [ORDER BY o] LIMIT ?)`
     if let Some(rest) = sql.strip_prefix("DELETE FROM ") {
@@ -159,10 +176,10 @@ pub fn sqlite_sql(mysql: &str) -> String {
             let table = &rest[..table_end];
             let tail = rest[table_end..].trim_start();
             if let Some(cond) = tail.strip_prefix("WHERE ") {
-                sql = format!(
+                sql = Cow::Owned(format!(
                     "DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {})",
                     cond.trim_end().trim_end_matches(';')
-                );
+                ));
             }
         }
     }
@@ -212,6 +229,20 @@ pub fn to_sql(value: &Value) -> rusqlite::types::Value {
     }
 }
 
+struct SqliteParam<'a>(&'a Value);
+
+impl ToSql for SqliteParam<'_> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(match self.0 {
+            Value::I32(v) => i64::from(*v).into(),
+            Value::I64(v) => (*v).into(),
+            Value::Bytes(v) => ToSqlOutput::Borrowed(ValueRef::Blob(v)),
+            Value::Text(v) => ToSqlOutput::Borrowed(ValueRef::Text(v.as_bytes())),
+            Value::Timestamp(v) => format_datetime(v).into(),
+        })
+    }
+}
+
 fn read_column(cell: ValueRef<'_>, column: Column, i: usize) -> Result<Value, PersistenceError> {
     let bad = || PersistenceError::InternalDataInconsistency(format!("invalid SQL column {i}"));
     Ok(match (column, cell) {
@@ -239,11 +270,10 @@ struct SqliteTx<'a> {
 
 impl SqlTx for SqliteTx<'_> {
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
-        let sql = sqlite_sql(sql);
-        let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
+        let sql = sqlite_statement(sql);
         let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
         statement
-            .execute(rusqlite::params_from_iter(values))
+            .execute(rusqlite::params_from_iter(params.iter().map(SqliteParam)))
             .map(|n| n as u64)
             .map_err(sqlite_error)
     }
@@ -254,11 +284,10 @@ impl SqlTx for SqliteTx<'_> {
         params: &[Value],
         columns: &[Column],
     ) -> Result<Vec<Vec<Value>>, PersistenceError> {
-        let sql = sqlite_sql(sql);
-        let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
+        let sql = sqlite_statement(sql);
         let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
         let mut rows = statement
-            .query(rusqlite::params_from_iter(values))
+            .query(rusqlite::params_from_iter(params.iter().map(SqliteParam)))
             .map_err(sqlite_error)?;
         let mut out = Vec::new();
         while let Some(row) = rows.next().map_err(sqlite_error)? {
@@ -320,6 +349,36 @@ mod tests {
             parse_datetime("0001-01-01T00:00:00.000000000Z").unwrap(),
             min
         );
+    }
+
+    #[test]
+    fn cached_statement_rebinds_borrowed_text_and_blob() {
+        let pool = SqlitePool::from_connection(Connection::open_in_memory().unwrap());
+        pool.autocommit(|tx| {
+            for (text, blob) in [("a\0β", vec![0, 255]), ("", Vec::new())] {
+                let rows = tx.query(
+                    "SELECT ?, ?, typeof(?), typeof(?)",
+                    &[
+                        Value::Text(text.into()),
+                        Value::Bytes(blob.clone()),
+                        Value::Text(text.into()),
+                        Value::Bytes(blob.clone()),
+                    ],
+                    &[Column::Text, Column::Bytes, Column::Text, Column::Text],
+                )?;
+                assert_eq!(
+                    rows,
+                    vec![vec![
+                        Value::Text(text.into()),
+                        Value::Bytes(blob),
+                        Value::Text("text".into()),
+                        Value::Text("blob".into()),
+                    ]]
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
