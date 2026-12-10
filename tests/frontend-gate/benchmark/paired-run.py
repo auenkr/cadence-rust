@@ -126,8 +126,11 @@ def main():
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
-    parser.add_argument("--low-end-runtime", action="store_true",
-                        help="alternate stock and one-Tokio-worker all-Rust arms on a two-CPU MySQL cluster")
+    low_end = parser.add_mutually_exclusive_group()
+    low_end.add_argument("--low-end-runtime", action="store_true",
+                         help="alternate stock and one-Tokio-worker all-Rust arms on a two-CPU MySQL cluster")
+    low_end.add_argument("--low-end-history-pool", action="store_true",
+                         help="alternate stock and 20 idle History MySQL connections on the two-CPU cluster")
     args = parser.parse_args()
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
@@ -143,15 +146,15 @@ def main():
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
     limits = None
-    if args.low_end_runtime:
+    if args.low_end_runtime or args.low_end_history_pool:
         if (args.database != "mysql" or rust_services != set(low_end_runtime.SERVICES)
                 or three or args.sql_digest or os.environ.get("PROFILE", "0") != "0"
                 or any(os.environ.get(key) not in (None, "", "0", "false") for key in (
                     "BENCH_DYNAMIC_CONFIG_EXTRA", "BENCH_HEAP_PROFILE", "BENCH_TRACE_DECISION",
                     "BENCH_MEM_REPORT", "BENCH_SQL_SLOW_MS"))):
-            parser.error("--low-end-runtime requires all four Rust services with stock MySQL and no other diagnostics")
+            parser.error("the low-end comparison requires all four Rust services with stock MySQL and no other diagnostics")
         if args.requests < 1000 or args.warmup < 100 or args.repetitions < 2:
-            parser.error("--low-end-runtime requires at least 1000 requests, 100 warmups and two pairs")
+            parser.error("the low-end comparison requires at least 1000 requests, 100 warmups and two pairs")
         limits = low_end_runtime.envelope()
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
@@ -175,13 +178,18 @@ def main():
               if os.environ.get("BENCH_TRACE_DECISION") == "true" else "")
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
-    tuned_override = OUT / "low-end-tuned.yaml"
+    runtime_overrides = {}
     if limits:
         override.write_text("services:\n" + "".join(
             low_end_runtime.compose_limit(name, limits) for name in low_end_runtime.MEMORY_MIB))
-        tuned_override.write_text("services:\n" + "".join(
-            f"  {name}:\n    environment:\n      TOKIO_WORKER_THREADS: \"1\"\n"
-            for name in low_end_runtime.SERVICES))
+        if args.low_end_history_pool:
+            runtime_overrides = low_end_runtime.write_history_pool_overrides(OUT)
+        else:
+            tuned_override = OUT / "low-end-tuned.yaml"
+            tuned_override.write_text("services:\n" + "".join(
+                f"  {name}:\n    environment:\n      TOKIO_WORKER_THREADS: \"1\"\n"
+                for name in low_end_runtime.SERVICES))
+            runtime_overrides["tuned"] = tuned_override
     def dyn_files(extra, tag):
         # Diagnostic: dynamic config for an arm; extra top-level keys replace base keys.
         base = subprocess.check_output(["docker", "run", "--rm", "--entrypoint", "cat", "cadence-go:ci",
@@ -251,6 +259,8 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
+        "low_end_treatment": "history-mysql-idle-20" if args.low_end_history_pool else
+                             "one-tokio-worker" if args.low_end_runtime else None,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
@@ -273,8 +283,8 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm == "tuned":
-                    arm_env["COMPOSE_FILE"] = os.pathsep.join((arm_env["COMPOSE_FILE"], str(tuned_override)))
+                if arm in runtime_overrides:
+                    arm_env["COMPOSE_FILE"] = os.pathsep.join((arm_env["COMPOSE_FILE"], str(runtime_overrides[arm])))
                 if arm in ("rust", "control", "aa", "baseline", "tuned"):
                     for svc in rust_services:
                         arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
@@ -316,7 +326,8 @@ def main():
                 if limits:
                     runtime_ids = {service: identities[service]["container_id"] for service in expected}
                     runtime_ids[db_service] = database
-                    before = low_end_runtime.inspect_runtime(runtime_ids, limits, arm == "tuned")
+                    before = low_end_runtime.inspect_runtime(runtime_ids, limits, arm == "tuned",
+                                                             history_pool=args.low_end_history_pool)
                     (OUT / f"low-end-before-{rep:02d}-{arm}.json").write_text(json.dumps(before, indent=2) + "\n")
                     containers.append(before["runtime"][db_service]["container"])
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
@@ -396,7 +407,8 @@ def main():
                             "started_unix": collector_started, "elapsed_seconds": time.time() - collector_started})
                         persist_events()
                 if limits:
-                    after = low_end_runtime.inspect_runtime(runtime_ids, limits, arm == "tuned", after=True)
+                    after = low_end_runtime.inspect_runtime(runtime_ids, limits, arm == "tuned", after=True,
+                                                            history_pool=args.low_end_history_pool)
                     (OUT / f"low-end-after-{rep:02d}-{arm}.json").write_text(json.dumps(after, indent=2) + "\n")
                 if os.environ.get("BENCH_HEAP_PROFILE") == "1" and arm in ("rust", "control"):
                     hd = OUT / f"heap-{rep:02d}-{arm}"

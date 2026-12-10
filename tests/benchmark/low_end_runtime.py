@@ -43,7 +43,36 @@ def compose_limit(name, limits):
             f"    cpus: {CPU_QUOTA[name]}\n    cpuset: \"{limits['server_cpus']}\"\n    pids_limit: 2048\n")
 
 
-def inspect_runtime(containers, limits, tuned, after=False):
+def write_history_pool_overrides(out):
+    template = subprocess.check_output([
+        "docker", "run", "--rm", "--memory", "128m", "--memory-swap", "128m",
+        "--cpus", "0.5", "--pids-limit", "64", "--entrypoint", "cat", "cadence-rust:ci",
+        "/etc/cadence/config_template.yaml",
+    ], text=True)
+    prefix, mysql_branch, remainder = template.partition('{{- else if eq $db "mysql" }}')
+    mysql, next_branch, suffix = remainder.partition('{{- else if eq $db "postgres" }}')
+    default, visibility, other_store = mysql.partition("\n        visibility:\n")
+    plugin = '                pluginName: "mysql"\n'
+    if (not mysql_branch or not next_branch or not visibility or "maxIdleConns:" in mysql
+            or default.count(plugin) != 1 or other_store.count(plugin) != 1):
+        raise RuntimeError("expected the stock History template with two MySQL stores")
+    tuned_default = default.replace(plugin, plugin + "                maxIdleConns: 20\n")
+    tuned = prefix + mysql_branch + tuned_default + visibility + other_store + next_branch + suffix
+    overrides = {}
+    for arm, contents in (("baseline", template), ("tuned", tuned)):
+        config = out / f"history-pool-template-{arm}.yaml"
+        config.write_text(contents)
+        override = out / f"history-pool-override-{arm}.yaml"
+        override.write_text(
+            "services:\n  history:\n    environment:\n"
+            "      CONFIG_TEMPLATE_PATH: /benchmark-config-template.yaml\n"
+            f"    volumes:\n      - {config.resolve()}:/benchmark-config-template.yaml:ro\n"
+        )
+        overrides[arm] = override
+    return overrides
+
+
+def inspect_runtime(containers, limits, tuned, after=False, history_pool=False):
     runtime = {}
     for role, container in containers.items():
         data = json.loads(subprocess.check_output(["docker", "inspect", container], text=True))[0]
@@ -63,7 +92,8 @@ def inspect_runtime(containers, limits, tuned, after=False):
         swap_max = int((cgroup / "memory.swap.max").read_text())
         events = dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())
         worker_override = [item for item in data["Config"]["Env"] if item.startswith("TOKIO_WORKER_THREADS=")]
-        if role != "mysql" and worker_override != (["TOKIO_WORKER_THREADS=1"] if tuned else []):
+        expected_worker = ["TOKIO_WORKER_THREADS=1"] if tuned and not history_pool else []
+        if role != "mysql" and worker_override != expected_worker:
             raise RuntimeError(f"{role}: unexpected Tokio override {worker_override}")
         if not (cpu_list(cpuset) == cpu_list(status["cpus_allowed"]) == cpu_list(limits["server_cpus"])
                 and quota / period == CPU_QUOTA[role]
@@ -78,6 +108,17 @@ def inspect_runtime(containers, limits, tuned, after=False):
             "cpu_max": cpu_max, "memory_max": memory_max, "swap_max": swap_max,
             "memory_events": events, "tokio_worker_override": worker_override,
         }
+    if history_pool:
+        config = subprocess.check_output([
+            "docker", "exec", containers["history"], "cat", "/etc/cadence/config/docker.yaml",
+        ], text=True)
+        _, default_store, stores = config.partition("\n        default:\n")
+        default, visibility_store, visibility = stores.partition("\n        visibility:\n")
+        idle = [line.strip() for line in default.splitlines() if "maxIdleConns:" in line]
+        if (not default_store or not visibility_store or 'pluginName: "mysql"' not in default
+                or idle != (["maxIdleConns: 20"] if tuned else []) or "maxIdleConns:" in visibility):
+            raise RuntimeError("History runtime configuration does not match the MySQL pool arm")
+        runtime["history"]["default_store_max_idle_conns"] = 20 if tuned else 2
     sql = ("SELECT @@version, @@innodb_flush_log_at_trx_commit, @@sync_binlog, @@log_bin; "
            "SELECT CONNECTION_TYPE, COUNT(*) FROM performance_schema.threads "
            "WHERE PROCESSLIST_ID != CONNECTION_ID() AND PROCESSLIST_USER = 'root' GROUP BY CONNECTION_TYPE; "
