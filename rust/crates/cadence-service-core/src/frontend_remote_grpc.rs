@@ -11,11 +11,14 @@ use std::time::Duration;
 use cadence_api::errors::{
     BadRequestError, CadenceError, DomainNotActiveError, EntityNotExistsError, InternalServiceError,
 };
-use cadence_api::types as t;
+use cadence_api::{service_types as st, tasks as tk, types as t};
 use cadence_proto::api as p;
 use cadence_proto::convert as cv;
+use cv::client as c;
 use prost::Message;
 use serde_json::Value;
+use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder, ProstCodec};
+use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::Channel;
 
 use crate::frontend_remote::AUTOFORWARDING_CLUSTER_HEADER;
@@ -235,9 +238,295 @@ fn decorate<M>(
     request
 }
 
-/// Operation names forwarded over gRPC (all clusterRedirection-wrapped APIs).
 fn internal(status: tonic::Status) -> CadenceError {
     CadenceError::Internal(InternalServiceError::new(status.message().to_owned()))
+}
+
+// Keep one tonic unary state machine for all forwarded operations. The enums
+// carry typed messages inline, so the shared codec can use tonic's Prost
+// encoder and decoder without boxing messages or staging wire bytes.
+macro_rules! forwarded_operations {
+    ($(
+        $method:ident @ $service:ident: $model:ty => $req:ident, $res:ident;
+        $out:path $(, $request_kind:ident)? => $response:tt;
+    )+) => {
+        #[derive(Clone, Copy)]
+        enum Operation {
+            $($method),+
+        }
+
+        #[allow(clippy::large_enum_variant)]
+        enum ForwardRequest {
+            $($method(p::$req)),+
+        }
+
+        #[allow(clippy::large_enum_variant)]
+        enum ForwardResponse {
+            $($method(p::$res)),+
+        }
+
+        #[cfg(test)]
+        const ROUTES: &[(Operation, &str, &str)] = &[
+            $((Operation::$method, stringify!($req), stringify!($res))),+
+        ];
+
+        impl Operation {
+            fn from_name(name: &str) -> Result<Self, CadenceError> {
+                match name {
+                    $(stringify!($method) => Ok(Self::$method),)+
+                    other => Err(CadenceError::Internal(InternalServiceError::new(format!(
+                        "operation {other} is not supported over the gRPC remote Frontend transport"
+                    )))),
+                }
+            }
+
+            fn route(self) -> (&'static str, &'static str, PathAndQuery) {
+                match self {
+                    $(Self::$method => (
+                        concat!("uber.cadence.api.v1.", stringify!($service)),
+                        stringify!($method),
+                        PathAndQuery::from_static(concat!(
+                            "/uber.cadence.api.v1.", stringify!($service), "/", stringify!($method)
+                        )),
+                    ),)+
+                }
+            }
+
+            fn request(self, request: Value) -> Result<ForwardRequest, CadenceError> {
+                match self {
+                    $(Self::$method => {
+                        let typed: $model = serde_json::from_value(request).map_err(bad)?;
+                        let proto = forwarded_operations!(@request $out, typed $(, $request_kind)?);
+                        Ok(ForwardRequest::$method(proto))
+                    },)+
+                }
+            }
+        }
+
+        impl Codec for Operation {
+            type Encode = ForwardRequest;
+            type Decode = ForwardResponse;
+            type Encoder = ForwardEncoder;
+            type Decoder = Self;
+
+            fn encoder(&mut self) -> Self::Encoder {
+                ForwardEncoder
+            }
+
+            fn decoder(&mut self) -> Self::Decoder {
+                *self
+            }
+        }
+
+        struct ForwardEncoder;
+
+        impl Encoder for ForwardEncoder {
+            type Item = ForwardRequest;
+            type Error = tonic::Status;
+
+            fn encode(&mut self, item: Self::Item, buf: &mut EncodeBuf<'_>) -> Result<(), Self::Error> {
+                match item {
+                    $(ForwardRequest::$method(message) =>
+                        ProstCodec::<p::$req, ()>::raw_encoder(Default::default()).encode(message, buf),)+
+                }
+            }
+        }
+
+        impl Decoder for Operation {
+            type Item = ForwardResponse;
+            type Error = tonic::Status;
+
+            fn decode(&mut self, buf: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Self::Error> {
+                match self {
+                    $(Self::$method => ProstCodec::<(), p::$res>::raw_decoder(Default::default())
+                        .decode(buf)
+                        .map(|message| message.map(ForwardResponse::$method)),)+
+                }
+            }
+        }
+
+        impl ForwardResponse {
+            fn into_json(self) -> Result<Value, CadenceError> {
+                match self {
+                    $(Self::$method(message) => forwarded_operations!(@response message, $response),)+
+                }
+            }
+        }
+    };
+    (@request $out:path, $typed:ident) => { $out($typed) };
+    (@request $out:path, $typed:ident, fallible) => { $out($typed).map_err(internal)? };
+    (@response $message:ident, void) => {{
+        let _ = $message;
+        Ok(Value::Null)
+    }};
+    (@response $message:ident, ($convert:expr)) => {{
+        let converted = ($convert)($message).map_err(internal)?;
+        serde_json::to_value(converted).map_err(bad)
+    }};
+}
+
+forwarded_operations! {
+    StartWorkflowExecution @ WorkflowAPI: t::StartWorkflowExecutionRequest
+        => StartWorkflowExecutionRequest, StartWorkflowExecutionResponse;
+        start_request_out => (|r: p::StartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
+            t::StartWorkflowExecutionResponse { run_id: r.run_id }
+        ));
+    StartWorkflowExecutionAsync @ WorkflowAPI: t::StartWorkflowExecutionAsyncRequest
+        => StartWorkflowExecutionAsyncRequest, StartWorkflowExecutionAsyncResponse;
+        c::start_async_request_out => (|_r: p::StartWorkflowExecutionAsyncResponse| Ok::<_, tonic::Status>(
+            t::StartWorkflowExecutionAsyncResponse::default()
+        ));
+    SignalWorkflowExecution @ WorkflowAPI: t::SignalWorkflowExecutionRequest
+        => SignalWorkflowExecutionRequest, SignalWorkflowExecutionResponse;
+        signal_request_out => void;
+    SignalWithStartWorkflowExecution @ WorkflowAPI: st::SignalWithStartWorkflowExecutionRequest
+        => SignalWithStartWorkflowExecutionRequest, SignalWithStartWorkflowExecutionResponse;
+        c::signal_with_start_request_out => (|r: p::SignalWithStartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
+            t::StartWorkflowExecutionResponse { run_id: r.run_id }
+        ));
+    SignalWithStartWorkflowExecutionAsync @ WorkflowAPI: st::SignalWithStartWorkflowExecutionAsyncRequest
+        => SignalWithStartWorkflowExecutionAsyncRequest, SignalWithStartWorkflowExecutionAsyncResponse;
+        c::signal_with_start_async_request_out => (|_r: p::SignalWithStartWorkflowExecutionAsyncResponse| Ok::<_, tonic::Status>(
+            st::SignalWithStartWorkflowExecutionAsyncResponse::default()
+        ));
+    TerminateWorkflowExecution @ WorkflowAPI: t::TerminateWorkflowExecutionRequest
+        => TerminateWorkflowExecutionRequest, TerminateWorkflowExecutionResponse;
+        terminate_request_out => void;
+    RequestCancelWorkflowExecution @ WorkflowAPI: st::RequestCancelWorkflowExecutionRequest
+        => RequestCancelWorkflowExecutionRequest, RequestCancelWorkflowExecutionResponse;
+        cancel_request_out => void;
+    ResetWorkflowExecution @ WorkflowAPI: t::ResetWorkflowExecutionRequest
+        => ResetWorkflowExecutionRequest, ResetWorkflowExecutionResponse;
+        c::reset_request_out => (|r: p::ResetWorkflowExecutionResponse| Ok::<_, tonic::Status>(
+            t::ResetWorkflowExecutionResponse { run_id: r.run_id }
+        ));
+    RestartWorkflowExecution @ WorkflowAPI: t::RestartWorkflowExecutionRequest
+        => RestartWorkflowExecutionRequest, RestartWorkflowExecutionResponse;
+        c::restart_request_out => (|r: p::RestartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
+            t::RestartWorkflowExecutionResponse { run_id: r.run_id }
+        ));
+    DiagnoseWorkflowExecution @ WorkflowAPI: t::DiagnoseWorkflowExecutionRequest
+        => DiagnoseWorkflowExecutionRequest, DiagnoseWorkflowExecutionResponse;
+        c::diagnose_request_out => (|r: p::DiagnoseWorkflowExecutionResponse| Ok::<_, tonic::Status>(
+            c::diagnose_response_in(r)
+        ));
+    DescribeWorkflowExecution @ WorkflowAPI: st::DescribeWorkflowExecutionRequest
+        => DescribeWorkflowExecutionRequest, DescribeWorkflowExecutionResponse;
+        c::describe_request_out => (c::describe_response_in);
+    QueryWorkflow @ WorkflowAPI: tk::QueryWorkflowRequest
+        => QueryWorkflowRequest, QueryWorkflowResponse;
+        c::query_request_out => (c::query_response_in);
+    ResetStickyTaskList @ WorkerAPI: st::ResetStickyTaskListRequest
+        => ResetStickyTaskListRequest, ResetStickyTaskListResponse;
+        c::reset_sticky_request_out => (|_r: p::ResetStickyTaskListResponse| Ok::<_, tonic::Status>(
+            st::ResetStickyTaskListResponse::default()
+        ));
+    RefreshWorkflowTasks @ WorkflowAPI: t::RefreshWorkflowTasksRequest
+        => RefreshWorkflowTasksRequest, RefreshWorkflowTasksResponse;
+        c::refresh_request_out => void;
+    GetWorkflowExecutionHistory @ WorkflowAPI: st::GetWorkflowExecutionHistoryRequest
+        => GetWorkflowExecutionHistoryRequest, GetWorkflowExecutionHistoryResponse;
+        c::history_request_out => (c::history_response_in);
+    ExportWorkflowExecution @ WorkflowAPI: t::ExportWorkflowExecutionRequest
+        => ExportWorkflowExecutionRequest, ExportWorkflowExecutionResponse;
+        c::export_request_out => (c::export_response_in);
+    ListOpenWorkflowExecutions @ VisibilityAPI: st::ListOpenWorkflowExecutionsRequest
+        => ListOpenWorkflowExecutionsRequest, ListOpenWorkflowExecutionsResponse;
+        c::list_open_request_out => (c::list_open_response_in);
+    ListClosedWorkflowExecutions @ VisibilityAPI: st::ListClosedWorkflowExecutionsRequest
+        => ListClosedWorkflowExecutionsRequest, ListClosedWorkflowExecutionsResponse;
+        c::list_closed_request_out => (c::list_closed_response_in);
+    ListWorkflowExecutions @ VisibilityAPI: st::ListWorkflowExecutionsRequest
+        => ListWorkflowExecutionsRequest, ListWorkflowExecutionsResponse;
+        c::list_request_out => (c::list_response_in);
+    ScanWorkflowExecutions @ VisibilityAPI: st::ListWorkflowExecutionsRequest
+        => ScanWorkflowExecutionsRequest, ScanWorkflowExecutionsResponse;
+        c::scan_request_out => (c::scan_response_in);
+    ListArchivedWorkflowExecutions @ VisibilityAPI: st::ListArchivedWorkflowExecutionsRequest
+        => ListArchivedWorkflowExecutionsRequest, ListArchivedWorkflowExecutionsResponse;
+        c::list_archived_request_out => (c::list_archived_response_in);
+    CountWorkflowExecutions @ VisibilityAPI: st::CountWorkflowExecutionsRequest
+        => CountWorkflowExecutionsRequest, CountWorkflowExecutionsResponse;
+        c::count_request_out => (|r: p::CountWorkflowExecutionsResponse| Ok::<_, tonic::Status>(
+            st::CountWorkflowExecutionsResponse { count: r.count }
+        ));
+    DescribeTaskList @ WorkflowAPI: tk::DescribeTaskListRequest
+        => DescribeTaskListRequest, DescribeTaskListResponse;
+        cv::describe_task_list_request_out => (cv::describe_task_list_in);
+    ListTaskListPartitions @ WorkflowAPI: tk::ListTaskListPartitionsRequest
+        => ListTaskListPartitionsRequest, ListTaskListPartitionsResponse;
+        c::partitions_request_out => (c::partitions_response_in);
+    PollForDecisionTask @ WorkerAPI: tk::PollForDecisionTaskRequest
+        => PollForDecisionTaskRequest, PollForDecisionTaskResponse;
+        cv::poll_for_decision_task_request_out => (c::poll_decision_response_in);
+    PollForActivityTask @ WorkerAPI: tk::PollForActivityTaskRequest
+        => PollForActivityTaskRequest, PollForActivityTaskResponse;
+        cv::poll_for_activity_task_request_out => (c::poll_activity_response_in);
+    RespondDecisionTaskCompleted @ WorkerAPI: tk::RespondDecisionTaskCompletedRequest
+        => RespondDecisionTaskCompletedRequest, RespondDecisionTaskCompletedResponse;
+        c::respond_decision_completed_request_out, fallible => (c::respond_decision_completed_response_in);
+    RespondDecisionTaskFailed @ WorkerAPI: tk::RespondDecisionTaskFailedRequest
+        => RespondDecisionTaskFailedRequest, RespondDecisionTaskFailedResponse;
+        c::respond_decision_failed_request_out => void;
+    RespondActivityTaskCompleted @ WorkerAPI: tk::RespondActivityTaskCompletedRequest
+        => RespondActivityTaskCompletedRequest, RespondActivityTaskCompletedResponse;
+        c::respond_activity_completed_request_out => void;
+    RespondActivityTaskCompletedByID @ WorkerAPI: tk::RespondActivityTaskCompletedByIDRequest
+        => RespondActivityTaskCompletedByIdRequest, RespondActivityTaskCompletedByIdResponse;
+        c::respond_activity_completed_by_id_request_out => void;
+    RespondActivityTaskFailed @ WorkerAPI: tk::RespondActivityTaskFailedRequest
+        => RespondActivityTaskFailedRequest, RespondActivityTaskFailedResponse;
+        c::respond_activity_failed_request_out => void;
+    RespondActivityTaskFailedByID @ WorkerAPI: tk::RespondActivityTaskFailedByIDRequest
+        => RespondActivityTaskFailedByIdRequest, RespondActivityTaskFailedByIdResponse;
+        c::respond_activity_failed_by_id_request_out => void;
+    RespondActivityTaskCanceled @ WorkerAPI: tk::RespondActivityTaskCanceledRequest
+        => RespondActivityTaskCanceledRequest, RespondActivityTaskCanceledResponse;
+        c::respond_activity_canceled_request_out => void;
+    RespondActivityTaskCanceledByID @ WorkerAPI: tk::RespondActivityTaskCanceledByIDRequest
+        => RespondActivityTaskCanceledByIdRequest, RespondActivityTaskCanceledByIdResponse;
+        c::respond_activity_canceled_by_id_request_out => void;
+    RespondQueryTaskCompleted @ WorkerAPI: tk::RespondQueryTaskCompletedRequest
+        => RespondQueryTaskCompletedRequest, RespondQueryTaskCompletedResponse;
+        cv::query_completed_out => void;
+    RecordActivityTaskHeartbeat @ WorkerAPI: tk::RecordActivityTaskHeartbeatRequest
+        => RecordActivityTaskHeartbeatRequest, RecordActivityTaskHeartbeatResponse;
+        c::heartbeat_request_out => (|r: p::RecordActivityTaskHeartbeatResponse| Ok::<_, tonic::Status>(
+            tk::RecordActivityTaskHeartbeatResponse {
+                cancel_requested: r.cancel_requested
+            }
+        ));
+    RecordActivityTaskHeartbeatByID @ WorkerAPI: tk::RecordActivityTaskHeartbeatByIDRequest
+        => RecordActivityTaskHeartbeatByIdRequest, RecordActivityTaskHeartbeatByIdResponse;
+        c::heartbeat_by_id_request_out => (|r: p::RecordActivityTaskHeartbeatByIdResponse| Ok::<_, tonic::Status>(
+            tk::RecordActivityTaskHeartbeatResponse {
+                cancel_requested: r.cancel_requested
+            }
+        ));
+    CreateSchedule @ ScheduleAPI: cadence_api::schedule::CreateScheduleRequest
+        => CreateScheduleRequest, CreateScheduleResponse;
+        c::create_schedule_request_out => (c::create_schedule_response_in);
+    DescribeSchedule @ ScheduleAPI: cadence_api::schedule::DescribeScheduleRequest
+        => DescribeScheduleRequest, DescribeScheduleResponse;
+        c::describe_schedule_request_out => (c::describe_schedule_response_in);
+    ListSchedules @ ScheduleAPI: cadence_api::schedule::ListSchedulesRequest
+        => ListSchedulesRequest, ListSchedulesResponse;
+        c::list_schedules_request_out => (c::list_schedules_response_in);
+    DeleteSchedule @ ScheduleAPI: cadence_api::schedule::DeleteScheduleRequest
+        => DeleteScheduleRequest, DeleteScheduleResponse;
+        c::delete_schedule_request_out => void;
+    PauseSchedule @ ScheduleAPI: cadence_api::schedule::PauseScheduleRequest
+        => PauseScheduleRequest, PauseScheduleResponse;
+        c::pause_schedule_request_out => void;
+    UnpauseSchedule @ ScheduleAPI: cadence_api::schedule::UnpauseScheduleRequest
+        => UnpauseScheduleRequest, UnpauseScheduleResponse;
+        c::unpause_schedule_request_out => void;
+    BackfillSchedule @ ScheduleAPI: cadence_api::schedule::BackfillScheduleRequest
+        => BackfillScheduleRequest, BackfillScheduleResponse;
+        c::backfill_schedule_request_out => void;
+    UpdateSchedule @ ScheduleAPI: cadence_api::schedule::UpdateScheduleRequest
+        => UpdateScheduleRequest, UpdateScheduleResponse;
+        c::update_schedule_request_out => void;
 }
 
 /// Forward one call over gRPC and return the JSON response.
@@ -253,418 +542,69 @@ pub async fn call(
     request: Value,
     timeout: Duration,
 ) -> Result<Value, CadenceError> {
-    let mut workflow = p::workflow_api_client::WorkflowApiClient::new(channel.clone());
-    let mut visibility = p::visibility_api_client::VisibilityApiClient::new(channel.clone());
-    let mut worker = p::worker_api_client::WorkerApiClient::new(channel.clone());
-    let mut schedule = p::schedule_api_client::ScheduleApiClient::new(channel);
-    // `forward!(client, rpc, RequestType, request_fn, response_fn)`: JSON -> typed
-    // request -> proto, then proto response -> typed -> JSON. `void` ignores the response.
-    macro_rules! forward {
-        ($client:ident, $rpc:ident, $ty:ty, fallible $out:expr, $inn:expr) => {{
-            let typed: $ty = serde_json::from_value(request).map_err(bad)?;
-            let proto_request = $out(typed).map_err(internal)?;
-            let response = $client
-                .$rpc(decorate(
-                    proto_request,
-                    service,
-                    caller,
-                    forwarding_cluster,
-                    authorization,
-                    extra,
-                    timeout,
-                ))
-                .await
-                .map_err(|s| error_from_status(&s))?
-                .into_inner();
-            let converted = $inn(response).map_err(internal)?;
-            serde_json::to_value(converted).map_err(bad)
-        }};
-        ($client:ident, $rpc:ident, $ty:ty, $out:expr, void) => {{
-            let typed: $ty = serde_json::from_value(request).map_err(bad)?;
-            $client
-                .$rpc(decorate(
-                    $out(typed),
-                    service,
-                    caller,
-                    forwarding_cluster,
-                    authorization,
-                    extra,
-                    timeout,
-                ))
-                .await
-                .map_err(|s| error_from_status(&s))?;
-            Ok(Value::Null)
-        }};
-        ($client:ident, $rpc:ident, $ty:ty, $out:expr, $inn:expr) => {{
-            let typed: $ty = serde_json::from_value(request).map_err(bad)?;
-            let response = $client
-                .$rpc(decorate(
-                    $out(typed),
-                    service,
-                    caller,
-                    forwarding_cluster,
-                    authorization,
-                    extra,
-                    timeout,
-                ))
-                .await
-                .map_err(|s| error_from_status(&s))?
-                .into_inner();
-            let converted = $inn(response).map_err(internal)?;
-            serde_json::to_value(converted).map_err(bad)
-        }};
-    }
-    use cadence_api::service_types as st;
-    use cadence_api::tasks as tk;
-    use cv::client as c;
-    match operation {
-        "StartWorkflowExecution" => forward!(
-            workflow,
-            start_workflow_execution,
-            t::StartWorkflowExecutionRequest,
-            start_request_out,
-            |r: p::StartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
-                t::StartWorkflowExecutionResponse { run_id: r.run_id }
-            )
-        ),
-        "StartWorkflowExecutionAsync" => forward!(
-            workflow,
-            start_workflow_execution_async,
-            t::StartWorkflowExecutionAsyncRequest,
-            c::start_async_request_out,
-            |_r: p::StartWorkflowExecutionAsyncResponse| Ok::<_, tonic::Status>(
-                t::StartWorkflowExecutionAsyncResponse::default()
-            )
-        ),
-        "SignalWorkflowExecution" => forward!(
-            workflow,
-            signal_workflow_execution,
-            t::SignalWorkflowExecutionRequest,
-            signal_request_out,
-            void
-        ),
-        "SignalWithStartWorkflowExecution" => forward!(
-            workflow,
-            signal_with_start_workflow_execution,
-            st::SignalWithStartWorkflowExecutionRequest,
-            c::signal_with_start_request_out,
-            |r: p::SignalWithStartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
-                t::StartWorkflowExecutionResponse { run_id: r.run_id }
-            )
-        ),
-        "SignalWithStartWorkflowExecutionAsync" => forward!(
-            workflow,
-            signal_with_start_workflow_execution_async,
-            st::SignalWithStartWorkflowExecutionAsyncRequest,
-            c::signal_with_start_async_request_out,
-            |_r: p::SignalWithStartWorkflowExecutionAsyncResponse| Ok::<_, tonic::Status>(
-                st::SignalWithStartWorkflowExecutionAsyncResponse::default()
-            )
-        ),
-        "TerminateWorkflowExecution" => forward!(
-            workflow,
-            terminate_workflow_execution,
-            t::TerminateWorkflowExecutionRequest,
-            terminate_request_out,
-            void
-        ),
-        "RequestCancelWorkflowExecution" => forward!(
-            workflow,
-            request_cancel_workflow_execution,
-            st::RequestCancelWorkflowExecutionRequest,
-            cancel_request_out,
-            void
-        ),
-        "ResetWorkflowExecution" => forward!(
-            workflow,
-            reset_workflow_execution,
-            t::ResetWorkflowExecutionRequest,
-            c::reset_request_out,
-            |r: p::ResetWorkflowExecutionResponse| Ok::<_, tonic::Status>(
-                t::ResetWorkflowExecutionResponse { run_id: r.run_id }
-            )
-        ),
-        "RestartWorkflowExecution" => forward!(
-            workflow,
-            restart_workflow_execution,
-            t::RestartWorkflowExecutionRequest,
-            c::restart_request_out,
-            |r: p::RestartWorkflowExecutionResponse| Ok::<_, tonic::Status>(
-                t::RestartWorkflowExecutionResponse { run_id: r.run_id }
-            )
-        ),
-        "DiagnoseWorkflowExecution" => forward!(
-            workflow,
-            diagnose_workflow_execution,
-            t::DiagnoseWorkflowExecutionRequest,
-            c::diagnose_request_out,
-            |r: p::DiagnoseWorkflowExecutionResponse| Ok::<_, tonic::Status>(
-                c::diagnose_response_in(r)
-            )
-        ),
-        "DescribeWorkflowExecution" => forward!(
-            workflow,
-            describe_workflow_execution,
-            st::DescribeWorkflowExecutionRequest,
-            c::describe_request_out,
-            c::describe_response_in
-        ),
-        "QueryWorkflow" => forward!(
-            workflow,
-            query_workflow,
-            tk::QueryWorkflowRequest,
-            c::query_request_out,
-            c::query_response_in
-        ),
-        "ResetStickyTaskList" => forward!(
-            worker,
-            reset_sticky_task_list,
-            st::ResetStickyTaskListRequest,
-            c::reset_sticky_request_out,
-            |_r: p::ResetStickyTaskListResponse| Ok::<_, tonic::Status>(
-                st::ResetStickyTaskListResponse::default()
-            )
-        ),
-        "RefreshWorkflowTasks" => forward!(
-            workflow,
-            refresh_workflow_tasks,
-            t::RefreshWorkflowTasksRequest,
-            c::refresh_request_out,
-            void
-        ),
-        "GetWorkflowExecutionHistory" => forward!(
-            workflow,
-            get_workflow_execution_history,
-            st::GetWorkflowExecutionHistoryRequest,
-            c::history_request_out,
-            c::history_response_in
-        ),
-        "ExportWorkflowExecution" => forward!(
-            workflow,
-            export_workflow_execution,
-            t::ExportWorkflowExecutionRequest,
-            c::export_request_out,
-            c::export_response_in
-        ),
-        "ListOpenWorkflowExecutions" => forward!(
-            visibility,
-            list_open_workflow_executions,
-            st::ListOpenWorkflowExecutionsRequest,
-            c::list_open_request_out,
-            c::list_open_response_in
-        ),
-        "ListClosedWorkflowExecutions" => forward!(
-            visibility,
-            list_closed_workflow_executions,
-            st::ListClosedWorkflowExecutionsRequest,
-            c::list_closed_request_out,
-            c::list_closed_response_in
-        ),
-        "ListWorkflowExecutions" => forward!(
-            visibility,
-            list_workflow_executions,
-            st::ListWorkflowExecutionsRequest,
-            c::list_request_out,
-            c::list_response_in
-        ),
-        "ScanWorkflowExecutions" => forward!(
-            visibility,
-            scan_workflow_executions,
-            st::ListWorkflowExecutionsRequest,
-            c::scan_request_out,
-            c::scan_response_in
-        ),
-        "ListArchivedWorkflowExecutions" => forward!(
-            visibility,
-            list_archived_workflow_executions,
-            st::ListArchivedWorkflowExecutionsRequest,
-            c::list_archived_request_out,
-            c::list_archived_response_in
-        ),
-        "CountWorkflowExecutions" => forward!(
-            visibility,
-            count_workflow_executions,
-            st::CountWorkflowExecutionsRequest,
-            c::count_request_out,
-            |r: p::CountWorkflowExecutionsResponse| Ok::<_, tonic::Status>(
-                st::CountWorkflowExecutionsResponse { count: r.count }
-            )
-        ),
-        "DescribeTaskList" => forward!(
-            workflow,
-            describe_task_list,
-            tk::DescribeTaskListRequest,
-            cv::describe_task_list_request_out,
-            cv::describe_task_list_in
-        ),
-        "ListTaskListPartitions" => forward!(
-            workflow,
-            list_task_list_partitions,
-            tk::ListTaskListPartitionsRequest,
-            c::partitions_request_out,
-            c::partitions_response_in
-        ),
-        "PollForDecisionTask" => forward!(
-            worker,
-            poll_for_decision_task,
-            tk::PollForDecisionTaskRequest,
-            cv::poll_for_decision_task_request_out,
-            c::poll_decision_response_in
-        ),
-        "PollForActivityTask" => forward!(
-            worker,
-            poll_for_activity_task,
-            tk::PollForActivityTaskRequest,
-            cv::poll_for_activity_task_request_out,
-            c::poll_activity_response_in
-        ),
-        "RespondDecisionTaskCompleted" => forward!(
-            worker, respond_decision_task_completed, tk::RespondDecisionTaskCompletedRequest,
-            fallible c::respond_decision_completed_request_out, c::respond_decision_completed_response_in
-        ),
-        "RespondDecisionTaskFailed" => forward!(
-            worker,
-            respond_decision_task_failed,
-            tk::RespondDecisionTaskFailedRequest,
-            c::respond_decision_failed_request_out,
-            void
-        ),
-        "RespondActivityTaskCompleted" => forward!(
-            worker,
-            respond_activity_task_completed,
-            tk::RespondActivityTaskCompletedRequest,
-            c::respond_activity_completed_request_out,
-            void
-        ),
-        "RespondActivityTaskCompletedByID" => forward!(
-            worker,
-            respond_activity_task_completed_by_id,
-            tk::RespondActivityTaskCompletedByIDRequest,
-            c::respond_activity_completed_by_id_request_out,
-            void
-        ),
-        "RespondActivityTaskFailed" => forward!(
-            worker,
-            respond_activity_task_failed,
-            tk::RespondActivityTaskFailedRequest,
-            c::respond_activity_failed_request_out,
-            void
-        ),
-        "RespondActivityTaskFailedByID" => forward!(
-            worker,
-            respond_activity_task_failed_by_id,
-            tk::RespondActivityTaskFailedByIDRequest,
-            c::respond_activity_failed_by_id_request_out,
-            void
-        ),
-        "RespondActivityTaskCanceled" => forward!(
-            worker,
-            respond_activity_task_canceled,
-            tk::RespondActivityTaskCanceledRequest,
-            c::respond_activity_canceled_request_out,
-            void
-        ),
-        "RespondActivityTaskCanceledByID" => forward!(
-            worker,
-            respond_activity_task_canceled_by_id,
-            tk::RespondActivityTaskCanceledByIDRequest,
-            c::respond_activity_canceled_by_id_request_out,
-            void
-        ),
-        "RespondQueryTaskCompleted" => forward!(
-            worker,
-            respond_query_task_completed,
-            tk::RespondQueryTaskCompletedRequest,
-            cv::query_completed_out,
-            void
-        ),
-        "RecordActivityTaskHeartbeat" => forward!(
-            worker,
-            record_activity_task_heartbeat,
-            tk::RecordActivityTaskHeartbeatRequest,
-            c::heartbeat_request_out,
-            |r: p::RecordActivityTaskHeartbeatResponse| Ok::<_, tonic::Status>(
-                tk::RecordActivityTaskHeartbeatResponse {
-                    cancel_requested: r.cancel_requested
-                }
-            )
-        ),
-        "RecordActivityTaskHeartbeatByID" => forward!(
-            worker,
-            record_activity_task_heartbeat_by_id,
-            tk::RecordActivityTaskHeartbeatByIDRequest,
-            c::heartbeat_by_id_request_out,
-            |r: p::RecordActivityTaskHeartbeatByIdResponse| Ok::<_, tonic::Status>(
-                tk::RecordActivityTaskHeartbeatResponse {
-                    cancel_requested: r.cancel_requested
-                }
-            )
-        ),
-        "CreateSchedule" => forward!(
-            schedule,
-            create_schedule,
-            cadence_api::schedule::CreateScheduleRequest,
-            c::create_schedule_request_out,
-            c::create_schedule_response_in
-        ),
-        "DescribeSchedule" => forward!(
-            schedule,
-            describe_schedule,
-            cadence_api::schedule::DescribeScheduleRequest,
-            c::describe_schedule_request_out,
-            c::describe_schedule_response_in
-        ),
-        "ListSchedules" => forward!(
-            schedule,
-            list_schedules,
-            cadence_api::schedule::ListSchedulesRequest,
-            c::list_schedules_request_out,
-            c::list_schedules_response_in
-        ),
-        "DeleteSchedule" => forward!(
-            schedule,
-            delete_schedule,
-            cadence_api::schedule::DeleteScheduleRequest,
-            c::delete_schedule_request_out,
-            void
-        ),
-        "PauseSchedule" => forward!(
-            schedule,
-            pause_schedule,
-            cadence_api::schedule::PauseScheduleRequest,
-            c::pause_schedule_request_out,
-            void
-        ),
-        "UnpauseSchedule" => forward!(
-            schedule,
-            unpause_schedule,
-            cadence_api::schedule::UnpauseScheduleRequest,
-            c::unpause_schedule_request_out,
-            void
-        ),
-        "BackfillSchedule" => forward!(
-            schedule,
-            backfill_schedule,
-            cadence_api::schedule::BackfillScheduleRequest,
-            c::backfill_schedule_request_out,
-            void
-        ),
-        "UpdateSchedule" => forward!(
-            schedule,
-            update_schedule,
-            cadence_api::schedule::UpdateScheduleRequest,
-            c::update_schedule_request_out,
-            void
-        ),
-        other => Err(CadenceError::Internal(InternalServiceError::new(format!(
-            "operation {other} is not supported over the gRPC remote Frontend transport"
-        )))),
-    }
+    let operation = Operation::from_name(operation)?;
+    let mut request = decorate(
+        operation.request(request)?,
+        service,
+        caller,
+        forwarding_cluster,
+        authorization,
+        extra,
+        timeout,
+    );
+
+    // Match the generated tonic clients' readiness error and request extensions.
+    let mut client = tonic::client::Grpc::new(channel);
+    client.ready().await.map_err(|error| {
+        error_from_status(&tonic::Status::unknown(format!(
+            "Service was not ready: {error}"
+        )))
+    })?;
+    let (service, method, path) = operation.route();
+    request
+        .extensions_mut()
+        .insert(tonic::GrpcMethod::new(service, method));
+    client
+        .unary(request, path, operation)
+        .await
+        .map_err(|status| error_from_status(&status))?
+        .into_inner()
+        .into_json()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forwarded_routes_match_the_proto_descriptor() {
+        let descriptors =
+            prost_types::FileDescriptorSet::decode(cadence_proto::FILE_DESCRIPTOR_SET).unwrap();
+        for &(operation, request, response) in ROUTES {
+            let (service, method, path) = operation.route();
+            let (package, service_name) = service.rsplit_once('.').unwrap();
+            assert_eq!(path.as_str(), format!("/{service}/{method}"));
+            let descriptor = descriptors
+                .file
+                .iter()
+                .filter(|file| file.package() == package)
+                .flat_map(|file| &file.service)
+                .find(|candidate| candidate.name() == service_name)
+                .unwrap()
+                .method
+                .iter()
+                .find(|candidate| candidate.name() == method)
+                .unwrap();
+            assert_eq!(
+                descriptor.input_type(),
+                format!(".{package}.{}", request.replace("ById", "ByID"))
+            );
+            assert_eq!(
+                descriptor.output_type(),
+                format!(".{package}.{}", response.replace("ById", "ByID"))
+            );
+        }
+    }
 
     fn typed_status(code: tonic::Code, name: &str, value: Vec<u8>) -> tonic::Status {
         let rpc = RpcStatus {
