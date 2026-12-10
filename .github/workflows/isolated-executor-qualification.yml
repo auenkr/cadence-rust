@@ -1,0 +1,168 @@
+name: Isolated executor qualification
+on:
+  workflow_dispatch:
+    inputs:
+      cohort:
+        description: Independent placement pairs, stock policy control, or lifecycle
+        type: choice
+        options: [placement, stock, recovery]
+        default: placement
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: isolated-executors-${{ github.ref }}-${{ inputs.cohort }}
+  cancel-in-progress: true
+
+env:
+  BINARY_SOURCE: 694646f738ce168c4f660e59ce9cad4d211eec83
+  BINARY_ARTIFACT: '16456826842'
+  BINARY_ZIP_SHA256: d4be71688771613873dd74506fd6a379b9e6b5043c0940aaea3b3adfa730fb17
+
+jobs:
+  stock:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.cohort == 'stock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: fat
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      RUSTFLAGS: -C force-frame-pointers=yes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 694646f738ce168c4f660e59ce9cad4d211eec83
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Build stock standalone History with the prior release profile
+        run: |
+          mkdir stock
+          git rev-parse HEAD > stock/stock-source.txt
+          test "$(cat stock/stock-source.txt)" = "$BINARY_SOURCE"
+          rustc -vV > stock/stock-rustc.txt
+          env | sort | sed -n '/^CARGO_PROFILE_RELEASE_/p; /^RUSTFLAGS=/p' > stock/stock-profile.txt
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/isolated-stock-target"
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo build --locked --release --manifest-path rust/Cargo.toml -p cadence-history \
+            --features jemalloc-default > stock/stock-build.log 2>&1 || status=$?
+          echo "$status" > stock/stock-build.exit
+          tail -60 stock/stock-build.log
+          test "$status" = 0
+          cp "$CARGO_TARGET_DIR/release/cadence-history" stock/
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 stock/cadence-history
+          (cd stock && sha256sum cadence-history > stock-history.sha256)
+          tar -cf - stock | zstd -T2 -3 -o stock.tar.zst
+      - uses: actions/upload-artifact@v5
+        if: success()
+        with:
+          name: stock-history
+          path: stock.tar.zst
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: stock-history-build
+          path: stock/stock-*
+          retention-days: 3
+
+  pairs:
+    needs: stock
+    if: always() && github.repository == 'auenkr/cadence-rust' && (needs.stock.result == 'success' || needs.stock.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: ${{ fromJSON(inputs.cohort == 'recovery' && '["echo"]' || '["echo","activities"]') }}
+        order: ${{ fromJSON(inputs.cohort == 'placement' && '["forward","reverse"]' || '["forward"]') }}
+        pace: ${{ fromJSON(inputs.cohort == 'recovery' && '["recovery"]' || '["saturated","fixed"]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        if: inputs.cohort == 'stock'
+        with:
+          name: stock-history
+          path: ${{ runner.temp }}
+      - name: Verify exact archived release and runner inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COHORT: ${{ inputs.cohort }}
+        run: |
+          temp="$RUNNER_TEMP/local-history-bin"
+          mkdir -p "$temp"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$BINARY_ARTIFACT/zip" > "$temp/artifact.zip"
+          printf '%s  %s\n' "$BINARY_ZIP_SHA256" "$temp/artifact.zip" | sha256sum -c
+          unzip -q "$temp/artifact.zip" -d "$temp"
+          rm "$temp/artifact.zip"
+          (cd "$temp" && sha256sum -c local-history.tar.zst.sha256 && tar --zstd -xf local-history.tar.zst)
+          (cd "$temp/release" && sha256sum -c ../out/rust-binaries.sha256 && sha256sum -c ../out/go-binaries.sha256)
+          test "$(cat "$temp/out/head.txt")" = "$BINARY_SOURCE"
+          git fetch --no-tags --depth=1 origin "$BINARY_SOURCE"
+          for path in go go-overlay evals/e2e/frontend-gate scripts/go-overlay.sh; do
+            test "$(git rev-parse "$BINARY_SOURCE:$path")" = "$(git rev-parse "HEAD:$path")"
+          done
+          mv "$temp/out" out
+          git rev-parse HEAD > out/harness-head.txt
+          cp "$temp/local-history.tar.zst.sha256" out/
+          printf '%s  artifact-%s.zip\n' "$BINARY_ZIP_SHA256" "$BINARY_ARTIFACT" > out/artifact.sha256
+          for name in cadence-sql-tool cadence-cli sdk signalcounter; do ln -s "$temp/release/$name" "out/$name"; done
+          if [[ "$COHORT" == stock ]]; then
+            tar --zstd -xf "$RUNNER_TEMP/stock.tar.zst" -C "$temp"
+            (cd "$temp/stock" && sha256sum -c stock-history.sha256)
+            test "$(cat "$temp/stock/stock-source.txt")" = "$BINARY_SOURCE"
+            cat "$temp/stock/stock-history.sha256" out/rust-binaries.sha256 > out/stock-live-expected.sha256
+            cp "$temp/stock/cadence-history" "$temp/release/"
+            cp "$temp/stock"/stock-* out/
+          elif [[ "$COHORT" == recovery ]]; then
+            git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+            git -C "$RUNNER_TEMP/samples" checkout -q "$(cat out/samples-head.txt)"
+          fi
+          lscpu > out/cpu.txt
+          lscpu -e > out/cpu-topology.txt
+          uname -a > out/kernel.txt
+          printf '%s\n' "$ImageOS" "$ImageVersion" > out/runner-image.txt
+          findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != tmpfs
+          test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != ramfs
+          docker build -t cadence-runtime-scheduling-ci - <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker image inspect cadence-runtime-scheduling-ci --format '{{.Id}}' > out/image.txt
+          if sudo -n perf stat -e task-clock,context-switches,cpu-migrations -- true > out/perf-preflight.log 2>&1; then
+            echo "RUNTIME_SCHEDULING_PERF=1" >> "$GITHUB_ENV"
+          fi
+      - name: Run matched cells
+        env:
+          SHAPE: ${{ matrix.shape }}
+          ORDER: ${{ matrix.order }}
+          PACE: ${{ matrix.pace }}
+          COHORT: ${{ inputs.cohort }}
+        run: |
+          status=0
+          bash evals/benchmark/paired/isolated-executors.sh "$SHAPE" "$ORDER" "$PACE" "$COHORT" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -80 out/runner.log
+          if test -f out/report.md; then cat out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          test "$status" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: isolated-${{ matrix.shape }}-${{ matrix.order }}-${{ matrix.pace }}
+          path: |
+            out/
+            !out/cadence-cli
+            !out/cadence-sql-tool
+            !out/sdk
+            !out/signalcounter
+          retention-days: 3
