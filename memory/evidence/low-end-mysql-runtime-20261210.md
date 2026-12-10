@@ -27,3 +27,30 @@ Full-window and middle-half successful workflows per second, p95/p99 latency and
 The compatibility gate tests the Tokio setting separately from CPU affinity and memory caps. It kills both History hosts, restarts MySQL, loses the primary History host, and kills Matching and Frontend while the SDK checks in-flight work. The image comparison exercises the Rust Worker. The mixed stack uses the Go Worker to check interoperation.
 
 The mixed-gate artifact records `TOKIO_WORKER_THREADS=1`, exit 0, 476 checks with zero failures, and successful recovery after all five faults. The built and launched SHA256 values match. Frontend and Matching used `38d513aba70ce79a105f851f1e17b12de811f6b93b7d9d373036470bbf164467`. History used `2b2499c4c02c095a104879051f3cdba5896234a20ce3db7dbb8a2b7461cdc0e4`. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48460714484/artifacts/16361054397)
+
+## Two-CPU measurements
+
+[Hosted benchmark 48459862965](https://github.com/auenkr/cadence-rust/actions/runs/48459862965)
+passed at `ee30505d7b9f228f50f60a61c9c4e827b264127d`, with 36,000 measured
+workflows and zero errors. The downloaded
+[raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48459862965/artifacts/16365622622)
+matched GitHub SHA256 `401433b5588487069882390dbd89b596827b6c3ce53c1942a8047a5dbe61a034`.
+
+| Pair | Stock / one worker workflows/s | Stock / one worker p99 ms | Stock / one worker CPU ms per success | Stock / one worker peak stack MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 38.99 / 40.83 | 8182 / 5955 | 39.32 / 37.24 | 1284.2 / 1274.6 |
+| 2 | 44.35 / 40.28 | 5556 / 6274 | 38.02 / 37.00 | 1289.7 / 1289.2 |
+| 3 | 37.09 / 41.43 | 6935 / 5757 | 38.55 / 37.43 | 1286.5 / 1278.5 |
+
+Paired full throughput changed +4.73%, −9.17%, and +11.70%. CPU per
+workflow fell 2.69–5.29% and total sampled memory peaks fell by less than
+1%. Tails improved in two pairs and worsened in the other. Keep the
+current worker-count default. The [fresh repeat](https://github.com/auenkr/cadence-rust/actions/runs/48465857594)
+passed workspace Clippy and tests at `bde9f395c7ab38e82bdd30237d6c2730493295a9`.
+
+The [next comparison](https://github.com/auenkr/cadence-rust/actions/runs/48469815865)
+at `89f0ed80e` keeps this CPU and memory budget and changes only the
+three treatment cells' History default-store `maxIdleConns` from 2 to 20.
+Both arms let Tokio choose its worker count. The runner records the
+rendered setting before and after each cell alongside cgroup limits and
+database durability.
