@@ -39,8 +39,8 @@ compact build. The compact package gate covers MySQL.
 | --- | --- | --- |
 | [Initial compact package](https://github.com/auenkr/cadence-rust/actions/runs/48481312773) | `78e4056efb08e9f5f42d9094ab05c0bb2f12eab6` | Passed package checks, MySQL SDK smoke and disabled-backend test |
 | [Initial fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48481323407) | `78e4056efb08e9f5f42d9094ab05c0bb2f12eab6` | Formatting failed before Clippy or tests |
-| [Compact package](https://github.com/auenkr/cadence-rust/actions/runs/48482094917) | `9fd7d7ef0bf8aa98066c956fe6211c46958558e3` | Running |
-| [Fresh default-feature workspace](https://github.com/auenkr/cadence-rust/actions/runs/48482102598) | `9fd7d7ef0bf8aa98066c956fe6211c46958558e3` | Formatting and Clippy passed. Workspace tests running. |
+| [Compact package](https://github.com/auenkr/cadence-rust/actions/runs/48482094917) | `9fd7d7ef0bf8aa98066c956fe6211c46958558e3` | Passed package checks, MySQL SDK smoke and disabled-backend test. Exceeded the installed ELF budget. |
+| [Fresh default-feature workspace](https://github.com/auenkr/cadence-rust/actions/runs/48482102598) | `9fd7d7ef0bf8aa98066c956fe6211c46958558e3` | Passed formatting, Clippy and workspace tests (4,092 passed, 45 ignored) |
 
 The compact job checks installed hard-link inode identity, embedded SHA-256
 checksums, launch-name help, the packaged MySQL SDK workflow, the Cargo
@@ -61,3 +61,25 @@ Rust processes. The existing Go SDK completed its echo workflow.
 - ELF SHA-256 `13667661c872b8302dee8fdb0038c0c79497ac3b7fa52b9a6ef4ce2a8e6a5d5e`
 - Archive SHA-256 `e0576d46e86efd05b7df6ec1c382834709c5bf7db013487dfe0e46108a80bb0f`
 - [Initial run evidence](https://github.com/auenkr/cadence-rust/actions/runs/48481312773/artifacts/16371663213)
+
+## Final measurement
+
+| Metric | Bytes | MiB |
+| --- | ---: | ---: |
+| Full stripped control, total installed Rust ELFs | 355,736,392 | 339.26 |
+| MongoDB-enabled compact control, installed Rust ELF | 65,093,488 | 62.08 |
+| MongoDB-free compact candidate, installed Rust ELF | 59,853,936 | 57.08 |
+| Installed Rust ELF budget | 35,578,183 | 33.93 |
+| MongoDB-free compact candidate, tool-free tar.xz | 17,493,844 | 16.68 |
+
+The final installed ELF was **83.17% smaller** than the full stripped control
+and **8.05% smaller** than the MongoDB-enabled compact control. It exceeded
+the target by **24,275,753 bytes** (23.15 MiB). The package passed the
+installed hard-link, checksum and CLI checks. The Go SDK echo smoke
+succeeded with all four Rust service processes. The Cargo graph excluded
+MongoDB, and the disabled-backend test passed for all four datastore roles.
+
+- ELF SHA-256 `7ffd98e703c16d9a0b1006deba6956e3b1e2153d241720b985219a407afb7e6c`
+- Archive SHA-256 `3a35bf1be4cd005afc70fc46b3ca71c59af42b69fe773b222030c9e94aab1477`
+- [Final package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48482094917/artifacts/16373265171)
+- [Final tool-free archive](https://github.com/auenkr/cadence-rust/actions/runs/48482094917/artifacts/16372152381)
