@@ -50,6 +50,7 @@ def summarize(folder):
     names = sorted(cells)
     order = [name.split("-", 1)[1] for name in names]
     expected = {
+        ("diagnostic", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "reverse"): ["isolated", "split", "split", "isolated"],
         ("stock", "forward"): ["stock", "split", "isolated", "isolated", "split", "stock"],
@@ -65,6 +66,8 @@ def summarize(folder):
         cell["stack_user_cpu_ms_per_success"] = resources["stack_cpu"]["user_usec"] / (1000 * cell["successful"])
         cell["stack_system_cpu_ms_per_success"] = resources["stack_cpu"]["system_usec"] / (1000 * cell["successful"])
         cell["processes"] = resources["processes"]
+        if "wait_counters" in resources:
+            cell["wait_counters"] = resources["wait_counters"]
         cell["live_binaries"] = (folder / name / "initial-binaries.sha256").read_text().splitlines()
         cell["database_identity"] = (folder / name / "db-after.txt").read_text().splitlines()
     contrasts = [("split", "isolated")]

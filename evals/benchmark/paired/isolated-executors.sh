@@ -168,7 +168,7 @@ measure_cells() {
     local number=0 concurrency=128 requests warmup rate
     local -a modes pace_args=()
     case "$order:$cohort" in
-        forward:placement) modes=(split isolated isolated split) ;;
+        forward:placement|forward:diagnostic) modes=(split isolated isolated split) ;;
         reverse:placement) modes=(isolated split split isolated) ;;
         forward:stock) modes=(stock split isolated isolated split stock) ;;
         reverse:stock) modes=(isolated split stock stock split isolated) ;;

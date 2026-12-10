@@ -143,6 +143,27 @@ def finish_perf(process, cell):
     return result
 
 
+def read_wait_counters(cgroup, cpus):
+    data = {}
+    for resource in ("cpu", "io", "memory"):
+        pressure = cgroup / f"{resource}.pressure"
+        if pressure.exists():
+            for line in pressure.read_text().splitlines():
+                label, *fields = line.split()
+                values = dict(field.split("=", 1) for field in fields)
+                data[f"{resource}_pressure_{label}_usec"] = int(values["total"])
+    for line in Path("/proc/stat").read_text().splitlines():
+        label, *fields = line.split()
+        if label.startswith("cpu") and label[3:].isdigit() and int(label[3:]) in cpus:
+            for key, field in (("idle", 3), ("iowait", 4), ("steal", 7)):
+                name = f"stack_mask_host_{key}_ticks"
+                data[name] = data.get(name, 0) + int(fields[field])
+    # Retain the per-device counters for completeness without summing devices
+    # that can be stacked by the filesystem or volume manager.
+    data["io_stat"] = (cgroup / "io.stat").read_text().splitlines()
+    return data
+
+
 def collect(container, server_mask, driver_mask, sdk_pid, cell):
     roles = process_roles(container)
     cgroups = _container_cgroups()
@@ -167,6 +188,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
     samples = {role: ProcessSamples(proc, server_cpus) for role, proc in roles.items()}
     selected = {container: (cgroup, version)}
     before = extra_snapshot(selected)[container]
+    wait_before = read_wait_counters(cgroup, server_cpus)
     memory_peak = before["memory_bytes"]
     (cell / "measurement.ready").touch()
     while not end.exists():
@@ -176,6 +198,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         memory_peak = max(memory_peak, int((cgroup / "memory.current").read_text()))
         time.sleep(0.1)
     after = extra_snapshot(selected)[container]
+    wait_after = read_wait_counters(cgroup, server_cpus)
     for process in samples.values():
         process.sample()
     delta = {k: after[k] - before[k] for k in ("usage_usec", "user_usec", "system_usec", "nr_throttled")}
@@ -186,6 +209,13 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         "memory_limit_bytes": memory_limit,
         "memory_peak_sample_bytes": max(memory_peak, after["memory_bytes"]),
         "stack_cpu": delta,
+        "wait_counters": {
+            "before": wait_before,
+            "after": wait_after,
+            "delta": {key: value - wait_before[key] for key, value in wait_after.items()
+                      if isinstance(value, int)},
+            "host_ticks_per_second": os.sysconf("SC_CLK_TCK"),
+        },
         "measurement_markers_ns": {
             "warmup_finished": start.stat().st_mtime_ns,
             "sampler_ready": (cell / "measurement.ready").stat().st_mtime_ns,

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       cohort:
-        description: Independent placement pairs, stock policy control, or lifecycle
+        description: Placement, stock, storage and scheduler diagnostics, or lifecycle
         type: choice
-        options: [placement, stock, recovery]
+        options: [placement, stock, diagnostic, recovery]
         default: placement
 
 permissions:
@@ -82,7 +82,7 @@ jobs:
       matrix:
         shape: ${{ fromJSON(inputs.cohort == 'recovery' && '["echo"]' || '["echo","activities"]') }}
         order: ${{ fromJSON(inputs.cohort == 'placement' && '["forward","reverse"]' || '["forward"]') }}
-        pace: ${{ fromJSON(inputs.cohort == 'recovery' && '["recovery"]' || '["saturated","fixed"]') }}
+        pace: ${{ fromJSON(inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || '["saturated","fixed"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
