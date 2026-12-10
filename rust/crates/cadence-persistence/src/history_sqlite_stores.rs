@@ -484,7 +484,7 @@ mod tests {
     /// condition/range cases on go/schema/sqlite.
     #[tokio::test]
     async fn execution_conformance_on_go_sqlite_schema() {
-        let backend = backend();
+        let backend = backend().with_sqlite_read_executor().unwrap();
         SqliteShardStore::new(backend.clone())
             .create_shard(ShardRow {
                 shard_id: 1,
@@ -513,6 +513,18 @@ mod tests {
         assert_eq!(current.create_request_id, "req-1");
         let got = store.get(1, DOMAIN, "sqlite-wf", RUN).unwrap();
         assert_eq!(got.execution_info.next_event_id, 3);
+        let got = store
+            .get_workflow_execution(1, DOMAIN.into(), "sqlite-wf".into(), RUN.into(), 1)
+            .await
+            .unwrap();
+        assert_eq!(got.execution_info.next_event_id, 3);
+        assert_eq!(
+            store
+                .get_workflow_execution(1, DOMAIN.into(), "missing".into(), RUN.into(), 1)
+                .await
+                .unwrap_err(),
+            store.get(1, DOMAIN, "missing", RUN).unwrap_err()
+        );
         // TestUpdateWorkflow: wrong condition fails, right condition succeeds.
         assert!(matches!(
             store.update(&update_request(1, 99, 5)),

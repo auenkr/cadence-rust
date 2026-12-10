@@ -227,7 +227,7 @@ jobs:
     needs: fmt
     if: inputs.format_all != true && inputs.mongodb_persistence != true
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 89
     services:
       mysql:
         image: mysql:8.0

@@ -98,7 +98,7 @@ on:
       trace_decision:
         description: Decision tracing, SQL backend comparison, or History scheduler diagnostics
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, history-priority-ab]
+        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, sqlite-executor-ab]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
@@ -413,7 +413,7 @@ jobs:
           echo "$status" > out/paired-runner.exit
           exit "$status"
       - name: Repeat the SDK activity workload on the same control and candidate
-        if: ${{ inputs.trace_decision == 'history-priority-ab' }}
+        if: ${{ inputs.trace_decision == 'sqlite-executor-ab' }}
         env:
           MYSQL_ARGS: none
         run: |
