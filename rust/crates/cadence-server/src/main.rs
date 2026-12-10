@@ -11,7 +11,15 @@ mod system_heap_profile;
 ))]
 mod system_allocator;
 
-#[cfg(all(feature = "jemalloc-default", not(feature = "system-allocator")))]
+// Each opt-in heap profiler declares its own global allocator.
+#[cfg(all(
+    feature = "jemalloc-default",
+    not(any(
+        feature = "system-allocator",
+        feature = "heap-profile",
+        feature = "system-heap-profile"
+    ))
+))]
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
