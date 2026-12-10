@@ -1321,11 +1321,37 @@ mod tests {
             self.0.store(true, Ordering::SeqCst);
         }
     }
+    #[derive(Default)]
     struct RedirectHistory {
         redirect_owner: Option<String>,
+        wire_starts: AtomicUsize,
+        typed_starts: AtomicUsize,
     }
     #[tonic::async_trait]
     impl h::history_api_server::HistoryApi for RedirectHistory {
+        async fn record_decision_task_started(
+            &self,
+            request: Request<h::RecordDecisionTaskStartedRequest>,
+        ) -> Result<tonic::Response<h::RecordDecisionTaskStartedResponse>, Status> {
+            let starts = if request.remote_addr().is_some() {
+                &self.wire_starts
+            } else {
+                &self.typed_starts
+            };
+            starts.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(request.metadata().get("te").unwrap(), "trailers");
+            assert_eq!(request.metadata().get("content-type").unwrap(), "application/grpc");
+            assert_eq!(request.metadata().get("user-agent").unwrap(), "tonic/0.12.3");
+            assert!(request.metadata().get("grpc-timeout").is_some());
+            if let Some(owner) = &self.redirect_owner {
+                return Err(ownership_status(owner));
+            }
+            Ok(tonic::Response::new(h::RecordDecisionTaskStartedResponse {
+                started_event_id: 77,
+                ..Default::default()
+            }))
+        }
+
         async fn record_semaphore_acquired(
             &self,
             request: Request<h::RecordSemaphoreAcquiredRequest>,
@@ -1382,13 +1408,19 @@ mod tests {
         }
     }
     async fn start_redirect_history(redirect_owner: Option<String>) -> String {
+        serve_redirect_history(Arc::new(RedirectHistory {
+            redirect_owner,
+            ..Default::default()
+        }))
+        .await
+    }
+
+    async fn serve_redirect_history(handler: Arc<RedirectHistory>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
             tonic::transport::Server::builder()
-                .add_service(h::history_api_server::HistoryApiServer::new(
-                    RedirectHistory { redirect_owner },
-                ))
+                .add_service(h::history_api_server::HistoryApiServer::from_arc(handler))
                 .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
                 .await
                 .unwrap();
@@ -1497,6 +1529,75 @@ mod tests {
         assert_eq!(events[2].name, "cadence_client_latency_ns");
         assert_eq!(events[0].tags["operation"], "HistoryClientGetMutableState");
     }
+    #[tokio::test]
+    async fn native_matching_redirects_from_typed_history_to_the_wire_owner() {
+        use cadence_persistence::matching_native_task_store::AllocatedTaskBytes;
+
+        let source = Arc::new(RedirectHistory {
+            redirect_owner: Some("history-ring-b:7935".into()),
+            ..Default::default()
+        });
+        let owner = Arc::new(RedirectHistory::default());
+        let source_grpc = serve_redirect_history(source.clone()).await;
+        let resolver = Arc::new(
+            MatchingHistoryPeerResolver::new(
+                1024,
+                NamedPort::Grpc,
+                Arc::new(TestMembership(vec![
+                    Host {
+                        address: "history-ring-a:7935".into(),
+                        identity: "a".into(),
+                        grpc_address: source_grpc.clone(),
+                    },
+                    Host {
+                        address: "history-ring-b:7935".into(),
+                        identity: "b".into(),
+                        grpc_address: serve_redirect_history(owner.clone()).await,
+                    },
+                ])),
+            )
+            .unwrap(),
+        );
+        let workflow_id = (0..1000)
+            .map(|n| format!("typed-redirect-workflow-{n}"))
+            .find(|id| resolver.workflow(id).unwrap() == source_grpc)
+            .expect("a key should map to the old owner");
+        let task = AllocatedTaskBytes {
+            task_id: 1,
+            data: cadence_persistence::matching_blob::TaskDataBytes {
+                workflow_id: workflow_id.into(),
+                ..Default::default()
+            },
+        };
+        let history = client().with_peer_resolver(resolver);
+        let start = || async {
+            history
+                .start_decision_native(&"domain-id".into(), &task, Default::default())
+                .await
+                .unwrap()
+        };
+        assert_eq!(start().await.started_event_id, 77);
+        assert_eq!(source.wire_starts.load(Ordering::SeqCst), 1);
+        assert_eq!(source.typed_starts.load(Ordering::SeqCst), 0);
+        assert_eq!(owner.wire_starts.load(Ordering::SeqCst), 1);
+
+        let registration = LocalHistory::register(
+            "history-ring-a:7935".into(),
+            source_grpc,
+            source.clone(),
+            32 << 20,
+            |_| true,
+        )
+        .unwrap();
+        assert_eq!(start().await.started_event_id, 77);
+        assert_eq!(source.wire_starts.load(Ordering::SeqCst), 1);
+        assert_eq!(source.typed_starts.load(Ordering::SeqCst), 1);
+        assert_eq!(owner.wire_starts.load(Ordering::SeqCst), 2);
+        assert_eq!(owner.typed_starts.load(Ordering::SeqCst), 0);
+        eprintln!("history-metadata redirect: one admission on old owner and one wire admission on new owner per arm");
+        drop(registration);
+    }
+
     #[tokio::test]
     async fn record_started_redirects_share_one_attempt_budget() {
         let history = client().with_peer_resolver(redirect_resolver());
