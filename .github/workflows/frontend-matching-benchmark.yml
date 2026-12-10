@@ -254,17 +254,6 @@ jobs:
           mkdir -p out
           python3 -m unittest discover -s evals/benchmark/paired -p 'test_*.py' > out/python-tests.log 2>&1
           python3 -m py_compile evals/e2e/frontend-gate/benchmark/paired-run.py
-      - name: Download previously built control Rust binaries
-        if: ${{ needs.build-control.outputs.same != '1' && needs.build-control.outputs.reuse_run != '' }}
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.build-control.outputs.reuse_run }}
-          name: rust-control-binaries
-          path: /tmp/ctrlbin
-      - name: Verify the reused control source
-        if: ${{ needs.build-control.outputs.same != '1' && needs.build-control.outputs.reuse_run != '' }}
-        run: grep -Fx '${{ needs.build-control.outputs.control_head }}' /tmp/ctrlbin/control-head.txt
       - name: Build Go server image
         env:
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
@@ -309,6 +298,17 @@ jobs:
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+      - name: Download previously built control Rust binaries
+        if: ${{ needs.build-control.outputs.same != '1' && needs.build-control.outputs.reuse_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-control.outputs.reuse_run }}
+          name: rust-control-binaries
+          path: /tmp/ctrlbin
+      - name: Verify the reused control source
+        if: ${{ needs.build-control.outputs.same != '1' && needs.build-control.outputs.reuse_run != '' }}
+        run: grep -Fx '${{ needs.build-control.outputs.control_head }}' /tmp/ctrlbin/control-head.txt
       - name: Download control Rust binaries
         if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' && needs.build-control.outputs.reuse_run == '' }}
         uses: actions/download-artifact@v4

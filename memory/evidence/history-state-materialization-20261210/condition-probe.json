@@ -1,0 +1,38 @@
+{
+  "sqlite": "3.46.1",
+  "fault_rows_sha256": "85dafe434b2ca89bcb1733b7452eb947b89ccc483607b2691ff80c1f9e901cf7",
+  "cells": [
+    {
+      "pair": 1,
+      "arm": "control",
+      "mutations": 5000,
+      "cpu_ms_per_mutation": 0.0838647832,
+      "mutations_per_second": 2899.0596163193513,
+      "reopened_rows_sha256": "90204f93c58f159c1269cd0d996888c00e0dd7a5e4711227b7e14b7896e43108"
+    },
+    {
+      "pair": 1,
+      "arm": "guarded",
+      "mutations": 5000,
+      "cpu_ms_per_mutation": 0.0851850932,
+      "mutations_per_second": 1501.6206589337537,
+      "reopened_rows_sha256": "90204f93c58f159c1269cd0d996888c00e0dd7a5e4711227b7e14b7896e43108"
+    },
+    {
+      "pair": 2,
+      "arm": "guarded",
+      "mutations": 5000,
+      "cpu_ms_per_mutation": 0.081735689,
+      "mutations_per_second": 2550.691876446832,
+      "reopened_rows_sha256": "90204f93c58f159c1269cd0d996888c00e0dd7a5e4711227b7e14b7896e43108"
+    },
+    {
+      "pair": 2,
+      "arm": "control",
+      "mutations": 5000,
+      "cpu_ms_per_mutation": 0.083666444,
+      "mutations_per_second": 2805.2834306416116,
+      "reopened_rows_sha256": "90204f93c58f159c1269cd0d996888c00e0dd7a5e4711227b7e14b7896e43108"
+    }
+  ]
+}
