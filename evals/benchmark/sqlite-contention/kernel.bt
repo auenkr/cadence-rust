@@ -19,7 +19,6 @@ tracepoint:syscalls:sys_enter_fsync,tracepoint:syscalls:sys_enter_fdatasync
 /__TARGETS__/
 {
   @sync_start[tid] = nsecs;
-  @sync_file[tid] = "<unknown>";
 }
 
 /* The syscall tracepoints count calls even if the kernel inlines VFS helpers. */
