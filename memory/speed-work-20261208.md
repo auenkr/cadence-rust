@@ -1318,3 +1318,17 @@ measurements put the next high-impact effort across service boundaries
 and the durable execution path.
 [Decision-history source audit and stock profile](https://github.com/auenkr/cadence-rust/blob/2012fe6ff/memory/evidence/decision-history-read-dedup-20261211.md) ·
 [Repeated-batch diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48668314260)
+
+The compact-to-frozen comparison was dispatched at `a4b4975f9` on
+`t3/compact-peer-pool-frozen-comparison`. Four alternating c128 pairs
+reuse the exact original MySQL study binaries from `ee30505d7`, verify
+the frozen SDK SHA-256, and compare the stock durable MySQL stack with
+the new compact package from `cbfaef1cf` on fresh disk-backed SQLite.
+Both arms use the same two server logical CPUs and keep the SDK on
+separate CPUs. The benchmark verifies live binary identities, reports
+tail latency, CPU per completion and memory, and records the exact
+package sizes. This is a deployment comparison that includes the
+backend change. The separate SQLite-to-SQLite pairs isolate the pool
+within the compact package.
+[Frozen control comparison](https://github.com/auenkr/cadence-rust/actions/runs/48673832392) ·
+[Frozen executable inputs](https://github.com/auenkr/cadence-rust/actions/runs/48492606403/artifacts/16379603282)
