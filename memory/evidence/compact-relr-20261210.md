@@ -20,7 +20,7 @@ The installed ELF budget is **35,578,183 bytes**. Download size is measured inde
 | --- | --- | --- | --- |
 | [48486994314](https://github.com/auenkr/cadence-rust/actions/runs/48486994314) | `da97f8500a0b45c76318eed2692212b047e9e460` | Combined package, MySQL image SDK, native SQLite recovery | Success. Package, MySQL and native SQLite recovery passed. |
 | [48486997455](https://github.com/auenkr/cadence-rust/actions/runs/48486997455) | `da97f8500a0b45c76318eed2692212b047e9e460` | Default workspace, fresh uncached target | Success. Formatting and Clippy passed. Workspace tests recorded 4,092 passed and 45 ignored; a separate Worker SQL regression passed. |
-| [48487412274](https://github.com/auenkr/cadence-rust/actions/runs/48487412274) | `ab6695376db7982a0f694e7c981903e9785694c2` | SQLite-only startup package, unsupported backend checks, native SQLite recovery | Package passed. Native checks in progress. |
+| [48487412274](https://github.com/auenkr/cadence-rust/actions/runs/48487412274) | `ab6695376db7982a0f694e7c981903e9785694c2` | SQLite-only startup package, unsupported backend checks, native SQLite recovery | Success. Package, 12 unsupported-backend checks and native SQLite recovery passed. |
 | [48487427321](https://github.com/auenkr/cadence-rust/actions/runs/48487427321) | `ab6695376db7982a0f694e7c981903e9785694c2` | SQLite-only branch default workspace, fresh uncached target | Success. Formatting and Clippy passed. Workspace tests recorded 4,092 passed and 45 ignored; a separate Worker SQL regression passed. |
 
 The first combined package submission, [48486909129](https://github.com/auenkr/cadence-rust/actions/runs/48486909129) at `4ae27bb9e3d39999c28ae010350bf591bfab4485`, failed workflow validation before a job started. Moving archive path resolution to the runner step fixed the workflow. The corresponding [workspace run 48486920814](https://github.com/auenkr/cadence-rust/actions/runs/48486920814) was cancelled in favor of validation at the updated source SHA.
@@ -48,3 +48,12 @@ The SQLite-only startup profile removed another **2,425,088 installed bytes** an
 - ELF SHA256 `800d924c2b8bcb352a737c78f737fd2703b852b4c2c4dcd30f6a4040cdbfbe6d`
 - Archive SHA256 `186c097059e50e3c1b5130f096a0612f083f00bdc82bc097886111d31cead766`
 - [Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48487412274/artifacts/16374971313) · [Tool-free archive](https://github.com/auenkr/cadence-rust/actions/runs/48487412274/artifacts/16373548500) · [Fresh workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48487427321/artifacts/16375035762)
+
+Every service rejected Cassandra, MySQL and PostgreSQL through its normal startup command. Each launch exited with status 1 and named the unsupported backend. The native SQLite test verified the archive and all eight running ELF hashes across the two phases, preserved both database inodes and observed WAL mode before and after SIGKILL. Signal-counter workflow `signal_counter_ea39ad05-1753-4dc9-9634-74379546ef0e`, run `1cb7e5dd-8034-4fde-a265-b86c472b8aa8`, advanced from one to two completed decisions. The fresh TChannel SDK echo workload completed five warmups and 20 measured workflows with zero errors. [Native SQLite and backend rejection evidence](https://github.com/auenkr/cadence-rust/actions/runs/48487412274/artifacts/16375200873)
+
+To repeat the exact hosted package workflows and their native recovery jobs, rerun the corresponding source revisions on GitHub Actions.
+
+```sh
+gh run rerun 48486994314 --repo auenkr/cadence-rust
+gh run rerun 48487412274 --repo auenkr/cadence-rust
+```
