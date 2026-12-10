@@ -1,0 +1,27 @@
+cadence-server-real  :
+section                  size       addr
+.note.gnu.build-id         36        680
+.dynsym                    24        720
+.gnu.hash                  28        744
+.dynstr                     1        772
+.rela.dyn             3091752        776
+.gcc_except_table     2861420    3092528
+.rodata               4101372    5955584
+.eh_frame_hdr          809556   10056956
+.eh_frame             6668584   10866512
+.text                44604882   17539200
+.init                       8   62144082
+.fini                       3   62144090
+.tdata                   3416   62148192
+.tbss                   16280   62151608
+.fini_array                 8   62151608
+.init_array                16   62151616
+.data.rel.ro          2887272   62151648
+.dynamic                  304   65038920
+.got                     3856   65039224
+.got.plt                   24   65043080
+.relro_padding           1376   65043104
+.data                   79792   65047296
+.bss                  2210352   65127168
+.comment                  110          0
+Total                67340472

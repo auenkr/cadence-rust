@@ -1,0 +1,80 @@
+  6669108 __EH_FRAME_LIST__
+  2097272 _rjem_je_arena_emap_global
+   809804 __GNU_EH_FRAME_HDR
+   423753 cadence_service_core::frontend_remote_grpc::call::{closure#0}
+   337642 ossl_aes_gcm_encrypt_avx512
+   337638 ossl_aes_gcm_decrypt_avx512
+   254754 cadence_service_core::yarpc::dispatch_local::{closure#0}
+   183106 <cadence_frontend::grpc_outbound::GrpcOutbound>::history::{closure#0}
+   166273 cadence_service_core::yarpc::dispatch_local::{closure#0}
+   151552 ecp_nistz256_precomputed
+   151552 ecp_nistz256_precomputed
+   135040 rd_kafka_properties
+   132824 <tracing_subscriber::registry::sharded::DataInner as core::default::Default>::default::NULL_CALLSITE
+   108051 <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+   107842 cadence_matching::launcher::run_with_lifecycle::{closure#0}
+    99720 <cadence_frontend::workflow_backend::ProductionBackend>::dispatch::{closure#0}
+    92814 cadence_matching::launcher::run_with_lifecycle::{closure#0}
+    76957 <sqlparser::parser::Parser>::parse_statement
+    69761 <cadence_persistence::executions::InMemoryExecutionStore>::apply_decisions_locked
+    67897 <cadence_frontend::grpc_outbound::GrpcOutbound>::matching::{closure#0}
+    65535 cadence_proto::convert::history_in::event
+    59873 cadence_proto::convert::history::event
+    59480 nid_objs
+    56639 cadence_history::wiring::server::tchannel::dispatch::{closure#0}
+    49702 cadence_matching::matching_task_store::open_default_store
+    48546 cadence_frontend::workflow_backend::build_workflow_api
+    47977 <bson::de::raw::RawDeserializer>::deserialize_hint::<<cadence_persistence::mongodb::visibility::VisibilityDocument as serde_core::de::Deserialize>::deserialize::__Visitor>
+    47925 <cadence_matching::matching_registry::QueueRegistry>::get::{closure#0}::{closure#0}
+    46679 <cadence_frontend::handler_workflow::Handler<cadence_frontend::wrappers::redirection_runtime::ForwardingBackend<cadence_frontend::workflow_backend::ProductionBackend>>>::dispatch_operation_with::{clos
+    46154 cadence_history::launcher::run::{closure#0}
+    45197 <cadence_worker::service::WorkerService>::start_modules::{closure#0}
+    43346 <cadence_history::decision::task_handler::TaskHandler<cadence_history::wiring::assembly::engine_decision_ops::EngineOps>>::handle_decision_with_result
+    43160 <cadence_api::service_types::HistoryEvent as serde_core::ser::Serialize>::serialize::<serde_json::value::ser::Serializer>
+    43012 cadence_frontend::handler_batch::run::{closure#0}
+    42952 <sqlparser::ast::Statement as core::clone::Clone>::clone
+    42825 <bson::de::raw::RawDeserializer>::deserialize_hint::<<cadence_persistence::mongodb::audit::AuditRow as serde_core::de::Deserialize>::deserialize::__Visitor>
+    40087 <sqlparser::parser::Parser>::parse_prefix
+    39479 cadence_matching::thrift_matching::invoke::{closure#0}
+    39238 rd_kafka_parse_Metadata0
+    38137 <cadence_matching::matching_registry_native::NativeQueueRegistry>::build_owner
+    37680 encoding_rs::data::BIG5_LOW_BITS
+    36230 <cadence_history::wiring::assembly::engine_state::EngineMutableState>::persistence_json
+    36088 rd_kafka_mock_handle_ShareFetch
+    35988 <tokio::future::maybe_done::MaybeDone<<scylla::cluster::control_connection::ControlConnection>::query_keyspaces::{closure#0}::{closure#1}> as core::future::future::Future>::poll
+    35520 <scylla::cluster::control_connection::ControlConnection>::query_keyspaces::{closure#0}
+    34758 <cadence_history::execution::state_builder::StateBuilder>::apply_events_typed_with_new_run
+    33876 GCC_except_table3595
+    33278 <cadence_api::tasks::Decision as cadence_thrift::value::FromThrift>::from_thrift
+    33214 <cadence_history::wiring::assembly::env::HistoryEnv>::build::{closure#0}
+    32760 _rjem_je_arenas
+    31646 <cadence_api::service_types::HistoryEvent as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>>>
+    31504 <cadence_history::task::transfer_active_task_executor::TransferActiveTaskExecutor as cadence_history::task::interface::Executor>::execute::{closure#0}::{closure#0}
+    31320 rd_kafka_ConsumerGroupDescribeResponse_parse
+    31037 <cadence_matching::ringpop_provider::RingpopNode>::handler::{closure#0}::{closure#0}
+    30963 cadence_persistence::sqlblobs::sql_workflow_execution_info_from_struct
+    30930 <cadence_api::service_types::HistoryEvent as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>, serde_json::ser::PrettyFormatter>>
+    30833 cadence_worker::parentclosepolicy_processor::register_activity::<cadence_worker::parentclosepolicy_processor::GrpcBackend>::{closure#0}::{closure#0}
+    30720 k25519Precomp
+    29991 <cadence_api::service_types::HistoryEvent as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut bytes::buf::writer::Writer<bytes::bytes_mut::BytesMut>>>
+    29861 rd_kafka_mock_handle_Fetch
+    29468 scylla::network::connection::open_connection::{closure#0}
+    29419 scylla::network::connection::open_connection::{closure#0}
+    29397 scylla::network::connection::open_connection::{closure#0}
+    29317 <bson::de::raw::RawDeserializer>::deserialize_hint::<<cadence_persistence::mongodb::history_dlq::DeadLetter as serde_core::de::Deserialize>::deserialize::__Visitor>
+    29071 <sqlparser::ast::Statement as core::fmt::Display>::fmt
+    28947 regex_automata::meta::strategy::new
+    28787 <cadence_frontend::domain_guard::DomainGuard as cadence_service_core::workflow_api::DomainValidator>::validate
+    28770 <cadence_worker::asyncworkflow::consumer::Processor>::process_inner::{closure#0}
+    28414 LZ4HC_compress_generic_dictCtx
+    28386 <cadence_worker::batcher::activity::Shared<cadence_worker::batcher::grpc::GrpcBackend, cadence_worker::sdk::activity::ActivityContext>>::apply::{closure#0}
+    28236 <cadence_history::config::Config>::new
+    28021 <core::panic::unwind_safe::AssertUnwindSafe<<scylla::cluster::worker::ClusterWorker>::work::{closure#0}> as core::future::future::Future>::poll
+    27994 <rskafka::connection::BrokerRepresentation as rskafka::connection::ConnectionHandler>::connect::{closure#0}
+    27895 scylla::network::connection::open_connection::{closure#0}
+    27875 <core::panic::unwind_safe::AssertUnwindSafe<<scylla::network::connection_pool::PoolRefiller>::run::{closure#0}> as core::future::future::Future>::poll
+    27670 <hickory_proto::rr::record_data::RData>::read
+    27397 <cadence_persistence::executions::InMemoryExecutionStore>::load_from_file::<&std::path::PathBuf>
+    27334 cadence_worker::scheduler::workflow::scheduler_workflow::{closure#0}
+    27223 sqlite3VdbeExec
+    27218 <rskafka::connection::BrokerRepresentation as rskafka::connection::ConnectionHandler>::connect::{closure#0}

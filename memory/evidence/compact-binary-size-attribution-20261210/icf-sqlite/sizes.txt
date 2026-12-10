@@ -1,0 +1,4 @@
+variant: icf-sqlite
+as-built ELF bytes: 65109904 (62.09 MiB)
+tool-free tar.xz bytes (3 hardlinked roles): 18970748
+sha256: c322c88984e64c2fe477be4dfc0c1c4e575e7f3c39a9d26eb75437be341e578e

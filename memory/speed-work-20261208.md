@@ -447,6 +447,13 @@ target. It passed packaged MySQL SDK smoke and disabled-MongoDB config
 checks. Fresh workspace CI passed with MongoDB enabled by default.
 [Build and checksums](evidence/compact-optional-mongodb-20261210.md)
 
+Packed relative relocations saved 3,024,096 installed bytes from the
+62.08 MiB shared executable with MongoDB. The 59.19 MiB result passed
+the packaged MySQL SDK smoke. Safe identical-code folding produced
+identical bytes to the lld control with folding disabled. The reported
+symbol sizes provide candidates for reducing Rust code duplication.
+[Linker comparison and symbol attribution](evidence/compact-binary-size-attribution-20261210/README.md)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm

@@ -1,0 +1,5 @@
+cadence-history --root /etc/cadence --env docker --config config start --services=history
+cadence-server-real --root /etc/cadence --env docker --config config start --services=matching
+cadence-server-real --root /etc/cadence --env docker --config config start --services=frontend
+cadence-worker --root /etc/cadence --env docker --config config start --services=worker
+true
