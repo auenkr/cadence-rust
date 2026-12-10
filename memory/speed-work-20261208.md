@@ -558,6 +558,19 @@ same across both harness fixes.
 [History CPU profile retry](https://github.com/auenkr/cadence-rust/actions/runs/48509178537) ·
 [Activity-heavy retry](https://github.com/auenkr/cadence-rust/actions/runs/48509184469)
 
+At exact workflow head `e38ad09f31e7cc97c7c1039fb06c9ffc4339bf6d`,
+the two activity-heavy pairs completed 6,000 workflows with ten
+activities each and zero errors. The offered rate was 15 workflows/s.
+History CPU per completion fell 2.38–8.41%, stack CPU fell 0.88–6.39%,
+and sampled peak stack memory rose about 2.5 MiB. Rate and p99 stayed
+close at the capped load. In a separate profiled echo pair, History
+CPU per completion fell from 6.664 to 6.332 ms and inclusive SQLite
+prepare and parser stacks fell from about 5.2% to 1.9% of sample weight.
+That profiled pair is attribution evidence. The unprofiled saturation
+comparison remains pending.
+[Activity benchmark raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509184469/artifacts/16390398337) ·
+[History profile raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977)
+
 The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
 Rust binaries had identical SHA-256s, and packaged MySQL and DynamoDB Local
