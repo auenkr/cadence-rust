@@ -406,9 +406,8 @@ mod tests {
 
         let (run_cancelled, cancelled_ran) = std::sync::mpsc::channel();
         {
-            let mut waiting = std::pin::pin!(executor.read(move || {
-                run_cancelled.send(()).map_err(internal)
-            }));
+            let mut waiting =
+                std::pin::pin!(executor.read(move || { run_cancelled.send(()).map_err(internal) }));
             poll_fn(|cx| {
                 assert!(waiting.as_mut().poll(cx).is_pending());
                 Poll::Ready(())
