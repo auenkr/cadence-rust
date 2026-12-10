@@ -1,13 +1,11 @@
-name: Compact Cadence SQLite-only deployment measurement
+name: Compact SQLite adapter package and recovery
 
 on:
   push:
-    branches: [t3/trim-optional-backends]
+    branches: [t3/sqlite-adapter-compact]
     paths:
       - .github/workflows/compact-relr.yml
-      - rust/Dockerfile
-      - rust/Cargo.lock
-      - rust/crates/**
+      - rust/**
       - evals/e2e/gates/run-compact-sqlite-restart.sh
 
 permissions:
@@ -26,18 +24,8 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - profile: without-kafka
-            features: sqlite-only,cassandra,remote-sql
-          - profile: without-kafka-or-cassandra
-            features: sqlite-only,remote-sql
-          - profile: sqlite-only
-            features: sqlite-only
     env:
-      COMPACT_FEATURES: ${{ matrix.features }}
+      COMPACT_FEATURES: sqlite-only
       RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
     steps:
@@ -54,6 +42,7 @@ jobs:
           mkdir -p out
           {
             git rev-parse HEAD
+            git rev-parse HEAD:rust
             sha256sum rust/Cargo.lock
             echo "Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=$COMPACT_FEATURES, panic=unwind"
           } > out/source.txt
@@ -120,7 +109,6 @@ jobs:
             echo "Installed ELF bytes over budget $((elf_bytes - budget_bytes)) (negative means under)"
           } | tee out/sizes.txt "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v5
-        if: matrix.profile == 'sqlite-only'
         with:
           name: cadence-compact-relr-linux-amd64
           path: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
@@ -128,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-relr-package-evidence-${{ matrix.profile }}
+          name: compact-relr-package-evidence-sqlite-only
           path: out/
           retention-days: 3
 
