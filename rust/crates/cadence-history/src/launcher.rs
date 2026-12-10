@@ -322,7 +322,9 @@ pub async fn run_colocated(cli: Cli, signals: ColocatedHistory) -> anyhow::Resul
     run_start(cli, Some(signals)).await
 }
 
-async fn colocated_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> anyhow::Result<()> {
+async fn colocated_stop(
+    stop: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<()> {
     match stop {
         Some(stop) => {
             let _ = stop.wait_for(|stopped| *stopped).await;
@@ -417,7 +419,10 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
             "co-located History requires its advertised TChannel address as the only bootstrap host"
         );
         anyhow::ensure!(
-            !matches!(cfg.dynamic_config_provider()?, DynamicConfigProvider::OpenFeature(_)),
+            !matches!(
+                cfg.dynamic_config_provider()?,
+                DynamicConfigProvider::OpenFeature(_)
+            ),
             "co-located History cannot share the OpenFeature provider"
         );
     }
@@ -577,7 +582,9 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         None
     };
     let mut report_signal = if local.is_some() {
-        Some(tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?)
+        Some(tokio::signal::unix::signal(
+            tokio::signal::unix::SignalKind::user_defined1(),
+        )?)
     } else {
         None
     };

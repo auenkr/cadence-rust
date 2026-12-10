@@ -285,11 +285,15 @@ impl GrpcOutbound {
                 let local = member_grpc
                     .and_then(|grpc| LocalHistory::for_peer(grpc, Some(addr)))
                     .filter(|local| {
-                        if crate::workflow_backend::HISTORY_REDIRECT.try_with(|_| ()).is_ok() {
+                        if crate::workflow_backend::HISTORY_REDIRECT
+                            .try_with(|_| ())
+                            .is_ok()
+                        {
                             return false;
                         }
                         let workflow_id = match method {
-                            "StartWorkflowExecution" | "RespondDecisionTaskCompleted"
+                            "StartWorkflowExecution"
+                            | "RespondDecisionTaskCompleted"
                             | "RespondActivityTaskCompleted" => {
                                 crate::workflow_backend::history_workflow_id(method, envelope).ok()
                             }
@@ -359,7 +363,9 @@ impl GrpcOutbound {
         macro_rules! call {
             ($method:ident, $msg:expr) => {{
                 let request = r!($msg);
-                if let Some(local) = local.filter(|local| local.accepts(request.get_ref(), MAX_MESSAGE_SIZE)) {
+                if let Some(local) =
+                    local.filter(|local| local.accepts(request.get_ref(), MAX_MESSAGE_SIZE))
+                {
                     local.call(request, MAX_MESSAGE_SIZE, Some(timeout)).await
                 } else {
                     client!().$method(request).await
@@ -487,8 +493,7 @@ impl GrpcOutbound {
                     request: Some(cv::respond_activity_completed_request_out(req)),
                     domain_id,
                 };
-                call!(respond_activity_task_completed, msg)
-                    .map_err(st_err)?;
+                call!(respond_activity_task_completed, msg).map_err(st_err)?;
                 Ok(Struct::default())
             }
             "RespondActivityTaskFailed" => {
@@ -535,13 +540,19 @@ impl GrpcOutbound {
                 get_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "PollMutableState" => {
-                let reply = call!(poll_mutable_state, poll_mutable_state_request(env, domain_id)?)
-                    .map_err(st_err)?;
+                let reply = call!(
+                    poll_mutable_state,
+                    poll_mutable_state_request(env, domain_id)?
+                )
+                .map_err(st_err)?;
                 poll_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "RespondDecisionTaskCompleted" => {
-                let reply = call!(respond_decision_task_completed, decision_completed_request(env, domain_id)?)
-                    .map_err(st_err)?;
+                let reply = call!(
+                    respond_decision_task_completed,
+                    decision_completed_request(env, domain_id)?
+                )
+                .map_err(st_err)?;
                 decision_completed_response(reply.into_inner()).map_err(st_err)
             }
             "DescribeWorkflowExecution" => {

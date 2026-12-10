@@ -109,12 +109,16 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
     .await
 }
 
-
 async fn run_colocated_history() -> anyhow::Result<()> {
     use cadence_service_core::cli::{Cli, Command};
 
     let mut frontend_cli = Cli::parse_as("cadence-server");
-    let Command::Start { services, auto_setup, .. } = &mut frontend_cli.command else {
+    let Command::Start {
+        services,
+        auto_setup,
+        ..
+    } = &mut frontend_cli.command
+    else {
         anyhow::bail!("CADENCE_COLOCATED_HISTORY requires the start command");
     };
     anyhow::ensure!(
@@ -124,7 +128,10 @@ async fn run_colocated_history() -> anyhow::Result<()> {
                 .all(|role| services.iter().any(|service| service == role)),
         "CADENCE_COLOCATED_HISTORY requires --services=frontend,matching,history"
     );
-    anyhow::ensure!(!*auto_setup, "install schema before starting co-located History");
+    anyhow::ensure!(
+        !*auto_setup,
+        "install schema before starting co-located History"
+    );
     services.retain(|service| service != "history");
 
     let mut history_cli = Cli::parse_as("cadence-server");
@@ -137,7 +144,10 @@ async fn run_colocated_history() -> anyhow::Result<()> {
     let (stop, stop_rx) = tokio::sync::watch::channel(false);
     let history = cadence_history::launcher::run_colocated(
         history_cli,
-        cadence_history::launcher::ColocatedHistory { ready, stop: stop_rx },
+        cadence_history::launcher::ColocatedHistory {
+            ready,
+            stop: stop_rx,
+        },
     );
     tokio::pin!(history);
     tokio::select! {

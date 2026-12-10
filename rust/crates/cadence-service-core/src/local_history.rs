@@ -37,7 +37,10 @@ impl Drop for Registration {
 impl Registration {
     pub fn report(&self) {
         for (name, count) in METHODS.iter().zip(&self.0.hits) {
-            eprintln!("local_history_calls method={name} count={}", count.load(Ordering::Relaxed));
+            eprintln!(
+                "local_history_calls method={name} count={}",
+                count.load(Ordering::Relaxed)
+            );
         }
     }
 }
@@ -51,15 +54,17 @@ impl LocalHistory {
         owns_workflow: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> anyhow::Result<Registration> {
         anyhow::ensure!(
-            HISTORY.set(Self {
-                thrift_addr,
-                grpc_addr,
-                api,
-                max_message_size,
-                owns_workflow: Box::new(owns_workflow),
-                enabled: AtomicBool::new(true),
-                hits: Default::default(),
-            }).is_ok(),
+            HISTORY
+                .set(Self {
+                    thrift_addr,
+                    grpc_addr,
+                    api,
+                    max_message_size,
+                    owns_workflow: Box::new(owns_workflow),
+                    enabled: AtomicBool::new(true),
+                    hits: Default::default(),
+                })
+                .is_ok(),
             "local History is already registered"
         );
         Ok(Registration(HISTORY.get().expect("History was registered")))
@@ -80,7 +85,11 @@ impl LocalHistory {
     }
 
     pub fn accepts<M: Message>(&self, request: &M, client_limit: usize) -> bool {
-        request.encoded_len() <= self.max_message_size.min(client_limit).min(u32::MAX as usize)
+        request.encoded_len()
+            <= self
+                .max_message_size
+                .min(client_limit)
+                .min(u32::MAX as usize)
     }
 
     pub async fn call<M: Method>(
@@ -95,7 +104,10 @@ impl LocalHistory {
         for key in ["grpc-message", "grpc-message-type", "grpc-status"] {
             headers.remove(key);
         }
-        headers.insert("te", tonic::metadata::MetadataValue::from_static("trailers"));
+        headers.insert(
+            "te",
+            tonic::metadata::MetadataValue::from_static("trailers"),
+        );
         headers.insert(
             "content-type",
             tonic::metadata::MetadataValue::from_static("application/grpc"),
@@ -120,7 +132,10 @@ impl LocalHistory {
         // A successful mutation may produce an oversized reply. Return the
         // same codec error without dispatching a second time.
         let len = reply.get_ref().encoded_len();
-        for (verb, limit) in [("encoded", self.max_message_size), ("decoded", client_limit)] {
+        for (verb, limit) in [
+            ("encoded", self.max_message_size),
+            ("decoded", client_limit),
+        ] {
             if len > limit {
                 return Err(Status::out_of_range(format!(
                     "Error, {verb} message length too large: found {len} bytes, the limit is: {limit} bytes"
@@ -131,10 +146,14 @@ impl LocalHistory {
     }
 }
 
-pub fn inbound_headers(headers: &axum::http::HeaderMap) -> std::collections::HashMap<String, String> {
+pub fn inbound_headers(
+    headers: &axum::http::HeaderMap,
+) -> std::collections::HashMap<String, String> {
     headers
         .iter()
-        .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
+        .filter_map(|(name, value)| {
+            Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+        })
         .collect()
 }
 
@@ -143,7 +162,10 @@ pub trait Method: Message + Sized + Send + 'static {
     type Reply: Message + Send;
     const INDEX: usize;
 
-    async fn invoke(api: &dyn HistoryApi, request: Request<Self>) -> Result<Response<Self::Reply>, Status>;
+    async fn invoke(
+        api: &dyn HistoryApi,
+        request: Request<Self>,
+    ) -> Result<Response<Self::Reply>, Status>;
 }
 
 macro_rules! local_methods {

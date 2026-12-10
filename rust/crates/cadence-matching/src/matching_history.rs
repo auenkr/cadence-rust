@@ -567,7 +567,9 @@ impl MatchingHistoryClient {
                 HistoryConnection::Grpc(client, channel) => {
                     HistoryConnection::Grpc(client.clone(), channel.clone())
                 }
-                HistoryConnection::Local(local, peer) => HistoryConnection::Local(local, peer.clone()),
+                HistoryConnection::Local(local, peer) => {
+                    HistoryConnection::Local(local, peer.clone())
+                }
                 HistoryConnection::Tchannel(client, _) => HistoryConnection::Tchannel(
                     client.clone(),
                     remaining.unwrap_or(self.history_rpc_timeout),
@@ -660,8 +662,10 @@ impl MatchingHistoryClient {
                             HistoryConnection::Grpc(mut client, _) => {
                                 client.refresh_workflow_tasks(request).await.map(|_| ())
                             }
-                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
-                        HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => {
+                                unreachable!("only native task starts use local History")
+                            }
+                            HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .refresh_workflow_tasks(request.get_ref(), timeout)
                                     .await
@@ -733,7 +737,9 @@ impl MatchingHistoryClient {
                             .describe_workflow_execution(request)
                             .await
                             .map(tonic::Response::into_inner),
-                        HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
+                        HistoryConnection::Local(..) => {
+                            unreachable!("only native task starts use local History")
+                        }
                         HistoryConnection::Tchannel(client, timeout) => {
                             client
                                 .describe_workflow_execution(request.get_ref(), timeout)
@@ -783,7 +789,9 @@ impl MatchingHistoryClient {
                             .get_mutable_state(request)
                             .await
                             .map(tonic::Response::into_inner),
-                        HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
+                        HistoryConnection::Local(..) => {
+                            unreachable!("only native task starts use local History")
+                        }
                         HistoryConnection::Tchannel(client, timeout) => {
                             client.get_mutable_state(request.get_ref(), timeout).await
                         }
@@ -834,8 +842,10 @@ impl MatchingHistoryClient {
                                 .record_decision_task_started(request)
                                 .await
                                 .map(tonic::Response::into_inner),
-                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
-                        HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => {
+                                unreachable!("only native task starts use local History")
+                            }
+                            HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .record_decision_task_started(request.get_ref(), timeout)
                                     .await
@@ -916,8 +926,10 @@ impl MatchingHistoryClient {
                                 .record_activity_task_started(request)
                                 .await
                                 .map(tonic::Response::into_inner),
-                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
-                        HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => {
+                                unreachable!("only native task starts use local History")
+                            }
+                            HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .record_activity_task_started(request.get_ref(), timeout)
                                     .await
@@ -1537,7 +1549,9 @@ mod tests {
                 &mut move |connection, _| {
                     let debug = match &connection {
                         HistoryConnection::Tchannel(client, _) => format!("{client:?}"),
-                        HistoryConnection::Grpc(..) | HistoryConnection::Local(..) => panic!("TChannel resolver selected gRPC"),
+                        HistoryConnection::Grpc(..) | HistoryConnection::Local(..) => {
+                            panic!("TChannel resolver selected gRPC")
+                        }
                     };
                     observed_peers.lock().unwrap().push(debug);
                     let attempt = attempts.fetch_add(1, Ordering::SeqCst);

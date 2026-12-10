@@ -207,7 +207,9 @@ impl Service {
 
     pub(crate) fn grpc_handler(&self) -> Option<crate::wiring::server::grpc::GrpcHistory> {
         self.server.lock().unwrap().as_ref().map(|running| {
-            crate::wiring::server::grpc::GrpcHistory { state: running.state.clone() }
+            crate::wiring::server::grpc::GrpcHistory {
+                state: running.state.clone(),
+            }
         })
     }
 
