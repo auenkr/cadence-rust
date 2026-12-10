@@ -494,7 +494,7 @@ index 000000000..854083c59
 +}; NAMES.len()];
 +static RATE: OnceLock<u64> = OnceLock::new();
 +thread_local! {
-+    static SEQUENCE: Cell<[u64; NAMES.len()]> = const { Cell::new([0; NAMES.len()]) };
++    static SEQUENCE: [Cell<u64>; NAMES.len()] = const { [const { Cell::new(0) }; NAMES.len()] };
 +}
 +
 +fn rate() -> u64 {
@@ -536,10 +536,10 @@ index 000000000..854083c59
 +        }
 +        let index = phase as usize;
 +        let sampled = SEQUENCE.with(|sequence| {
-+            let mut values = sequence.get();
-+            let value = values[index];
-+            values[index] = value.wrapping_add(1);
-+            sequence.set(values);
++            let counter = &sequence[index];
++            let value = counter.get();
++            counter.set(value.wrapping_add(1));
++
 +            // Mix successive operations so periodic SQL patterns share the samples.
 +            (value ^ (value >> 7)).wrapping_mul(0x9e3779b97f4a7c15) >> (64 - rate.trailing_zeros()).min(63) == 0
 +        });

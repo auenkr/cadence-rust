@@ -124,6 +124,7 @@ def main():
     parser.add_argument("--rust-services", default="frontend,matching",
                         help="comma list of services run from the Rust image in the rust arm")
     parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare", "sqlite-compare"], default="mysql")
+    parser.add_argument("--sqlite-contention", action="store_true")
     parser.add_argument("--low-end-sql", action="store_true",
                         help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
     parser.add_argument("--output-dir", type=Path, default=OUT)
@@ -135,6 +136,8 @@ def main():
     OUT = args.output_dir.resolve()
     sqlite_pair = args.database == "sqlite-compare"
     sqlite_ab = sqlite_pair and bool(args.control_image)
+    if args.sqlite_contention and not sqlite_ab:
+        parser.error('--sqlite-contention requires a stock SQLite control')
     sql_pair = sqlite_pair or args.database == "sql-compare"
     if args.low_end_sql and not sql_pair:
         parser.error("--low-end-sql requires a paired SQL backend comparison")
@@ -226,6 +229,8 @@ def main():
                 if sql_pair and not sqlite_ab else {})
     sql_backends = (("control", "rust") if sqlite_ab else ("postgres", "sqlite")
                     if sqlite_pair else tuple(sql_envs))
+    if args.sqlite_contention:
+        sql_backends = ("control", "rust", "sampled")
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -260,6 +265,7 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
+        "sqlite_contention": {"sampled": 32, "rust": 0} if args.sqlite_contention else None,
         "database": {"sqlite": "bundled SQLite"} if sqlite_ab else
                     {"postgres": sql_backend_pair.IMAGES["postgres"], "sqlite": "bundled SQLite"} if sqlite_pair else
                     sql_backend_pair.IMAGES if sql_pair else
@@ -297,7 +303,8 @@ def main():
                     tag = f"{rep:02d}-{arm}"
                     sqlite_data = Path(sqlite_root.name) / tag
                     sqlite_data.mkdir()
-                    arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
+                    arm_env = sql_backend_pair.sqlite_environment(
+                        ROOT, OUT, base_env, cpus, sqlite_data, tag, run, sample=32 if arm == "sampled" else 0)
                 else:
                     arm_env = dict(sql_envs[arm] if sql_pair else base_env)
                 cleanup_env = arm_env
