@@ -9,7 +9,7 @@ Matching resolves History ownership on every call. The resolved gRPC path curren
 | Stage | Source | Hosted run | Status |
 | --- | --- | --- | --- |
 | Initial observer checkpoint | `e81364f43f393e74a2384ee1f936915d9a0e1f4e` | [48535345203](https://github.com/auenkr/cadence-rust/actions/runs/48535345203) | Superseded |
-| Stock transport, observer on both arms and three-role perf in alternating arm | `ff4ffdf37` | [48535788997](https://github.com/auenkr/cadence-rust/actions/runs/48535788997) | Dispatched |
+| Stock transport, observer on both arms and three-role perf in alternating arm | `ff4ffdf37` | [48535788997](https://github.com/auenkr/cadence-rust/actions/runs/48535788997) | Failed decoding the first capture. SDK cell succeeded. |
 | Initial channel-cache workspace check | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886375](https://github.com/auenkr/cadence-rust/actions/runs/48535886375) | Hosted rustfmt reported one line wrap. Clippy and tests did not start. |
 | Initial channel-cache matched release pairs | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886180](https://github.com/auenkr/cadence-rust/actions/runs/48535886180) | Superseded by exact formatted source |
 | Initial mixed Go History restart gate | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886244](https://github.com/auenkr/cadence-rust/actions/runs/48535886244) | Superseded by exact formatted source |
@@ -68,3 +68,17 @@ gh workflow run rust-ci.yml --ref "$FIXTURE_REF" -f package=cadence-matching
 ```
 
 Use `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` for the fixture ref. To verify a retained artifact, read the expected digest with `gh api repos/auenkr/cadence-rust/actions/artifacts/<id> --jq .digest`, save the ZIP returned by `gh api repos/auenkr/cadence-rust/actions/artifacts/<id>/zip`, then compare its `sha256sum` before extracting.
+
+### Stock profile capture failure and retry
+
+[Run 48535788997](https://github.com/auenkr/cadence-rust/actions/runs/48535788997) completed the first unprofiled SDK cell at `ff4ffdf37f3a892aac8022b1af8e320e1f4df9d5`. All 6,000 workflows succeeded at 118.01 workflows/s. The runtime hashes agree with the symbolized image manifest for all four roles. Both SQLite stores reported WAL at schema 0.1. The failure occurred immediately afterward when the unprivileged `tshark` process could not read the capture opened by privileged `tcpdump`. The main artifact `16407152092` matched its published ZIP SHA-256 `3ff1c1a73fc2b12ab5c2b90e03cc71967bf57928531e45bc7e5dd4b619c24fd3`. It contains a partial performance sample without a matched arm or decoded wire counts.
+
+The retry pre-creates the capture with mode `0600` under the runner-owned temporary directory on `/dev/shm`. It keeps the observer, placement and workload in both arms. [Run 48550031018](https://github.com/auenkr/cadence-rust/actions/runs/48550031018) uses the isolated stock profile ref at `6df1954d6b78d829fcbb608aa4991a5ad35da3f8`, whose Rust tree `cfe29815aab3dab05b81c2a77f2b0819e584e8b6` is identical to the first dispatch's. Its build may reuse matching Docker layers. The parallel release comparison remains on the original candidate and control.
+
+```bash
+gh workflow run frontend-matching-benchmark.yml --ref "$STOCK_PROFILE_REF" \
+  -f service=matching -f database=sqlite-frontend -f rust_services=all \
+  -f profile=history-links -f trace_decision=history-wire -f mysql_args=none \
+  -f shape=echo -f repetitions=2 -f concurrency=128 -f requests=6000 \
+  -f warmup=200 -f sticky=false -f payload_bytes=1024 -f fresh_build=false
+```
