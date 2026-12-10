@@ -50,11 +50,15 @@ The median paired differences were **+2.52% full-window throughput**, +3.23% mid
 
 Integrate the single source commit `f23906b28`. The standard build's four pairs gained a median 6.82%, exact-head workspace and v0.5.0 checks passed, and the binaries match the successful SIGKILL/WAL gate. For the opt-in compact package, `34c28ffd9` is also qualified. Its paired throughput gain was modest and varied by pair, with lower History CPU and p99 throughout, zero errors, native crash recovery and a 768-byte installed size increase. The benchmark and package workflow commits remain on the experiment branch.
 
-Master integrated the verified Rust tree in `dc630f576`. Fresh workspace
-CI was dispatched on that merge commit. To reproduce at the original
-integration source, create a scratch ref pointing to `f23906b28` and
-dispatch the same workflows.
-[Master workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48530015972)
+Master integrated the verified Rust tree in `dc630f576`. The uncached
+workspace run on that merge commit used `$RUNNER_TEMP/cargo-target-final`
+and passed Clippy followed by workspace tests with 4,093 passed, zero
+failed, and 45 ignored. The workspace log archive SHA-256 was
+`feb6dfbb118e7a324b14cb5d5cce36e172c2faa23fe60df42ba957899569abd5`.
+To reproduce at the original integration source, create a scratch ref
+pointing to `f23906b28` and dispatch the same workflows.
+[Master workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48530015972) ·
+[Master workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48530015972/artifacts/16398819461)
 
 ```sh
 gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref "$INTEGRATION_REF" -f clean_target=true
