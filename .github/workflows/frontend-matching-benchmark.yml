@@ -172,7 +172,7 @@ jobs:
   build-control:
     if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     outputs:
       same: ${{ steps.cmp.outputs.same }}
     steps:
@@ -222,7 +222,7 @@ jobs:
     if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
         with:
@@ -272,7 +272,10 @@ jobs:
           cache_args=(--no-cache)
           if [[ "$FRESH_BUILD" != true ]]; then
             cache_scope="rust-image-fat-p$PROFILE_BUILD"
-            cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
+            cache_args=(--cache-from "type=gha,scope=$cache_scope")
+            if [[ "${{ inputs.database }}" != sqlite-frontend ]]; then
+              cache_args+=(--cache-to "type=gha,mode=max,scope=$cache_scope")
+            fi
           fi
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt

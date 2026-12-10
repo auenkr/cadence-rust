@@ -190,6 +190,22 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False):
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
 
+def process_rss_high_water(identities):
+    """Record each service process's lifetime peak RSS through the end of the cell."""
+    high_water = {}
+    for role in SERVICES:
+        pid = inspect(identities[role]["container_id"])["State"]["Pid"]
+        group = parse_cgroups(Path(f"/proc/{pid}/cgroup").read_text().splitlines())[""]
+        pids = (Path("/sys/fs/cgroup") / group / "cgroup.procs").read_text().splitlines()
+        # Linux truncates task names to 15 characters.
+        candidates = [p for p in pids if Path(f"/proc/{p}/comm").read_text().strip() == BINARIES[role][:15]]
+        if len(candidates) != 1:
+            raise RuntimeError(f"expected one {BINARIES[role]} process for {role}, got {candidates}")
+        status = Path(f"/proc/{candidates[0]}/status").read_text().splitlines()
+        high_water[role] = int(next(line.split()[1] for line in status if line.startswith("VmHWM:"))) * 1024
+    return high_water
+
+
 def sql_command(backend, container, database, query):
     if backend == "mysql":
         return ["docker", "exec", "-e", "MYSQL_PWD=root", container, "mysql",
@@ -327,6 +343,8 @@ def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES), *, sqli
                     "peak_cgroup_anon_bytes": peak_anon,
                     "peak_total_sampled_cgroup_memory_bytes": resources["peak_total_sampled_cgroup_memory_bytes"],
                 })
+                if sqlite_only:
+                    cells[-1]["process_rss_high_water_bytes"] = read(f"rss-{tag}.json")
     (out / "sql-backend-summary.json").write_text(json.dumps(cells, indent=2) + "\n")
     for cell in cells:
         print(json.dumps(cell), flush=True)
