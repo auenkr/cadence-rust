@@ -169,19 +169,29 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
         (out / f"{tag}-{name}.json").write_text(json.dumps({"journal_mode": journal, "schema": schema}) + "\n")
     cgroups = {}
     expected_image = (out.parent / f"{image_files}-image.txt").read_text().split()[0]
-    expected_hashes = {line.split()[0] for line in (out.parent / f"{image_files}-binary.sha256").read_text().splitlines()}
+    expected_hashes = {
+        Path(binary).name: digest
+        for digest, binary in (line.split(maxsplit=1) for line in
+                               (out.parent / f"{image_files}-binary.sha256").read_text().splitlines())
+    }
     for role in SERVICES:
         state = inspect(identities[role]["container_id"])
         if state["Image"] != expected_image:
             raise RuntimeError(f"{tag} {role} wrong Rust image ID")
         cgroups[role] = check_low_end_cgroup(state, role, "sqlite", cpus)
-        if before:
-            identity = f"runtime-{tag}-{role}"
-            run(["docker", "exec", state["Id"], "sh", "-ec",
-                 'grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"; sha256sum "$1"', "check",
-                 f"/usr/local/bin/{BINARIES[role]}"], identity)
-            if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
-                raise RuntimeError(f"{tag} {role} wrong Rust binary")
+        identity = f"runtime-{tag}-{role}"
+        binary = BINARIES[role]
+        run(["docker", "exec", state["Id"], "sh", "-ec", '''
+            for proc in /proc/[0-9]*; do
+                if [ "$(readlink "$proc/exe" 2>/dev/null)" = "$1" ]; then
+                    if [ "$2" = 1 ]; then grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$proc/exe"; fi
+                    sha256sum "$proc/exe"
+                fi
+            done
+            ''', "check", f"/usr/local/bin/{binary}", str(int(before))], identity)
+        matches = (out / f"{identity}.log").read_text().splitlines()
+        if len(matches) != 1 or matches[0].split()[0] != expected_hashes[binary]:
+            raise RuntimeError(f"{tag} {role} wrong running Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
 
