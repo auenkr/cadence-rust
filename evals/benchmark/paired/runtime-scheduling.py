@@ -12,7 +12,8 @@ from collect_resources import _container_cgroups, extra_snapshot
 
 
 def numeric_fields(text, separator):
-    return dict(line.split(separator, 1) for line in text.splitlines() if separator in line)
+    fields = (line.split(separator, 1) for line in text.splitlines() if separator in line)
+    return {key.strip(): value.strip() for key, value in fields}
 
 
 def affinity(mask):
@@ -53,7 +54,8 @@ def sample_process(proc, cpus, counters=False):
             continue
         tid = int(thread.name)
         switches = int(status["voluntary_ctxt_switches"]) + int(status["nonvoluntary_ctxt_switches"])
-        migrations = int(sched["se.nr_migrations"])
+        migrations = sched.get("se.nr_migrations")
+        migrations = int(migrations) if migrations is not None else None
         runnable = int(status["State"].strip().startswith("R"))
         tokio = int(status["Name"].strip().startswith("tokio-runtime"))
         threads[tid] = (switches, migrations, runnable, tokio)
@@ -68,6 +70,7 @@ class ProcessSamples:
         self.initial_cpu = self.previous_cpu
         self.counters = collections.Counter()
         self.peaks = collections.Counter()
+        self.has_migrations = all(row[1] is not None for row in self.previous_threads.values())
         self.runnable = 0
         self.samples = 0
 
@@ -76,7 +79,10 @@ class ProcessSamples:
         for tid, (switches, migrations, _, _) in threads.items():
             before = self.previous_threads.get(tid)
             self.counters["context_switches_observed"] += switches - (before[0] if before else 0)
-            self.counters["migrations_observed"] += migrations - (before[1] if before else 0)
+            if self.has_migrations and migrations is not None:
+                self.counters["migrations_observed"] += migrations - (before[1] if before else 0)
+            else:
+                self.has_migrations = False
         self.runnable += sum(row[2] for row in threads.values())
         self.peaks["threads"] = max(self.peaks["threads"], len(threads))
         self.peaks["tokio_threads"] = max(self.peaks["tokio_threads"], sum(row[3] for row in threads.values()))
@@ -89,6 +95,7 @@ class ProcessSamples:
         return {
             **self.counters,
             **self.peaks,
+            "migrations_observed": self.counters["migrations_observed"] if self.has_migrations else None,
             "user_cpu_seconds": cpu[0],
             "system_cpu_seconds": cpu[1],
             "runnable_average": self.runnable / self.samples,
@@ -212,10 +219,16 @@ def report(out):
         if perf is None:
             perf = {
                 "context-switches": sum(p["context_switches_observed"] for p in processes),
-                "cpu-migrations": sum(p["migrations_observed"] for p in processes),
+                "cpu-migrations": (
+                    sum(p["migrations_observed"] for p in processes)
+                    if all(p["migrations_observed"] is not None for p in processes)
+                    else None
+                ),
             }
         switches = perf["context-switches"] / sdk["successful"]
-        migrations = perf["cpu-migrations"] / sdk["successful"]
+        migration_count = perf["cpu-migrations"]
+        migrations = migration_count / sdk["successful"] if migration_count is not None else None
+        migrations_display = f"{migrations:.3f}" if migrations is not None else "—"
         runnable = sum(p["runnable_average"] for p in processes)
         tokio = sum(p["tokio_threads"] for p in processes)
         memory = resources["memory_peak_sample_bytes"] / 2**20
@@ -239,7 +252,7 @@ def report(out):
         }
         print(f"| {cell.name} | {sdk['successful_workflows_per_second']:.2f} | {middle:.2f} | "
               f"{latencies['p95']:.1f} | {latencies['p99']:.1f} | {cpu:.3f} | {switches:.3f} | "
-              f"{migrations:.3f} | {runnable:.2f} | {tokio} | {memory:.2f} |")
+              f"{migrations_display} | {runnable:.2f} | {tokio} | {memory:.2f} |")
     (out / "report.json").write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
     print("\n‡ Counts use cgroup perf when available. Sampled thread counters are lower bounds when threads exit between samples. "
           "Runnable counts are sample averages. † Sum of per-process peaks includes Tokio blocking threads.")

@@ -7,6 +7,7 @@ container=cadence-runtime-scheduling
 data=$(mktemp -d "$RUNNER_TEMP/cadence-runtime-scheduling.XXXXXX")
 cell=$out
 sampler=
+prefix=
 sdk_pid=
 binder=
 domain=benchmark
@@ -18,7 +19,10 @@ if [[ "$shape" == tune-* ]]; then
 fi
 cleanup() {
     status=$?
-    if [[ -n "$sampler" ]]; then kill "$sampler" 2>/dev/null || true; fi
+    if [[ -n "$sampler" ]]; then
+        touch "$prefix.end"
+        kill "$sampler" 2>/dev/null || true
+    fi
     if [[ -n "$sdk_pid" ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
     if [[ -n "$binder" ]]; then kill "$binder" 2>/dev/null || true; fi
     if (( status != 0 )); then
@@ -284,9 +288,13 @@ for mode in "${modes[@]}"; do
     taskset -c "$driver_cpus" python3 "$root/evals/benchmark/paired/runtime-scheduling.py" \
         "$container" "$server_cpus" "$driver_cpus" "$sdk_pid" "$cell" > "$cell/resources.log" 2>&1 &
     sampler=$!
-    wait "$sdk_pid"
+    wait -n -p finished "$sdk_pid" "$sampler"
+    if [[ "$finished" == "$sdk_pid" ]]; then
+        wait "$sampler"
+    else
+        wait "$sdk_pid"
+    fi
     sdk_pid=
-    wait "$sampler"
     sampler=
     jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
     check_databases > "$cell/db-after.txt"
