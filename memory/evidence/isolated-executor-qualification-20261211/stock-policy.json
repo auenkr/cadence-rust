@@ -1,0 +1,1286 @@
+{
+  "contrasts": {
+    "stock-policy/activities/saturated/stock-wide-pool_vs_stock": {
+      "context_switches_per_success": {
+        "median_pct": -0.3434733110069754,
+        "paired_pct": [
+          -0.01462960500067112,
+          -0.6723170170132797
+        ]
+      },
+      "full_workflows_per_second": {
+        "median_pct": -2.2869071416927067,
+        "paired_pct": [
+          -3.483430004339294,
+          -1.0903842790461193
+        ]
+      },
+      "middle_half_workflows_per_second": {
+        "median_pct": -1.670071784525845,
+        "paired_pct": [
+          -1.6484968643725173,
+          -1.6916467046791728
+        ]
+      },
+      "migrations_per_success": {
+        "median_pct": 2.0119180709549656,
+        "paired_pct": [
+          3.250348386124813,
+          0.7734877557851183
+        ]
+      },
+      "p99_ms": {
+        "median_pct": 2.1753352116876234,
+        "paired_pct": [
+          1.3932707131356414,
+          2.9573997102396055
+        ]
+      },
+      "peak_memory_mib": {
+        "median_pct": 3.8589566545680243,
+        "paired_pct": [
+          4.611719215333987,
+          3.1061940938020616
+        ]
+      },
+      "stack_cpu_fraction_of_two_cpus": {
+        "median_pct": -0.8085551949927217,
+        "paired_pct": [
+          -1.6277254872891112,
+          0.010615097303667831
+        ]
+      },
+      "stack_cpu_ms_per_success": {
+        "median_pct": 1.5179082823982393,
+        "paired_pct": [
+          1.9226797192788858,
+          1.1131368455175927
+        ]
+      }
+    },
+    "stock-policy/echo/saturated/stock-wide-pool_vs_stock": {
+      "context_switches_per_success": {
+        "median_pct": -1.5578655813217546,
+        "paired_pct": [
+          -1.7548949156752758,
+          -1.3608362469682334
+        ]
+      },
+      "full_workflows_per_second": {
+        "median_pct": 7.519559769282324,
+        "paired_pct": [
+          14.088713032918765,
+          0.9504065056458844
+        ]
+      },
+      "middle_half_workflows_per_second": {
+        "median_pct": 2.4840450396569125,
+        "paired_pct": [
+          5.958343521274978,
+          -0.9902534419611531
+        ]
+      },
+      "migrations_per_success": {
+        "median_pct": -2.5094586398575536,
+        "paired_pct": [
+          -8.51013252510846,
+          3.491215245393353
+        ]
+      },
+      "p99_ms": {
+        "median_pct": -18.5241098299582,
+        "paired_pct": [
+          -54.99502872712021,
+          17.946809067203805
+        ]
+      },
+      "peak_memory_mib": {
+        "median_pct": 8.170003187774366,
+        "paired_pct": [
+          6.1406786922004075,
+          10.199327683348326
+        ]
+      },
+      "stack_cpu_fraction_of_two_cpus": {
+        "median_pct": 7.592514693640995,
+        "paired_pct": [
+          12.53183665930524,
+          2.6531927279767498
+        ]
+      },
+      "stack_cpu_ms_per_success": {
+        "median_pct": 0.1610680436037515,
+        "paired_pct": [
+          -1.3646191040513234,
+          1.6867551912588263
+        ]
+      }
+    }
+  },
+  "runs": [
+    {
+      "affinity": {
+        "driver": "2,3",
+        "server": "0,1"
+      },
+      "artifact_sha256": "d4be71688771613873dd74506fd6a379b9e6b5043c0940aaea3b3adfa730fb17  artifact-16456826842.zip",
+      "cells": {
+        "1-stock": {
+          "actual_start_rate": 29.52162513294606,
+          "context_switches_per_success": 802.0266666666666,
+          "database_identity": [
+            "cadence.db 2049 8780976 wal 0.1",
+            "cadence_visibility.db 2049 8780977 wal 0.1"
+          ],
+          "elapsed_seconds": 53.624059086,
+          "errors": 0,
+          "full_workflows_per_second": 27.97251878292845,
+          "history_runtime_blocking_thread_cap": "64 (default)",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 750,
+          "middle_half_elapsed_ns": 27394509056.0,
+          "middle_half_workflows_per_second": 27.37774925868706,
+          "migrations_per_success": 141.60533333333333,
+          "p50_ms": 4590.083268,
+          "p95_ms": 6417.063231,
+          "p99_ms": 6859.504481,
+          "peak_memory_mib": 400.05078125,
+          "peak_tokio_threads": 98,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 228293,
+              "migrations_observed": 37090,
+              "runnable_average": 0.9839449541284404,
+              "samples": 436,
+              "system_cpu_seconds": 7.88,
+              "threads": 15,
+              "tokio_threads": 6,
+              "user_cpu_seconds": 18.55
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 682220,
+              "migrations_observed": 148734,
+              "runnable_average": 2.4426605504587156,
+              "samples": 436,
+              "system_cpu_seconds": 18.74,
+              "threads": 74,
+              "tokio_threads": 66,
+              "user_cpu_seconds": 26.41
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 289925,
+              "migrations_observed": 33575,
+              "runnable_average": 1.0160550458715596,
+              "samples": 436,
+              "system_cpu_seconds": 9.07,
+              "threads": 32,
+              "tokio_threads": 23,
+              "user_cpu_seconds": 11.12
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 2922,
+              "migrations_observed": 273,
+              "runnable_average": 0.013761467889908258,
+              "samples": 436,
+              "system_cpu_seconds": 0.1,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.09
+            }
+          },
+          "runnable_average": 4.456422018348624,
+          "stack_cpu_fraction_of_two_cpus": 0.8573169633852361,
+          "stack_cpu_ms_per_success": 61.29708733333333,
+          "stack_cpu_seconds": 91.945631,
+          "stack_system_cpu_ms_per_success": 23.9029,
+          "stack_user_cpu_ms_per_success": 37.394187333333335,
+          "successful": 1500,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 757602,
+              "cpu_pressure_some_usec": 36549922,
+              "io_pressure_full_usec": 1107758,
+              "io_pressure_some_usec": 3590547,
+              "io_stat": [
+                "8:0 rbytes=0 wbytes=2777210880 rios=0 wios=171934 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 8906,
+              "stack_mask_host_iowait_ticks": 720,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 52746,
+              "cpu_pressure_some_usec": 2257542,
+              "io_pressure_full_usec": 79106,
+              "io_pressure_some_usec": 239312,
+              "io_stat": [
+                "8:0 rbytes=0 wbytes=155561984 rios=0 wios=8339 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 7905,
+              "stack_mask_host_iowait_ticks": 518,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 704856,
+              "cpu_pressure_some_usec": 34292380,
+              "io_pressure_full_usec": 1028652,
+              "io_pressure_some_usec": 3351235,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1001,
+              "stack_mask_host_iowait_ticks": 202,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "2-stock-wide-pool": {
+          "actual_start_rate": 28.532552417578035,
+          "context_switches_per_success": 801.9093333333333,
+          "database_identity": [
+            "cadence.db 2049 8781085 wal 0.1",
+            "cadence_visibility.db 2049 8781086 wal 0.1"
+          ],
+          "elapsed_seconds": 55.559433047,
+          "errors": 0,
+          "full_workflows_per_second": 26.998115670674476,
+          "history_runtime_blocking_thread_cap": "512",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 750,
+          "middle_half_elapsed_ns": 27853676032.0,
+          "middle_half_workflows_per_second": 26.926427920621833,
+          "migrations_per_success": 146.208,
+          "p50_ms": 4684.054517,
+          "p95_ms": 6312.816621,
+          "p99_ms": 6955.075948000001,
+          "peak_memory_mib": 418.5,
+          "peak_tokio_threads": 123,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 228875,
+              "migrations_observed": 38907,
+              "runnable_average": 0.9571106094808126,
+              "samples": 443,
+              "system_cpu_seconds": 8.07,
+              "threads": 14,
+              "tokio_threads": 5,
+              "user_cpu_seconds": 18.6
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 675520,
+              "migrations_observed": 152610,
+              "runnable_average": 2.3679458239277653,
+              "samples": 443,
+              "system_cpu_seconds": 19.42,
+              "threads": 99,
+              "tokio_threads": 91,
+              "user_cpu_seconds": 26.83
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 295574,
+              "migrations_observed": 34832,
+              "runnable_average": 0.9480812641083521,
+              "samples": 443,
+              "system_cpu_seconds": 9.22,
+              "threads": 33,
+              "tokio_threads": 24,
+              "user_cpu_seconds": 11.39
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 3086,
+              "migrations_observed": 340,
+              "runnable_average": 0.01580135440180587,
+              "samples": 443,
+              "system_cpu_seconds": 0.12,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.09
+            }
+          },
+          "runnable_average": 4.288939051918736,
+          "stack_cpu_fraction_of_two_cpus": 0.8433621966653616,
+          "stack_cpu_ms_per_success": 62.475634,
+          "stack_cpu_seconds": 93.713451,
+          "stack_system_cpu_ms_per_success": 24.589150666666665,
+          "stack_user_cpu_ms_per_success": 37.88648333333333,
+          "successful": 1500,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 544179,
+              "cpu_pressure_some_usec": 36213673,
+              "io_pressure_full_usec": 1335802,
+              "io_pressure_some_usec": 4014757,
+              "io_stat": [
+                "8:0 rbytes=24576 wbytes=2773106688 rios=6 wios=172719 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 11894,
+              "stack_mask_host_iowait_ticks": 966,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 43987,
+              "cpu_pressure_some_usec": 2320596,
+              "io_pressure_full_usec": 77649,
+              "io_pressure_some_usec": 240773,
+              "io_stat": [
+                "8:0 rbytes=24576 wbytes=157364224 rios=6 wios=8544 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 10664,
+              "stack_mask_host_iowait_ticks": 735,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 500192,
+              "cpu_pressure_some_usec": 33893077,
+              "io_pressure_full_usec": 1258153,
+              "io_pressure_some_usec": 3773984,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1230,
+              "stack_mask_host_iowait_ticks": 231,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "3-stock-wide-pool": {
+          "actual_start_rate": 28.58488995152369,
+          "context_switches_per_success": 798.088,
+          "database_identity": [
+            "cadence.db 2049 8781191 wal 0.1",
+            "cadence_visibility.db 2049 8781192 wal 0.1"
+          ],
+          "elapsed_seconds": 55.648477391,
+          "errors": 0,
+          "full_workflows_per_second": 26.954915396168488,
+          "history_runtime_blocking_thread_cap": "512",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 750,
+          "middle_half_elapsed_ns": 27582557440.0,
+          "middle_half_workflows_per_second": 27.19109718638186,
+          "migrations_per_success": 146.52666666666667,
+          "p50_ms": 4621.494592999999,
+          "p95_ms": 6537.307755999999,
+          "p99_ms": 7138.21665,
+          "peak_memory_mib": 418.29296875,
+          "peak_tokio_threads": 135,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 228312,
+              "migrations_observed": 38027,
+              "runnable_average": 1.011467889908257,
+              "samples": 436,
+              "system_cpu_seconds": 7.99,
+              "threads": 14,
+              "tokio_threads": 5,
+              "user_cpu_seconds": 19.23
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 676279,
+              "migrations_observed": 154097,
+              "runnable_average": 2.6077981651376145,
+              "samples": 436,
+              "system_cpu_seconds": 18.91,
+              "threads": 112,
+              "tokio_threads": 104,
+              "user_cpu_seconds": 28.07
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 289641,
+              "migrations_observed": 34716,
+              "runnable_average": 1.0412844036697249,
+              "samples": 436,
+              "system_cpu_seconds": 9.19,
+              "threads": 32,
+              "tokio_threads": 23,
+              "user_cpu_seconds": 11.8
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 3092,
+              "migrations_observed": 355,
+              "runnable_average": 0.020642201834862386,
+              "samples": 436,
+              "system_cpu_seconds": 0.12,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.09
+            }
+          },
+          "runnable_average": 4.681192660550459,
+          "stack_cpu_fraction_of_two_cpus": 0.8570178329391841,
+          "stack_cpu_ms_per_success": 63.58898333333334,
+          "stack_cpu_seconds": 95.383475,
+          "stack_system_cpu_ms_per_success": 24.177156,
+          "stack_user_cpu_ms_per_success": 39.411827333333335,
+          "successful": 1500,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 525033,
+              "cpu_pressure_some_usec": 37152334,
+              "io_pressure_full_usec": 1208799,
+              "io_pressure_some_usec": 3737739,
+              "io_stat": [
+                "8:0 rbytes=4096 wbytes=2784632832 rios=1 wios=172348 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 14783,
+              "stack_mask_host_iowait_ticks": 1192,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 38823,
+              "cpu_pressure_some_usec": 2292864,
+              "io_pressure_full_usec": 76760,
+              "io_pressure_some_usec": 237112,
+              "io_stat": [
+                "8:0 rbytes=4096 wbytes=154812416 rios=1 wios=8270 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 13661,
+              "stack_mask_host_iowait_ticks": 984,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 486210,
+              "cpu_pressure_some_usec": 34859470,
+              "io_pressure_full_usec": 1132039,
+              "io_pressure_some_usec": 3500627,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1122,
+              "stack_mask_host_iowait_ticks": 208,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "4-stock": {
+          "actual_start_rate": 28.87213841921912,
+          "context_switches_per_success": 803.49,
+          "database_identity": [
+            "cadence.db 2049 8781297 wal 0.1",
+            "cadence_visibility.db 2049 8781298 wal 0.1"
+          ],
+          "elapsed_seconds": 55.041695142,
+          "errors": 0,
+          "full_workflows_per_second": 27.252067657622213,
+          "history_runtime_blocking_thread_cap": "64 (default)",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 750,
+          "middle_half_elapsed_ns": 27115958016.0,
+          "middle_half_workflows_per_second": 27.65898957202457,
+          "migrations_per_success": 145.402,
+          "p50_ms": 4702.901264,
+          "p95_ms": 6414.168608,
+          "p99_ms": 6933.174954,
+          "peak_memory_mib": 405.69140625,
+          "peak_tokio_threads": 106,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 226538,
+              "migrations_observed": 37918,
+              "runnable_average": 0.9444444444444444,
+              "samples": 450,
+              "system_cpu_seconds": 8.14,
+              "threads": 14,
+              "tokio_threads": 5,
+              "user_cpu_seconds": 18.91
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 681773,
+              "migrations_observed": 152418,
+              "runnable_average": 2.588888888888889,
+              "samples": 450,
+              "system_cpu_seconds": 19.46,
+              "threads": 74,
+              "tokio_threads": 66,
+              "user_cpu_seconds": 26.92
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 294552,
+              "migrations_observed": 34946,
+              "runnable_average": 1.0133333333333334,
+              "samples": 450,
+              "system_cpu_seconds": 9.2,
+              "threads": 40,
+              "tokio_threads": 31,
+              "user_cpu_seconds": 11.51
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 3110,
+              "migrations_observed": 361,
+              "runnable_average": 0.024444444444444446,
+              "samples": 450,
+              "system_cpu_seconds": 0.11,
+              "threads": 8,
+              "tokio_threads": 4,
+              "user_cpu_seconds": 0.1
+            }
+          },
+          "runnable_average": 4.571111111111112,
+          "stack_cpu_fraction_of_two_cpus": 0.8569268693181847,
+          "stack_cpu_ms_per_success": 62.88894333333333,
+          "stack_cpu_seconds": 94.333415,
+          "stack_system_cpu_ms_per_success": 24.645649333333335,
+          "stack_user_cpu_ms_per_success": 38.243294,
+          "successful": 1500,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 515537,
+              "cpu_pressure_some_usec": 37060958,
+              "io_pressure_full_usec": 1146619,
+              "io_pressure_some_usec": 3684238,
+              "io_stat": [
+                "8:0 rbytes=0 wbytes=2782527488 rios=0 wios=172744 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 17666,
+              "stack_mask_host_iowait_ticks": 1406,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 35400,
+              "cpu_pressure_some_usec": 2392136,
+              "io_pressure_full_usec": 80102,
+              "io_pressure_some_usec": 251086,
+              "io_stat": [
+                "8:0 rbytes=0 wbytes=156540928 rios=0 wios=8344 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 16512,
+              "stack_mask_host_iowait_ticks": 1212,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 480137,
+              "cpu_pressure_some_usec": 34668822,
+              "io_pressure_full_usec": 1066517,
+              "io_pressure_some_usec": 3433152,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1154,
+              "stack_mask_host_iowait_ticks": 194,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        }
+      },
+      "cohort": "stock-policy",
+      "cpu_topology": [
+        "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE",
+        "  0    0      0    0 0:0:0:0          yes",
+        "  1    0      0    0 0:0:0:0          yes",
+        "  2    0      0    1 1:1:1:0          yes",
+        "  3    0      0    1 1:1:1:0          yes"
+      ],
+      "filesystem": [
+        "TARGET SOURCE    FSTYPE OPTIONS",
+        "/      /dev/sda1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+      ],
+      "harness_source": "db0abe403f802975b21bd3e1267c29a72a810c9c",
+      "image": [
+        "ubuntu26",
+        "20261129.15.1"
+      ],
+      "kernel": "Linux runnervm5g69j 7.0.0-1020-azure #21-Ubuntu SMP PREEMPT Tue Oct 27 22:34:38 UTC 2026 x86_64 GNU/Linux",
+      "order": "forward",
+      "pace": "saturated",
+      "pairs": [
+        {
+          "baseline": "1-stock",
+          "candidate": "2-stock-wide-pool",
+          "comparison": "stock-wide-pool_vs_stock",
+          "effect_pct": {
+            "context_switches_per_success": -0.01462960500067112,
+            "full_workflows_per_second": -3.483430004339294,
+            "middle_half_workflows_per_second": -1.6484968643725173,
+            "migrations_per_success": 3.250348386124813,
+            "p99_ms": 1.3932707131356414,
+            "peak_memory_mib": 4.611719215333987,
+            "stack_cpu_fraction_of_two_cpus": -1.6277254872891112,
+            "stack_cpu_ms_per_success": 1.9226797192788858
+          }
+        },
+        {
+          "baseline": "4-stock",
+          "candidate": "3-stock-wide-pool",
+          "comparison": "stock-wide-pool_vs_stock",
+          "effect_pct": {
+            "context_switches_per_success": -0.6723170170132797,
+            "full_workflows_per_second": -1.0903842790461193,
+            "middle_half_workflows_per_second": -1.6916467046791728,
+            "migrations_per_success": 0.7734877557851183,
+            "p99_ms": 2.9573997102396055,
+            "peak_memory_mib": 3.1061940938020616,
+            "stack_cpu_fraction_of_two_cpus": 0.010615097303667831,
+            "stack_cpu_ms_per_success": 1.1131368455175927
+          }
+        }
+      ],
+      "probe_binary_source": "694646f738ce168c4f660e59ce9cad4d211eec83",
+      "runner_cpu_model": "AMD EPYC 7763 64-Core Processor",
+      "shape": "activities",
+      "within_layout_second_vs_first_pct": {
+        "stock": {
+          "context_switches_per_success": 0.18245444872988514,
+          "full_workflows_per_second": -2.575567580799787,
+          "middle_half_workflows_per_second": 1.0272587080848883,
+          "migrations_per_success": 2.681160784904524,
+          "p99_ms": 1.0739911782849498,
+          "peak_memory_mib": 1.409977248982064,
+          "stack_cpu_fraction_of_two_cpus": -0.04550173199782126,
+          "stack_cpu_ms_per_success": 2.5969521053153644
+        },
+        "stock-wide-pool": {
+          "context_switches_per_success": -0.4765293499514489,
+          "full_workflows_per_second": -0.16001218393516536,
+          "middle_half_workflows_per_second": 0.9829349312142854,
+          "migrations_per_success": 0.21795432990443508,
+          "p99_ms": 2.6331948546537864,
+          "peak_memory_mib": -0.04946983273595995,
+          "stack_cpu_fraction_of_two_cpus": 1.6191899907082252,
+          "stack_cpu_ms_per_success": 1.7820536776518958
+        }
+      }
+    },
+    {
+      "affinity": {
+        "driver": "2,3",
+        "server": "0,1"
+      },
+      "artifact_sha256": "d4be71688771613873dd74506fd6a379b9e6b5043c0940aaea3b3adfa730fb17  artifact-16456826842.zip",
+      "cells": {
+        "1-stock": {
+          "actual_start_rate": 135.01528711657426,
+          "context_switches_per_success": 187.865,
+          "database_identity": [
+            "cadence.db 66305 8780941 wal 0.1",
+            "cadence_visibility.db 66305 8780942 wal 0.1"
+          ],
+          "elapsed_seconds": 44.880807751,
+          "errors": 0,
+          "full_workflows_per_second": 133.68743346350118,
+          "history_runtime_blocking_thread_cap": "64 (default)",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 3000,
+          "middle_half_elapsed_ns": 20919439104.0,
+          "middle_half_workflows_per_second": 143.4072866430903,
+          "migrations_per_success": 30.8495,
+          "p50_ms": 1061.369522,
+          "p95_ms": 1775.8998290000002,
+          "p99_ms": 3767.933375,
+          "peak_memory_mib": 428.55859375,
+          "peak_tokio_threads": 101,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 230527,
+              "migrations_observed": 31054,
+              "runnable_average": 0.675609756097561,
+              "samples": 410,
+              "system_cpu_seconds": 4.48,
+              "threads": 15,
+              "tokio_threads": 6,
+              "user_cpu_seconds": 11.96
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 668822,
+              "migrations_observed": 134076,
+              "runnable_average": 2.1658536585365855,
+              "samples": 410,
+              "system_cpu_seconds": 11.96,
+              "threads": 74,
+              "tokio_threads": 66,
+              "user_cpu_seconds": 21.2
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 227729,
+              "migrations_observed": 23625,
+              "runnable_average": 0.5707317073170731,
+              "samples": 410,
+              "system_cpu_seconds": 4.38,
+              "threads": 34,
+              "tokio_threads": 25,
+              "user_cpu_seconds": 6.6
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 2433,
+              "migrations_observed": 241,
+              "runnable_average": 0.00975609756097561,
+              "samples": 410,
+              "system_cpu_seconds": 0.06,
+              "threads": 8,
+              "tokio_threads": 4,
+              "user_cpu_seconds": 0.07
+            }
+          },
+          "runnable_average": 3.421951219512195,
+          "stack_cpu_fraction_of_two_cpus": 0.6762708721374056,
+          "stack_cpu_ms_per_success": 10.117194333333332,
+          "stack_cpu_seconds": 60.703166,
+          "stack_system_cpu_ms_per_success": 3.483452333333333,
+          "stack_user_cpu_ms_per_success": 6.633741833333334,
+          "successful": 6000,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 469891,
+              "cpu_pressure_some_usec": 22338258,
+              "io_pressure_full_usec": 3614357,
+              "io_pressure_some_usec": 6761979,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=2921099264 rios=0 wios=180043 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 12977,
+              "stack_mask_host_iowait_ticks": 2315,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 26453,
+              "cpu_pressure_some_usec": 633174,
+              "io_pressure_full_usec": 94851,
+              "io_pressure_some_usec": 173696,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=76238848 rios=0 wios=3568 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 11007,
+              "stack_mask_host_iowait_ticks": 1563,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 443438,
+              "cpu_pressure_some_usec": 21705084,
+              "io_pressure_full_usec": 3519506,
+              "io_pressure_some_usec": 6588283,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1970,
+              "stack_mask_host_iowait_ticks": 752,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "2-stock-wide-pool": {
+          "actual_start_rate": 154.2715260501783,
+          "context_switches_per_success": 184.56816666666666,
+          "database_identity": [
+            "cadence.db 66305 8781050 wal 0.1",
+            "cadence_visibility.db 66305 8781051 wal 0.1"
+          ],
+          "elapsed_seconds": 39.338516982,
+          "errors": 0,
+          "full_workflows_per_second": 152.52227232524808,
+          "history_runtime_blocking_thread_cap": "512",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 3000,
+          "middle_half_elapsed_ns": 19743078656.0,
+          "middle_half_workflows_per_second": 151.9519854158251,
+          "migrations_per_success": 28.224166666666665,
+          "p50_ms": 750.0191470000001,
+          "p95_ms": 1342.3124209999999,
+          "p99_ms": 1695.757333,
+          "peak_memory_mib": 454.875,
+          "peak_tokio_threads": 156,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 227182,
+              "migrations_observed": 25616,
+              "runnable_average": 0.86,
+              "samples": 350,
+              "system_cpu_seconds": 4.31,
+              "threads": 15,
+              "tokio_threads": 6,
+              "user_cpu_seconds": 11.86
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 656610,
+              "migrations_observed": 125687,
+              "runnable_average": 2.565714285714286,
+              "samples": 350,
+              "system_cpu_seconds": 11.78,
+              "threads": 124,
+              "tokio_threads": 116,
+              "user_cpu_seconds": 20.99
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 223475,
+              "migrations_observed": 20082,
+              "runnable_average": 0.7171428571428572,
+              "samples": 350,
+              "system_cpu_seconds": 4.22,
+              "threads": 40,
+              "tokio_threads": 31,
+              "user_cpu_seconds": 6.6
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 2139,
+              "migrations_observed": 200,
+              "runnable_average": 0.011428571428571429,
+              "samples": 350,
+              "system_cpu_seconds": 0.04,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.07
+            }
+          },
+          "runnable_average": 4.154285714285715,
+          "stack_cpu_fraction_of_two_cpus": 0.7610200332081243,
+          "stack_cpu_ms_per_success": 9.979133166666667,
+          "stack_cpu_seconds": 59.874799,
+          "stack_system_cpu_ms_per_success": 3.3922101666666666,
+          "stack_user_cpu_ms_per_success": 6.586922833333333,
+          "successful": 6000,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 378685,
+              "cpu_pressure_some_usec": 22601764,
+              "io_pressure_full_usec": 1914504,
+              "io_pressure_some_usec": 4894610,
+              "io_stat": [
+                "259:0 rbytes=4096 wbytes=2915733504 rios=1 wios=179287 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 15991,
+              "stack_mask_host_iowait_ticks": 2705,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 21460,
+              "cpu_pressure_some_usec": 655001,
+              "io_pressure_full_usec": 77877,
+              "io_pressure_some_usec": 160369,
+              "io_stat": [
+                "259:0 rbytes=4096 wbytes=76865536 rios=1 wios=3584 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 14605,
+              "stack_mask_host_iowait_ticks": 2350,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 357225,
+              "cpu_pressure_some_usec": 21946763,
+              "io_pressure_full_usec": 1836627,
+              "io_pressure_some_usec": 4734241,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1386,
+              "stack_mask_host_iowait_ticks": 355,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "3-stock-wide-pool": {
+          "actual_start_rate": 160.80923406762403,
+          "context_switches_per_success": 182.67233333333334,
+          "database_identity": [
+            "cadence.db 66305 8781152 wal 0.1",
+            "cadence_visibility.db 66305 8781153 wal 0.1"
+          ],
+          "elapsed_seconds": 37.843980535,
+          "errors": 0,
+          "full_workflows_per_second": 158.5456898343688,
+          "history_runtime_blocking_thread_cap": "512",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 3000,
+          "middle_half_elapsed_ns": 19534444800.0,
+          "middle_half_workflows_per_second": 153.57487917957104,
+          "migrations_per_success": 27.370666666666665,
+          "p50_ms": 803.9855930000001,
+          "p95_ms": 1600.797075,
+          "p99_ms": 1690.392272,
+          "peak_memory_mib": 454.59375,
+          "peak_tokio_threads": 156,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 227058,
+              "migrations_observed": 24748,
+              "runnable_average": 0.8635014836795252,
+              "samples": 337,
+              "system_cpu_seconds": 4.3,
+              "threads": 15,
+              "tokio_threads": 6,
+              "user_cpu_seconds": 11.89
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 654239,
+              "migrations_observed": 122781,
+              "runnable_average": 2.5875370919881306,
+              "samples": 337,
+              "system_cpu_seconds": 11.76,
+              "threads": 131,
+              "tokio_threads": 123,
+              "user_cpu_seconds": 21.62
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 214263,
+              "migrations_observed": 18385,
+              "runnable_average": 0.7210682492581603,
+              "samples": 337,
+              "system_cpu_seconds": 4.13,
+              "threads": 33,
+              "tokio_threads": 24,
+              "user_cpu_seconds": 6.47
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 2026,
+              "migrations_observed": 190,
+              "runnable_average": 0.005934718100890208,
+              "samples": 337,
+              "system_cpu_seconds": 0.05,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.06
+            }
+          },
+          "runnable_average": 4.178041543026707,
+          "stack_cpu_fraction_of_two_cpus": 0.7963824516854566,
+          "stack_cpu_ms_per_success": 10.046094,
+          "stack_cpu_seconds": 60.276564,
+          "stack_system_cpu_ms_per_success": 3.3783373333333335,
+          "stack_user_cpu_ms_per_success": 6.6677565,
+          "successful": 6000,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 370124,
+              "cpu_pressure_some_usec": 22822035,
+              "io_pressure_full_usec": 1545622,
+              "io_pressure_some_usec": 4558003,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=2919792640 rios=0 wios=179285 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 18654,
+              "stack_mask_host_iowait_ticks": 3032,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 20487,
+              "cpu_pressure_some_usec": 682660,
+              "io_pressure_full_usec": 73970,
+              "io_pressure_some_usec": 165234,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=76644352 rios=0 wios=3606 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 17528,
+              "stack_mask_host_iowait_ticks": 2755,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 349637,
+              "cpu_pressure_some_usec": 22139375,
+              "io_pressure_full_usec": 1471652,
+              "io_pressure_some_usec": 4392769,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1126,
+              "stack_mask_host_iowait_ticks": 277,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        },
+        "4-stock": {
+          "actual_start_rate": 158.85325549172867,
+          "context_switches_per_success": 185.1925,
+          "database_identity": [
+            "cadence.db 66305 8781258 wal 0.1",
+            "cadence_visibility.db 66305 8781259 wal 0.1"
+          ],
+          "elapsed_seconds": 38.203652188,
+          "errors": 0,
+          "full_workflows_per_second": 157.0530474540504,
+          "history_runtime_blocking_thread_cap": "64 (default)",
+          "live_binaries": [
+            "b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6  cadence-history  history",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  matching",
+            "c3f7a88ed87b0b6ff5aed49f8c03bfdf8ccba6b38ef65f5bb42e618216a9e50e  cadence-server  frontend",
+            "9d0ced670b5e71cb153e57b6f9102b67bffa7ce9c82e9677ea4c10c1d9ae7141  cadence-worker  worker"
+          ],
+          "middle_half_completed": 3000,
+          "middle_half_elapsed_ns": 19341004288.0,
+          "middle_half_workflows_per_second": 155.1108699076878,
+          "migrations_per_success": 26.447333333333333,
+          "p50_ms": 870.370026,
+          "p95_ms": 1325.343387,
+          "p99_ms": 1433.18186,
+          "peak_memory_mib": 412.51953125,
+          "peak_tokio_threads": 88,
+          "perf_cgroup_counts": true,
+          "processes": {
+            "frontend": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 227295,
+              "migrations_observed": 23642,
+              "runnable_average": 0.8305084745762712,
+              "samples": 354,
+              "system_cpu_seconds": 4.28,
+              "threads": 15,
+              "tokio_threads": 6,
+              "user_cpu_seconds": 11.77
+            },
+            "history": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 658213,
+              "migrations_observed": 117580,
+              "runnable_average": 2.531073446327684,
+              "samples": 354,
+              "system_cpu_seconds": 11.53,
+              "threads": 74,
+              "tokio_threads": 66,
+              "user_cpu_seconds": 20.89
+            },
+            "matching": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 224796,
+              "migrations_observed": 18623,
+              "runnable_average": 0.7231638418079096,
+              "samples": 354,
+              "system_cpu_seconds": 4.19,
+              "threads": 22,
+              "tokio_threads": 13,
+              "user_cpu_seconds": 6.52
+            },
+            "worker": {
+              "configured_async_workers": 2,
+              "context_switches_observed": 2073,
+              "migrations_observed": 178,
+              "runnable_average": 0.014124293785310734,
+              "samples": 354,
+              "system_cpu_seconds": 0.05,
+              "threads": 7,
+              "tokio_threads": 3,
+              "user_cpu_seconds": 0.06
+            }
+          },
+          "runnable_average": 4.098870056497176,
+          "stack_cpu_fraction_of_two_cpus": 0.7757990088002525,
+          "stack_cpu_ms_per_success": 9.879451833333334,
+          "stack_cpu_seconds": 59.276711,
+          "stack_system_cpu_ms_per_success": 3.346010166666667,
+          "stack_user_cpu_ms_per_success": 6.533441833333334,
+          "successful": 6000,
+          "target_workflows_per_second": 0,
+          "wait_counters": {
+            "after": {
+              "cpu_pressure_full_usec": 362519,
+              "cpu_pressure_some_usec": 22527471,
+              "io_pressure_full_usec": 1787727,
+              "io_pressure_some_usec": 4766181,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=2922528768 rios=0 wios=178737 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 21576,
+              "stack_mask_host_iowait_ticks": 3397,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "before": {
+              "cpu_pressure_full_usec": 22019,
+              "cpu_pressure_some_usec": 656966,
+              "io_pressure_full_usec": 70117,
+              "io_pressure_some_usec": 155671,
+              "io_stat": [
+                "259:0 rbytes=0 wbytes=78868480 rios=0 wios=3763 dbytes=0 dios=0"
+              ],
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 20324,
+              "stack_mask_host_iowait_ticks": 3072,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "delta": {
+              "cpu_pressure_full_usec": 340500,
+              "cpu_pressure_some_usec": 21870505,
+              "io_pressure_full_usec": 1717610,
+              "io_pressure_some_usec": 4610510,
+              "memory_pressure_full_usec": 0,
+              "memory_pressure_some_usec": 0,
+              "stack_mask_host_idle_ticks": 1252,
+              "stack_mask_host_iowait_ticks": 325,
+              "stack_mask_host_steal_ticks": 0
+            },
+            "host_ticks_per_second": 100
+          }
+        }
+      },
+      "cohort": "stock-policy",
+      "cpu_topology": [
+        "CPU NODE SOCKET CORE L1d:L1i:L2:L3 ONLINE",
+        "  0    0      0    0 0:0:0:0          yes",
+        "  1    0      0    0 0:0:0:0          yes",
+        "  2    0      0    1 1:1:1:0          yes",
+        "  3    0      0    1 1:1:1:0          yes"
+      ],
+      "filesystem": [
+        "TARGET SOURCE         FSTYPE OPTIONS",
+        "/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+      ],
+      "harness_source": "db0abe403f802975b21bd3e1267c29a72a810c9c",
+      "image": [
+        "ubuntu26",
+        "20261129.15.1"
+      ],
+      "kernel": "Linux runnervm5g69j 7.0.0-1020-azure #21-Ubuntu SMP PREEMPT Tue Oct 27 22:34:38 UTC 2026 x86_64 GNU/Linux",
+      "order": "forward",
+      "pace": "saturated",
+      "pairs": [
+        {
+          "baseline": "1-stock",
+          "candidate": "2-stock-wide-pool",
+          "comparison": "stock-wide-pool_vs_stock",
+          "effect_pct": {
+            "context_switches_per_success": -1.7548949156752758,
+            "full_workflows_per_second": 14.088713032918765,
+            "middle_half_workflows_per_second": 5.958343521274978,
+            "migrations_per_success": -8.51013252510846,
+            "p99_ms": -54.99502872712021,
+            "peak_memory_mib": 6.1406786922004075,
+            "stack_cpu_fraction_of_two_cpus": 12.53183665930524,
+            "stack_cpu_ms_per_success": -1.3646191040513234
+          }
+        },
+        {
+          "baseline": "4-stock",
+          "candidate": "3-stock-wide-pool",
+          "comparison": "stock-wide-pool_vs_stock",
+          "effect_pct": {
+            "context_switches_per_success": -1.3608362469682334,
+            "full_workflows_per_second": 0.9504065056458844,
+            "middle_half_workflows_per_second": -0.9902534419611531,
+            "migrations_per_success": 3.491215245393353,
+            "p99_ms": 17.946809067203805,
+            "peak_memory_mib": 10.199327683348326,
+            "stack_cpu_fraction_of_two_cpus": 2.6531927279767498,
+            "stack_cpu_ms_per_success": 1.6867551912588263
+          }
+        }
+      ],
+      "probe_binary_source": "694646f738ce168c4f660e59ce9cad4d211eec83",
+      "runner_cpu_model": "AMD EPYC 9V45 96-Core Processor",
+      "shape": "echo",
+      "within_layout_second_vs_first_pct": {
+        "stock": {
+          "context_switches_per_success": -1.422564075266819,
+          "full_workflows_per_second": 17.47779382489858,
+          "middle_half_workflows_per_second": 8.161079913411374,
+          "migrations_per_success": -14.269815286039211,
+          "p99_ms": -61.963715454496324,
+          "peak_memory_mib": -3.742559998541628,
+          "stack_cpu_fraction_of_two_cpus": 14.717199980575945,
+          "stack_cpu_ms_per_success": -2.349885671531504
+        },
+        "stock-wide-pool": {
+          "context_switches_per_success": -1.0271724358389633,
+          "full_workflows_per_second": 3.9492051995370314,
+          "middle_half_workflows_per_second": 1.0680306409322604,
+          "migrations_per_success": -3.0240042516755716,
+          "p99_ms": -0.31638141233972794,
+          "peak_memory_mib": -0.061830173124488574,
+          "stack_cpu_fraction_of_two_cpus": 4.6467132183446,
+          "stack_cpu_ms_per_success": 0.6710085156193868
+        }
+      }
+    }
+  ]
+}

@@ -25,7 +25,7 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Success |
 | [48651983971](https://github.com/auenkr/cadence-rust/actions/runs/48651983971) | `426e8debb` | Direct split allocator override | Failed the startup log matcher. The expected setting was present in the actual jemalloc banner. |
 | [48652490136](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) | `1e6805c25` | Corrected allocator override check | Success |
-| [48654509376](https://github.com/auenkr/cadence-rust/actions/runs/48654509376) | `db0abe403` | Stock History blocking cap at 64 and 512 on the same ELF | Running |
+| [48654509376](https://github.com/auenkr/cadence-rust/actions/runs/48654509376) | `db0abe403` | Stock History blocking cap at 64 and 512 on the same ELF | Success |
 
 ## Lifecycle and process scope
 
@@ -67,6 +67,10 @@ Echo throughput moved +0.46%/+3.32%, with CPU per completion +1.02%/−3.96%. Te
 Standalone History built successfully at the archived Rust source, with live SHA-256 `b9b524284cad8d7f347fed462e823829dc7b819539118187bf5669bf483e7af6` verified in every stock cell. The stock History processes reached 66 sampled Tokio threads under saturation, matching the two configured async threads plus the 64-thread blocking cap. Controlled split History peaked at 112–128 threads with Tokio defaults. The peak stack memory in the saturated stock arms was about 403–427 MiB. The controlled split arms reached about 423–457 MiB. [Stock build provenance](isolated-executor-qualification-20261211/stock-build/) · [Hosted stock crossover](https://github.com/auenkr/cadence-rust/actions/runs/48649059456)
 
 At saturation, isolated improved by +3.80%/+5.09% over stock for echo and +12.86%/+10.08% for ten activities. Policy-matched split improved by +0.92%/+1.44% over stock for echo and +6.07%/+2.56% for ten activities. At 120 echo starts/s, isolated p99 moved +15.19%/−6.11% relative to stock, while CPU per success improved 4.00%/3.36%. These comparisons show why the probe split cannot substitute for the deployed runtime. The direct cap test holds the stock History ELF and 2 s idle policy fixed, verifies the setting in the live History process, and tests the existing `CADENCE_HISTORY_MAX_BLOCKING_THREADS=512` operator setting.
+
+## Direct stock blocking-cap control
+
+Raising the History blocking cap on the same stock executable raised sampled History Tokio peaks from 66 to 91–123. Both wide-pool activity cells slowed, by 3.48% and 1.09%, while CPU per workflow increased 1.92% and 1.11%. Echo full throughput changed +14.09% and +0.95%, middle-half throughput +5.96% and −0.99%, and p99 −55.00% and +17.95%. The first stock echo cell had 7.84% full I/O pressure and 67.63% stack CPU occupancy, versus 4.50% and 77.58% for the final stock echo cell. CPU cost was similar at 10.12 and 9.88 ms per workflow. The wider cap raised peak memory in all four comparisons. These results do not reproduce the placement benefit with the existing cap setting. The 2 s stock keepalive stayed fixed throughout this intervention. [Blocking-cap control](https://github.com/auenkr/cadence-rust/actions/runs/48654509376) · [Retained cap and wait counters](isolated-executor-qualification-20261211/stock-policy.json)
 
 ## Replay
 
