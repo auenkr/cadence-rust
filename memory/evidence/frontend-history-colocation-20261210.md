@@ -44,7 +44,7 @@ per-method entry counters via SIGUSR1 outside the measured interval.
 | [48610925485](https://github.com/auenkr/cadence-rust/actions/runs/48610925485) | `b680e4983` | Go History remote churn | Checkout treated the abbreviated SHA as a branch name |
 | [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | 312 checks passed |
 | [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Passed |
-| [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | Dispatched |
+| [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | 320 checks passed |
 
 The release build and the first workspace run use Rust tree
 `7671d08796bbdb5468118878519b7fd1114056a0`. The workspace retry moves
@@ -66,6 +66,15 @@ churn and passed all 312 checks. Its built Rust executable SHA-256 was
 The repeat records live executable SHA-256s through `/proc` before and
 after the SDK exercises Go History and Rust Frontend restart.
 [Mixed artifact, ZIP SHA-256 `d8e5ed2b97f4b231a7fcf95da8d20a71f44cbc086258acbd6fac8f92747e8f61`](https://github.com/auenkr/cadence-rust/actions/runs/48611178760/artifacts/16435294833)
+
+The repeat completed 1,616 SDK workflows during History churn, with 320
+checks passed. All live Rust Frontend and Matching executables matched
+the built SHA-256 above, including Frontend after restart. The live Go
+History and Worker executable SHA-256 was
+`5dadc428e25ca98a3c6bf8888581aaa24d74f832a344443dabc27fd7756f93b8`
+before and after the second History restarted. The debug server built
+before and after the doc-comment move was byte-identical.
+[Live-hash mixed artifact, ZIP SHA-256 `d726904749e730d909db8a129d7470771365cd53b53c40de8eff9fc4a16835c2`](https://github.com/auenkr/cadence-rust/actions/runs/48614410600/artifacts/16439227230)
 
 ## Reproduction
 
