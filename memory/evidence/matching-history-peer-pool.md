@@ -1,0 +1,23 @@
+# Matching History gRPC peer pool
+
+The experiment starts from origin/master `972a8d548a7f34c83e1bf07154d8752e5fee4def`. [The prior experiment](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md) observed about 2.07 new Matching-to-History connections per echo. Its one-channel cache saved median Matching CPU of 22.83% and cluster CPU of 7.00%. Full throughput fell and p99 increased in three of four pairs. A shared channel concentrates admission and flow control on a single HTTP/2 connection. This experiment tests whether four independent connections keep that work distributed while preserving the CPU gain from dialing less often.
+
+Matching shares up to 64 resolved-address entries across client clones. Each entry has four independently constructed lazy Tonic channels. An RPC keeps a reference to its selected slot until the attempt completes or is canceled. Admission uses the channel with the fewest outstanding calls. It queues on that channel under the existing deadline. The least recently used entry is evicted at capacity. Existing calls hold their own references. A TLS configuration change starts its own pool. Initial and redirected requests still resolve ownership through their existing paths. Tonic owns transport reconnects at the same address. The caller deadline, retry policy, metadata, codecs, message limits and TChannel path are unchanged.
+
+The first benchmark uses 2,500 measured echoes and 200 warmups per cell, closed-loop SDK concurrency 128, 1,024-byte payloads and sticky execution disabled. Each pair creates fresh file-backed SQLite workflow and visibility schemas with WAL and FULL default synchronization. Both arms share two service CPUs and isolate the SDK on the other CPUs. Matching alone changes binaries between arms. Capture runs in both arms and decodes offline from temporary memory-backed storage. The report includes initial TCP SYNs, request counts by role and busiest connection, task starts per second, and request HEADERS to first response HEADERS for unambiguously decoded HTTP/2 streams. The latter is on-wire elapsed time including History processing. Role and kernel CPU, I/O pressure, full and middle-half throughput, and p95/p99 help interpret stalls. Recorder-free echo and ten-activity pairs are separate release checks.
+
+## Hosted runs
+
+| Run | Head | Scope |
+| --- | --- | --- |
+| [48657049757](https://github.com/auenkr/cadence-rust/actions/runs/48657049757) | `e26ddcd76aecb0f1896687a5ba5a0ae6d3f79ee9` | First reverse-order echo dispatch, canceled after an exact-input control archive became available |
+| [48657185908](https://github.com/auenkr/cadence-rust/actions/runs/48657185908) | `e26ddcd76aecb0f1896687a5ba5a0ae6d3f79ee9` | Checkout rejected an abbreviated commit input |
+| [48657303042](https://github.com/auenkr/cadence-rust/actions/runs/48657303042) | `d73cea7c9b36a01c848e431c445099e18cf4a6e6` | Hosted format check requested one line wrap |
+| [48657309491](https://github.com/auenkr/cadence-rust/actions/runs/48657309491) | `d73cea7c9b36a01c848e431c445099e18cf4a6e6` | Queued Matching partitions across SQLite SIGKILL with Go peers |
+| [48657655956](https://github.com/auenkr/cadence-rust/actions/runs/48657655956) | `62381b9672197edc5d7de0dcc1a7a3fdba7460e7` | Matching Clippy and tests including socket count and typed redirect/reconnect |
+| [48657663636](https://github.com/auenkr/cadence-rust/actions/runs/48657663636) | `62381b9672197edc5d7de0dcc1a7a3fdba7460e7` | Mixed MySQL SDK gate with original Go History hosts |
+| [48657656069](https://github.com/auenkr/cadence-rust/actions/runs/48657656069) | `62381b9672197edc5d7de0dcc1a7a3fdba7460e7` | Workflow dispatch exceeded the input cap. Reused an existing input for exact archive replay. |
+| [48657738314](https://github.com/auenkr/cadence-rust/actions/runs/48657738314) | `5fd407cc0af5d0a1b125f9d09b4ff9e255749b58` | Reverse-order mechanism cells with archived stock release binaries and freshly built candidate |
+| [48658180236](https://github.com/auenkr/cadence-rust/actions/runs/48658180236) | `79837ccad` | Mixed Go History SDK gate with shard inventories before SIGKILL, under sole ownership and after rejoin |
+
+Reused control artifact `16404459277` came from run `48536270990`, with release source `8701b9c02fc0aeb1bf8dac5f258500318622bb93`. Its `rust`, `go` and `go-overlay` tree IDs match origin/master `972a8d548` exactly. The old release archive reported ZIP SHA-256 `a37be56f6eadceed7e684c7ec58b1fcbe6f1aeb08c96800d7fe8dbb2521c7d13`. Each benchmark cell verifies the running executable SHA-256 for all four service roles. The candidate Rust tree in the mechanism cells and the positive ownership gate is `2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`.
