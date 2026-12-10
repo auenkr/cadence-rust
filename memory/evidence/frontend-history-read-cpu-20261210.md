@@ -97,3 +97,33 @@ Both fresh control build artifacts identify commit `27ec956b1e2b367ce7a5d2485420
 | `cadence-server` (Frontend and Matching) | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` |
 | `cadence-history` | `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132` |
 | `cadence-worker` | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` |
+
+### Release echo on durable SQLite
+
+Run 48525694590 succeeded at `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be` with all 48,000 measured workflows passing. The candidate Frontend executable SHA-256 was `7ff24db428117221277a47ce9fa2c71446707c2f5a14aef1cf40255672568c27`. Matching, History, and Worker ran the verified control images and binaries in every cell. The Go SDK driver SHA-256 was `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`. The ZIP matched SHA-256 `cfbf12945ef2f876b8b39b05638c96d02c69a3ae38d2fcbad2072e734bf66885`. All cells had zero service CPU throttling and OOMs. [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525694590/artifacts/16405984029) · [Verified cells](frontend-history-read-cpu/48525694590-verified-cells.json)
+
+Changes are relative to the control in each alternating pair on AMD EPYC 9V74. CPU is normalized by successful workflows. Full throughput includes the whole measured SDK interval and the middle-half rate uses the interval between the 25th and 75th percentile completion times.
+
+| Pair | Frontend CPU | Stack CPU | Full rate | Middle-half rate | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | −2.22% | −4.04% | +19.12% | +38.52% | −17.96% | −5.02% | +27.25% |
+| 2 | +1.85% | −2.84% | +61.92% | +47.59% | −39.22% | −52.15% | −49.42% |
+| 3 | +1.29% | +6.41% | −16.70% | +5.47% | +19.79% | +34.71% | +74.44% |
+| 4 | −1.03% | −2.66% | +24.16% | +30.84% | −26.92% | −20.45% | −16.44% |
+
+Median paired change was **+0.13% Frontend CPU**, +21.64% full throughput, +34.68% middle-half throughput, and +5.40% p99. Frontend CPU varied from a 2.22% reduction to a 1.85% increase. The large wall-time swings coincide with CPU changes from the fixed peer processes and mixed tail latency, so the consistent middle-half direction alone is insufficient to attribute a repeatable improvement to the Frontend copies.
+
+### Release long history at page size 32
+
+Run 48525931335 succeeded at `8c239126bee2ee3b115ef630d554380f1f9d6495` with all 128 measured workflows passing, including the completed-history replay and 400-activity state checks. The candidate and control Frontend executable SHA-256 values and Go SDK driver SHA-256 matched the release echo run byte for byte. Runtime digests and image IDs confirmed that only the Frontend image changed between arms. The same page-size override was mounted in all four Frontend containers. The ZIP matched SHA-256 `249df276eeb6cfe7133115d468cd7a96c1b608cdc171e3ddd0dcc9bb075223d0`. All four resource collectors completed with zero CPU throttling and OOMs. [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525931335/artifacts/16408095635) · [Verified cells](frontend-history-read-cpu/48525931335-verified-cells.json)
+
+| Pair | Frontend CPU | Stack CPU | Full rate | Middle-half rate | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | +0.13% | −0.39% | +0.89% | −4.82% | −0.94% | −1.15% | −0.95% |
+| 2 | +0.70% | +0.45% | −0.72% | −1.89% | +5.99% | +0.19% | +0.08% |
+
+The alternating pairs ran on one AMD EPYC 7763 runner. Median paired change was **+0.41% Frontend CPU**, +0.09% full throughput, −3.35% middle-half throughput, and −0.44% p99. Peak aggregate sampled cgroup memory increased 7.94% and 2.75%. The larger read and decode workload provided no CPU saving in either pair.
+
+### Qualification decision
+
+Archive the copy-elision candidate at `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be` on the experiment and qualification branches. The fresh workspace, mixed Go/Rust and SQLite reopen gates passed. The release measurements fail to establish a repeatable performance win across CPU, throughput and latency. The echo middle-half gain is worth preserving alongside the flat Frontend CPU, conflicting full-window and tail results, and the lack of corroboration in long history. The profiles remain evidence of where read CPU goes under these workloads. All original qualification runs completed successfully.
