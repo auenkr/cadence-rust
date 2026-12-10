@@ -446,7 +446,10 @@ mod tests {
             )
             .await
             .unwrap();
-        store.create_timer_tasks(2, vec![timer(10, 1)]).await.unwrap();
+        store
+            .create_timer_tasks(2, vec![timer(10, 1)])
+            .await
+            .unwrap();
 
         let (first, cursor) = store
             .select_timer_tasks_page(1, 10, 12, 1, vec![])
