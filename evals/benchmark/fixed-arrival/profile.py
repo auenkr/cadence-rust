@@ -9,14 +9,18 @@ p.add_argument('--output-prefix', required=True); p.add_argument('--flamegraph-d
 p.add_argument('--pids', nargs='+', required=True); p.add_argument('--max-seconds', type=int, default=600)
 a = p.parse_args()
 deadline = time.time() + a.max_seconds
-while not Path(a.start).exists() and time.time() < deadline: time.sleep(0.2)
+while not Path(a.start).exists() and time.time() < deadline:
+    if Path(a.end).exists(): sys.exit('measurement ended before profiling could start')
+    time.sleep(0.2)
+if not Path(a.start).exists(): sys.exit('measurement start marker timed out')
 # Include all threads of each container init process tree.
 pids, todo = set(), list(a.pids)
 while todo:
     pid = todo.pop(); pids.add(pid)
     todo += subprocess.run(['pgrep', '-P', pid], capture_output=True, text=True).stdout.split()
 data = '/tmp/' + Path(a.output_prefix).name + '.perf.data'  # outside artifact dir (root-owned)
-rec = subprocess.Popen(['sudo', 'perf', 'record', '-F', os.environ.get('PERF_FREQ', '999'), '-g', '-o', data, '-p', ','.join(sorted(pids))],
+event = os.environ.get('PERF_EVENT')
+rec = subprocess.Popen(['sudo', 'perf', 'record', *(['-e', event] if event else []), '-F', os.environ.get('PERF_FREQ', '999'), '-g', '-o', data, '-p', ','.join(sorted(pids))],
                        stdout=subprocess.DEVNULL, stderr=open(a.output_prefix + '-perf.log', 'w'))
 while not Path(a.end).exists() and time.time() < deadline: time.sleep(0.5)
 subprocess.run(['sudo', 'kill', '-INT', str(rec.pid)]); subprocess.run(['sudo', 'pkill', '-INT', '-f', data])
