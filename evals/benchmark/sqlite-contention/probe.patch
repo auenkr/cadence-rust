@@ -9,7 +9,7 @@ index 5b0b7f0fc..0b5e554fc 100644
 +use crate::sqlite_contention_probe::{self as probe, Phase};
  use rusqlite::{types::ValueRef, Connection};
  use std::{sync::Mutex, time::Duration};
- 
+
 @@ -94,7 +95,7 @@ impl SqlitePool {
          &self,
          run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
@@ -53,7 +53,7 @@ index 5b0b7f0fc..0b5e554fc 100644
 +        })
      }
  }
- 
+
  /// Go `sqlite.DB.IsDupEntryError` / `IsTimeoutError`.
  pub fn sqlite_error(error: rusqlite::Error) -> PersistenceError {
 +    probe::busy(Phase::PoolBusy, &error);
@@ -61,7 +61,7 @@ index 5b0b7f0fc..0b5e554fc 100644
          match failure.extended_code {
              rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
 @@ -239,13 +245,15 @@ struct SqliteTx<'a> {
- 
+
  impl SqlTx for SqliteTx<'_> {
      fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
 -        let sql = sqlite_sql(sql);
@@ -81,7 +81,7 @@ index 5b0b7f0fc..0b5e554fc 100644
 +                .map_err(sqlite_error)
 +        })
      }
- 
+
      fn query(
 @@ -254,25 +262,27 @@ impl SqlTx for SqliteTx<'_> {
          params: &[Value],
@@ -128,13 +128,13 @@ index 5b0b7f0fc..0b5e554fc 100644
 +        })
      }
  }
- 
+
 diff --git a/rust/crates/cadence-persistence/src/lib.rs b/rust/crates/cadence-persistence/src/lib.rs
 index 993a2a3c4..dc7c4389e 100644
 --- a/rust/crates/cadence-persistence/src/lib.rs
 +++ b/rust/crates/cadence-persistence/src/lib.rs
 @@ -87,6 +87,7 @@ pub mod matching_retry;
- 
+
  pub mod history_sql_backend;
  pub mod history_sql_sqlite;
 +mod sqlite_contention_probe;
@@ -154,13 +154,13 @@ index 9e9be135c..65fbe287d 100644
  use std::{path::Path, sync::Mutex, time::Duration};
  use uuid::Uuid;
 +use crate::sqlite_contention_probe::{self as probe, Phase, TimedGuard};
- 
+
  #[path = "matching_sqlite_native.rs"]
  mod native;
 @@ -19,13 +20,19 @@ pub struct SqliteTaskStore {
      encoding: BlobEncoding,
  }
- 
+
 +impl SqliteTaskStore {
 +    fn probe_lock(&self) -> TimedGuard<'_> {
 +        probe::lock(&self.connection, Phase::MatchingWait, Phase::MatchingHold, false)
@@ -311,7 +311,7 @@ index c54be2695..3b20b66b0 100644
 -use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 +use rusqlite::{params, Connection, OptionalExtension, Transaction};
  use uuid::Uuid;
- 
+
  fn legacy<T>(r: std::result::Result<T, impl Into<StorageError>>) -> Result<T> {
 @@ -104,7 +105,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
          row_type: i32,
@@ -332,13 +332,13 @@ index c54be2695..3b20b66b0 100644
              row,
          )
      }
- 
+
      fn get_task_list(&self, key: &TaskListKeyBytes) -> Result<TaskListRecordBytes> {
 -        Self::n_read_list(&self.connection.lock().expect("matching SQL lock"), key)?
 +        Self::n_read_list(&self.probe_lock(), key)?
              .ok_or(Error::Legacy(StorageError::NotFound))
      }
- 
+
 @@ -133,7 +134,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
          previous_range: i64,
          now_nanos: i64,
@@ -376,7 +376,7 @@ index c54be2695..3b20b66b0 100644
 -        legacy(tx.commit())
 +        legacy(probe::matching_commit(tx))
      }
- 
+
      fn create_tasks_with_domains(
 @@ -191,8 +192,8 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
          _now_nanos: i64,
@@ -396,7 +396,7 @@ index c54be2695..3b20b66b0 100644
 -        legacy(tx.commit())
 +        legacy(probe::matching_commit(tx))
      }
- 
+
      fn get_tasks(
 @@ -219,7 +220,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
          max_read_level: i64,
@@ -408,7 +408,7 @@ index c54be2695..3b20b66b0 100644
              "SELECT task_id,data,data_encoding FROM tasks WHERE {TASK_KEY} AND task_id>? AND task_id<=? ORDER BY task_id LIMIT ?"
          )))?;
 @@ -253,9 +254,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
- 
+
      fn task_list_size(&self, key: &TaskListKeyBytes, ack_level: i64) -> Result<i64> {
          legacy(
 -            self.connection
@@ -420,7 +420,7 @@ index c54be2695..3b20b66b0 100644
                      params![
 @@ -270,7 +269,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
      }
- 
+
      fn complete_task(&self, key: &TaskListKeyBytes, task_id: i64) -> Result<()> {
 -        legacy(self.connection.lock().expect("matching SQL lock").execute(
 +        legacy(self.probe_lock().execute(
@@ -437,7 +437,7 @@ index c54be2695..3b20b66b0 100644
              params![key.domain_id.as_bytes().as_slice(), key.name.as_bytes(), key.task_type, inclusive_task_id, limit],
          ))
      }
- 
+
      fn delete_task_list(&self, key: &TaskListKeyBytes, range: i64) -> Result<()> {
 -        let count = legacy(self.connection.lock().expect("matching SQL lock").execute(
 +        let count = legacy(self.probe_lock().execute(
