@@ -6,6 +6,11 @@ name: SQLite e2e (Rust frontend+history+matching on Go development_sqlite config
 on:
   workflow_dispatch:
     inputs:
+      history_vm_shape:
+        description: Collect History SQLite VM counts during one SDK workload
+        type: choice
+        options: [off, echo, activities]
+        default: off
       sqlite_v050_upgrade:
         description: Recover existing v0.5.0 SQLite state in the candidate
         type: boolean
@@ -34,7 +39,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_sigkill_restart }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_sigkill_restart }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}-${{ inputs.history_vm_shape }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -248,11 +253,12 @@ jobs:
         env:
           RUST_BACKTRACE: 1
           RUST_LOG: info
+          HISTORY_VM_SNAPSHOT: ${{ inputs.history_vm_shape != 'off' && format('{0}/out/history-vm.json', github.workspace) || '' }}
         run: |
           cd $WORK
           T=$CARGO_TARGET_DIR/debug
           common="--root $WORK --env development --zone $CONFIG_ZONE"
-          nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history.log 2>&1 &
+          CADENCE_HISTORY_VM_SNAPSHOT="$HISTORY_VM_SNAPSHOT" nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history.log 2>&1 &
           sleep 5
           nohup $T/cadence-server $common start --services matching > $GITHUB_WORKSPACE/out/matching.log 2>&1 &
           sleep 5
@@ -343,6 +349,44 @@ jobs:
             grep -q "$w" out/system-wfs.txt && echo "OK $w" || { echo "MISSING $w"; fail=1; }
           done
           test -z "${fail:-}"
+      - name: Record the SDK workload and History VM counts
+        if: inputs.history_vm_shape != 'off'
+        env:
+          SHAPE: ${{ inputs.history_vm_shape }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD:evals/e2e/frontend-gate > out/sdk-source-tree.txt
+          (cd evals/e2e/frontend-gate && go build -trimpath -o "$RUNNER_TEMP/cadence-benchmark" ./benchmark)
+          go version -m "$RUNNER_TEMP/cadence-benchmark" > out/diagnostic-sdk-build.txt
+          sha256sum "$RUNNER_TEMP/cadence-benchmark" > out/diagnostic-sdk.sha256
+          python3 - "$WORK" <<'PY' > out/diagnostic-sqlite-settings.txt
+          import pathlib, sqlite3, sys
+          for database in pathlib.Path(sys.argv[1]).glob("*.db"):
+              with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as db:
+                  journal = db.execute("PRAGMA journal_mode").fetchone()[0]
+                  schema = db.execute("SELECT curr_version FROM schema_version").fetchall()
+                  assert journal == "wal"
+                  print(database, journal, schema)
+          PY
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$CARGO_TARGET_DIR/debug/cadence-history"
+          cp out/history-vm.json out/history-vm-before.json || true
+          flags=(-requests 2500 -warmup 100)
+          if [[ "$SHAPE" == activities ]]; then flags=(-requests 600 -warmup 40 -target-rate 15); fi
+          timeout 600 "$RUNNER_TEMP/cadence-benchmark" -domain "$DOMAIN" -endpoint 127.0.0.1:7933 \
+            -label "sqlite-vm-$SHAPE" -shape "$SHAPE" -concurrency 128 "${flags[@]}" -output "$PWD/out/diagnostic-sdk.json" \
+            > out/diagnostic-sdk.log 2>&1
+          cp out/history-vm.json out/history-vm-after.json
+          python3 - "$PWD/out" <<'PY'
+          import json, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          result = json.loads((out / "diagnostic-sdk.json").read_text())
+          assert result["successful"] == result["requests"] and not result["errors"]
+          counters = json.loads((out / "history-vm-after.json").read_text())
+          assert not counters["skipped"]
+          assert counters["calls"] > result["successful"]
+          assert any("INSERT INTO history_node(" in sql for sql in counters["classes"])
+          assert sum(c["calls"] for c in counters["classes"].values()) == counters["calls"]
+          PY
       - name: Run SDK samples
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli

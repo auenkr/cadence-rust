@@ -297,18 +297,23 @@ fn record_vm_counts(
 ) {
     use rusqlite::StatementStatus;
     use std::sync::OnceLock;
-    static HISTORY: OnceLock<bool> = OnceLock::new();
+    static SNAPSHOT: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     static COUNTS: OnceLock<Mutex<VmCounts>> = OnceLock::new();
-    if !*HISTORY.get_or_init(|| std::env::var("SERVICES").as_deref() == Ok("history")) {
+    let Some(snapshot) = SNAPSHOT.get_or_init(|| {
+        std::env::var_os("CADENCE_HISTORY_VM_SNAPSHOT")
+            .filter(|path| !path.is_empty())
+            .map(Into::into)
+            .or_else(|| {
+                (std::env::var("SERVICES").as_deref() == Ok("history"))
+                    .then(|| "/cadence-data/history-vm.json".into())
+            })
+    }) else {
         return;
-    }
+    };
     let vm_steps = statement.reset_status(StatementStatus::VmStep) as u64;
     let fullscan_steps = statement.reset_status(StatementStatus::FullscanStep) as u64;
     let sorts = statement.reset_status(StatementStatus::Sort) as u64;
     let database = connection.path().unwrap_or_default();
-    if !database.starts_with("/cadence-data/") {
-        return;
-    }
     let mut counts = COUNTS.get_or_init(Default::default).lock().unwrap();
     counts.calls += 1;
     if counts.fixture_sqlite.is_empty() {
@@ -340,12 +345,12 @@ fn record_vm_counts(
         counts.skipped += 1;
     }
     if counts.calls % 128 == 0 {
-        let temporary = "/cadence-data/history-vm.tmp";
-        let mut file = std::io::BufWriter::new(std::fs::File::create(temporary).unwrap());
+        let temporary = snapshot.with_extension("tmp");
+        let mut file = std::io::BufWriter::new(std::fs::File::create(&temporary).unwrap());
         serde_json::to_writer(&mut file, &*counts).unwrap();
         use std::io::Write;
         file.flush().unwrap();
-        std::fs::rename(temporary, "/cadence-data/history-vm.json").unwrap();
+        std::fs::rename(temporary, snapshot).unwrap();
     }
 }
 
