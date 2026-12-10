@@ -198,13 +198,14 @@ def main():
 
     raw_extra = os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA", "")
     if sql_pair and (
-        three or args.sql_digest or os.environ.get("PROFILE", "0") != "0"
+        three or args.sql_digest
+        or (os.environ.get("PROFILE", "0") != "0" and not sqlite_ab)
         or os.environ.get("BENCH_HEAP_PROFILE", "0") not in ("", "0")
         or os.environ.get("BENCH_TRACE_DECISION") == "true"
         or os.environ.get("MYSQL_ARGS") != "none" or raw_extra
         or rust_services != set(sql_backend_pair.SERVICES)
     ):
-        parser.error("paired SQL comparisons require all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
+        parser.error("paired SQL comparisons require all Rust services, mysql_args=none and stock dynamic config; sampled profiles and a control image are supported for SQLite A/B")
     # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
     # arms not listed use the image defaults. Plain text applies to every arm.
     arm_compose = {}
@@ -221,7 +222,8 @@ def main():
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
     base_env = dict(env)
-    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus, sqlite_pair) if sql_pair else {}
+    sql_envs = (sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus, sqlite_pair)
+                if sql_pair and not sqlite_ab else {})
     sql_backends = (("control", "rust") if sqlite_ab else ("postgres", "sqlite")
                     if sqlite_pair else tuple(sql_envs))
     (OUT / "source.txt").write_text(
@@ -375,7 +377,7 @@ def main():
                     collector_started = time.time()
                     collector_stream = collector_log.open("w")
                     profiler = None
-                    if profile_services and arm == "rust":
+                    if profile_services and (arm == "rust" or sqlite_ab):
                         pids = [subprocess.check_output(["docker", "inspect", "--format", "{{.State.Pid}}", identities[s]["container_id"]], text=True).strip()
                                 for s in sorted(profile_services)]
                         profiler = subprocess.Popen([sys.executable, str(ROOT / "evals/benchmark/fixed-arrival/profile.py"), "--start", start_marker, "--end", end_marker,

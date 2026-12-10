@@ -200,12 +200,13 @@ jobs:
         if: ${{ steps.cmp.outputs.same != '1' }}
         env:
           FRESH_BUILD: ${{ inputs.fresh_build }}
+          PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
         run: |
           cache_args=(--no-cache)
           if [[ "$FRESH_BUILD" != true ]]; then
             cache_args=(--cache-from type=gha,scope=rust-image-fat-ctrl --cache-to type=gha,mode=max,scope=rust-image-fat-ctrl)
           fi
-          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE=0 --output type=local,dest=/tmp/ctrlbin/bin \
+          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --output type=local,dest=/tmp/ctrlbin/bin \
             "${cache_args[@]}" /tmp/control 2>&1 | tail -80
           test "${PIPESTATUS[0]}" = 0
           tar -C /tmp/ctrlbin -czf /tmp/ctrlbin/bin.tgz -C /tmp/ctrlbin/bin .
@@ -341,6 +342,7 @@ jobs:
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
+          PERF_FREQ: ${{ inputs.database == 'sqlite-compare' && '199' || '999' }}
           BENCH_HEAP_PROFILE: ${{ inputs.heap_profile }}
           FLAMEGRAPH_DIR: /tmp/FlameGraph
           REQUESTS: ${{ inputs.requests || 1000 }}
