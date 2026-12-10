@@ -81,7 +81,7 @@ on:
         description: 'Build Rust History with jemalloc heap profiling and attach jeprof --text of the peak dump (1 = on)'
         default: '0'
       control_ref:
-        description: Enables three-arm mode (Go, Rust control built from this ref, Rust candidate = dispatched ref), same job/runner, interleaved. Empty = two-arm. Use 'origin/master' for A/B. Suffix '+aa' adds a 4th arm (candidate again, A/A).
+        description: Rust reference for Go/Rust comparisons. For matching-sqlite-split, fixture-run:<id> reuses the prior byte-identical Rust fixture archive.
         default: ''
       sticky:
         description: Enable SDK worker sticky execution in both benchmark arms
@@ -170,7 +170,7 @@ jobs:
             evals/benchmark/fixed-arrival/evidence/run/*-build.log
           retention-days: 3
   build-control:
-    if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
+    if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' && inputs.database != 'matching-sqlite-split' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -219,7 +219,7 @@ jobs:
             /tmp/ctrlbin/control-head.txt
           retention-days: 1
   sqlite-fixture-build:
-    if: inputs.database == 'matching-sqlite-split' && !inputs.sdk_openloop && github.repository == 'auenkr/cadence-rust'
+    if: inputs.database == 'matching-sqlite-split' && !inputs.sdk_openloop && inputs.control_ref == '' && github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
     steps:
@@ -254,7 +254,7 @@ jobs:
           path: out/sqlite-fixture-build.*
           retention-days: 3
   paired-benchmark:
-    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success') }}
+    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success' || startsWith(inputs.control_ref, 'fixture-run:')) }}
     needs: [build-control, sqlite-fixture-build]
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -297,12 +297,26 @@ jobs:
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+      - name: Resolve the SQLite fixture build
+        if: inputs.database == 'matching-sqlite-split'
+        id: fixture-build
+        env:
+          FIXTURE_REF: ${{ inputs.control_ref }}
+        run: |
+          run="$GITHUB_RUN_ID"
+          if [[ -n "$FIXTURE_REF" ]]; then
+            [[ "$FIXTURE_REF" =~ ^fixture-run:([0-9]+)$ ]]
+            run="${BASH_REMATCH[1]}"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Download the single SQLite fixture build
         if: inputs.database == 'matching-sqlite-split'
         uses: actions/download-artifact@v4
         with:
           name: matching-sqlite-fixture-binaries
           path: /tmp/sqlite-fixture
+          run-id: ${{ steps.fixture-build.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
@@ -319,7 +333,14 @@ jobs:
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
           if [[ "$SQLITE_FIXTURE" == true ]]; then
-            grep -Fx "$GITHUB_SHA" /tmp/sqlite-fixture/sqlite-fixture-head.txt
+            fixture_head=$(cat /tmp/sqlite-fixture/sqlite-fixture-head.txt)
+            [[ "$fixture_head" =~ ^[0-9a-f]{40}$ ]]
+            if [[ "$fixture_head" != "$GITHUB_SHA" ]]; then
+              git fetch --no-tags origin "$fixture_head"
+              for tree in rust go go-overlay; do
+                test "$(git rev-parse "$fixture_head:$tree")" = "$(git rev-parse "HEAD:$tree")"
+              done
+            fi
             sha256sum -c /tmp/sqlite-fixture/sqlite-fixture-runtime.sha256
             (cd /tmp/sqlite-fixture && sha256sum -c sqlite-fixture-archive.sha256)
             cp /tmp/sqlite-fixture/*.sha256 /tmp/sqlite-fixture/sqlite-fixture-head.txt out/
@@ -336,13 +357,13 @@ jobs:
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
       - name: Download control Rust binaries
-        if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
+        if: ${{ inputs.database != 'matching-sqlite-split' && inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
         with:
           name: rust-control-binaries
           path: /tmp/ctrlbin
       - name: Rust control image (three-arm mode, built in build-control job)
-        if: ${{ inputs.control_ref != '' }}
+        if: ${{ inputs.database != 'matching-sqlite-split' && inputs.control_ref != '' }}
         run: |
           lscpu | sed -n 's/^Model name:[[:space:]]*//p' > out/cpu-model.txt
           if [ "${{ needs.build-control.outputs.same }}" = 1 ]; then
