@@ -56,6 +56,7 @@ are pending.
 - [Paired SQLite SDK benchmark and crash/recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247)
 - [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48504876065)
 - [Co-located mixed SDK gate with Go History and Go Worker](https://github.com/auenkr/cadence-rust/actions/runs/48504881470)
+- [Co-located network-only mixed control](https://github.com/auenkr/cadence-rust/actions/runs/48507051075)
 
 The first mixed build exposed a partial move of the Frontend hook context.
 The qualifying head takes the optional handle from the context before
@@ -70,3 +71,14 @@ stack overflow. The debug server SHA256 was
 The revised candidate separates the Frontend and Matching async call stacks
 and task-local state with one cancellable Tokio task per local poll.
 [First workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) · [First mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117)
+
+The revised local mixed gate passed 297 of 300 checks, including the SDK
+driver, local poll confirmation on both sides of the SDK restart and
+the OAuth checks. Its overall conclusion was failure. Three ConfigStore
+assertions after a seeded MySQL row failed:
+`dyncfg-db-version-after-seed`, `dyncfg-add-search-attr-persisted`, and
+`dyncfg-list-search-attr-after-restart`. The Rust debug binary SHA256 was
+`677f818a9c2ccfa568f315842a45137e4956b98429bd87f8b928334387c36773`.
+The same mixed gate with `outbound_transport=colocated-grpc` uses the
+same layout and leaves Frontend polls on the network to test attribution.
+[Revised mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48504881470/artifacts/16383946685)
