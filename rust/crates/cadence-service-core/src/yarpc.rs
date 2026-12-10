@@ -2641,10 +2641,9 @@ pub async fn dispatch_with_transport(
             headers: caller_headers.clone(),
             transport,
         };
-        // Schedule APIs run the local handler inside the redirection policy
-        // (Go calls it from the policy callback); owned captures keep the
-        // closure 'static.
-        let local: crate::workflow_api::LocalCall = {
+        // A redirected schedule can run the local handler from the policy
+        // callback. Only that path needs the owned state and request.
+        let local = || -> crate::workflow_api::LocalCall {
             let state = state.clone();
             let method = method.to_owned();
             let body = body.clone();
@@ -2663,7 +2662,7 @@ pub async fn dispatch_with_transport(
             api,
             method,
             body,
-            ctx.clone(),
+            &ctx,
             local,
         )
         .await?
