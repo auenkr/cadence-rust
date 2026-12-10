@@ -589,7 +589,13 @@ same running binary hashes. Direct Matching polls lifted throughput by
 15.72% and 8.45% across the reverse-order pairs. CPU per success fell
 6.27% and 5.25%, and p99 fell 11.55% and 26.86%. The benchmark job
 failed its recovery phase because the fixture killed the SDK worker's
-shell wrapper. The corrected repeat uses the same Rust tree.
+shell wrapper. The corrected repeat used the same executable hashes
+and passed queued-signal recovery. Across its 24,000 completions,
+local throughput changed by −12.99% and +37.58% and p99 by +47.86%
+and −46.07%. The network controls differed by 33.4% on that runner.
+The CPU savings in the kernel did not translate into a repeatable
+end-to-end gain. The branch archived the experiment, preserving the
+benchmark and runtime at `923b42c4c` in its history.
 [First workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
 [Stack overflow logs](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117) ·
 [Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247) ·
