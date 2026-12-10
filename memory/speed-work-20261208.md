@@ -427,3 +427,14 @@ Worker stays in a separate executable. The probe measures unique archive
 bytes and exercises both MySQL and DynamoDB Local SDK workflows. Its
 container overlay checks function and does not measure registry transfer
 size. [Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48472227212)
+
+The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
+uses the same all-Rust image and SDK driver in both arms at `7a4f2b261`.
+It compares PostgreSQL with disk-backed SQLite in WAL mode. Both arms
+share two logical CPUs. The PostgreSQL arm has a 1,920 MiB combined cap,
+and SQLite uses an 896 MiB cap across the four Cadence services. The run
+starts with a schema and SDK preflight, then alternates backend order
+across two pairs of 6,000 measured c128 workflows. It captures the middle-half
+and full-window rates, tails, CPU per completion, and peak cgroup memory.
+The bundled SQLite build default and on-disk WAL mode are recorded
+independently. The run is in progress.
