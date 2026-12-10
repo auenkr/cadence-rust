@@ -14,7 +14,7 @@ The benchmark borrows the durable SQLite control/candidate workflow and the SIGK
 | --- | --- | --- | --- |
 | [48510352484](https://github.com/auenkr/cadence-rust/actions/runs/48510352484) | `70c9ef14c4bda4f2b5c9e316eafcbcf8fd0b12d8` | Initial duplicate baseline profile | Cancelled after verifying equivalent stock profile |
 | [48510688354](https://github.com/auenkr/cadence-rust/actions/runs/48510688354) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Hosted Cargo fmt patch, applied at `d1902ca2a` | Success |
-| [48510688082](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Unprofiled echo c128, 2 × 6,000 per arm, 200 warmups per cell | Pending |
+| [48510688082](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Unprofiled echo c128, 2 × 6,000 per arm, 200 warmups per cell | Success |
 | [48510961387](https://github.com/auenkr/cadence-rust/actions/runs/48510961387) | `2362c942596f342ff82728de2f6174580c4ac62a` | Unprofiled 10-activity SDK shape c128, 2 × 1,600 per arm, 80 warmups per cell | Success |
 | [48510960673](https://github.com/auenkr/cadence-rust/actions/runs/48510960673) | `2362c942596f342ff82728de2f6174580c4ac62a` | Initial workspace validation, superseded by corrected test imports | Cancelled |
 | [48510961375](https://github.com/auenkr/cadence-rust/actions/runs/48510961375) | `2362c942596f342ff82728de2f6174580c4ac62a` | All Rust services SIGKILL and SQLite reopen on the same files | Success |
@@ -58,6 +58,19 @@ Count each line of `paired-benchmark/profile-00-control-c128.folded` once per bu
 
 Assigning the entire named encode bucket to the optimization would account for about 0.023 CPU-ms per completion in that profile. The broader named codec union, including SQL task codecs, represents about 0.132 CPU-ms per completion. These are weighted estimates for the visible stacks in the recorder-on experiment. They provide scale for interpreting the smaller batch savings and bound what the sampled named work could explain.
 
+## Two-CPU echo comparison
+
+All four cells completed 24,000 of 24,000 measured workflows with zero errors. The same Intel Xeon 6975P-C runner used stack CPUs 0 and 1, SDK CPUs 2 and 3, and ext4-backed WAL files. History recorded zero CPU quota throttling in both arms. [Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510688082/artifacts/16397643698) · [Echo summary](history-codec-hotpath-20261210/echo.json)
+
+| Pair | Arm | Workflows/s | Middle-half workflows/s | p99 ms | History CPU-ms / success | History RSS MiB | Peak stack MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Control | 187.52 | 184.93 | 1,186 | 4.886 | 176.12 | 358.33 |
+| 1 | Streaming | 187.90 | 183.83 | 1,126 | 4.834 | 182.06 | 370.26 |
+| 2 | Streaming | 188.29 | 184.74 | 1,329 | 4.913 | 180.37 | 364.43 |
+| 2 | Control | 186.64 | 183.36 | 1,202 | 4.942 | 177.52 | 363.90 |
+
+Streaming changed full-window throughput by +0.20% and +0.89%, p99 by −5.01% and +10.55%, and History CPU per success by −1.07% and −0.58%. The middle-half throughput changed direction and History peak RSS rose 2.85–5.94 MiB. These pairs leave a service-level throughput gain unconfirmed. The archive SHA256 matched the registered digest `16f9e32669a1364d204924642e9b5ad8b97d492c2b909a6026067ed95a96800c`.
+
 ## Two-CPU activity comparison
 
 The SDK ran five sequential and five parallel activities per workflow. The four cells completed 6,400 of 6,400 measured workflows with zero errors. The runner was Intel Xeon 6975P-C with stack CPUs 0 and 1, SDK CPUs 2 and 3, ext4-backed WAL files, and zero History CPU quota throttling. Throughput covers the full SDK measurement window. History RSS is process peak RSS through the end of the cell, and stack memory is the simultaneous sampled cgroup peak across the four roles. [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510961387/artifacts/16396262297) · [Activity summary](history-codec-hotpath-20261210/activities.json)
@@ -71,6 +84,10 @@ The SDK ran five sequential and five parallel activities per workflow. The four 
 
 Streaming changed full-window throughput by −0.92% and −1.17%, p99 by −4.01% and −1.91%, and History CPU per success by −1.01% and +0.70%. The direction of the History CPU difference changed when the arm order reversed. These pairs show similar service cost and throughput for the activity workload.
 
+## Paired benchmark binary identities
+
+Both shape runs produced identical binary checksums within each arm across the two workflow heads. The warmed and measured cells used the same Go SDK benchmark driver built with Go 1.26.2 and Cadence Go SDK v1.4.0-rc.3.
+
 | Executable | Control SHA256 | Streaming SHA256 |
 | --- | --- | --- |
 | Rust server | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` | `ed1e65111cfecd404741633181aa910c3b63a3eb50070115430712dd7ccc2be1` |
@@ -78,7 +95,7 @@ Streaming changed full-window throughput by −0.92% and −1.17%, p99 by −4.0
 | Rust Worker | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` | `32e2175168bc307af722e83df2899e18dec1ae92a6839ff15d3e94aa4ddcca1b` |
 | Go SDK benchmark driver | `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` | Same binary |
 
-The archive SHA256 matched the registered digest `b0b6f67cc788820422c106fc5e10c1b4e36d7ac3f8ccf9a5bc1f34459ad9c49c`. The SDK driver uses Cadence Go SDK v1.4.0-rc.3.
+The activity archive SHA256 matched the registered digest `b0b6f67cc788820422c106fc5e10c1b4e36d7ac3f8ccf9a5bc1f34459ad9c49c`.
 
 ## Persistence compatibility
 
