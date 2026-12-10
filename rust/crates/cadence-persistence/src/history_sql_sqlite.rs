@@ -366,15 +366,11 @@ mod tests {
                     ],
                     &[Column::Text, Column::Bytes, Column::Text, Column::Text],
                 )?;
-                assert_eq!(
-                    rows,
-                    vec![vec![
-                        Value::Text(text.into()),
-                        Value::Bytes(blob),
-                        Value::Text("text".into()),
-                        Value::Text("blob".into()),
-                    ]]
-                );
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0][0].as_text()?, text);
+                assert_eq!(rows[0][1].as_bytes()?, blob);
+                assert_eq!(rows[0][2].as_text()?, "text");
+                assert_eq!(rows[0][3].as_text()?, "blob");
             }
             Ok(())
         })
