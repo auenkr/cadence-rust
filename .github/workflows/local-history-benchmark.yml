@@ -7,6 +7,11 @@ on:
         type: choice
         options: [all, echo, activities, profile]
         default: all
+      build_profile:
+        description: Use workspace release optimizations or the thin-LTO diagnostic fallback
+        type: choice
+        options: [release, thin]
+        default: release
       artifact_run_id:
         description: Reuse a completed immutable binary build
         default: ""
@@ -19,7 +24,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || 'build' }}
+  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || inputs.build_profile }}
   cancel-in-progress: true
 
 jobs:
@@ -30,6 +35,8 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/local-history-target
       CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.build_profile == 'thin' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ inputs.build_profile == 'thin' && '16' || '1' }}
       CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       RUSTFLAGS: -C force-frame-pointers=yes
     steps:
@@ -48,6 +55,8 @@ jobs:
           git rev-parse HEAD > out/head.txt
           git -C go rev-parse HEAD > out/go-head.txt
           rustc -vV > out/rustc.txt
+          printf 'lto=%s codegen_units=%s debug=%s rustflags=%s\n' \
+            "$CARGO_PROFILE_RELEASE_LTO" "$CARGO_PROFILE_RELEASE_CODEGEN_UNITS" "$CARGO_PROFILE_RELEASE_DEBUG" "$RUSTFLAGS" > out/profile.txt
           test ! -e "$CARGO_TARGET_DIR"
           for package in cadence-server cadence-worker; do
             features=()
@@ -73,7 +82,7 @@ jobs:
           (cd release && sha256sum cadence-sql-tool cadence-cli sdk signalcounter) > out/go-binaries.sha256
       - name: Pack immutable binary set
         run: |
-          tar -cf - release out/{head,go-head,samples-head,rustc}.txt out/*.sha256 | zstd -T2 -3 -o local-history.tar.zst
+          tar -cf - release out/{head,go-head,samples-head,rustc,profile}.txt out/*.sha256 | zstd -T2 -3 -o local-history.tar.zst
           sha256sum local-history.tar.zst > local-history.tar.zst.sha256
       - uses: actions/upload-artifact@v5
         with:
