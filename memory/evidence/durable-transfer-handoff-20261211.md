@@ -35,7 +35,7 @@ A second owner-side cache would duplicate a reader that already handles the stea
 
 | Run | Head | Result |
 | --- | --- | --- |
-| [48649236766](https://github.com/auenkr/cadence-rust/actions/runs/48649236766) | `1ba10d451e83ae136e35862f1d6c1fa2a83355cd` | Running reverse-order release comparison of stock and in-place ranges on the same binary. |
+| [48649236766](https://github.com/auenkr/cadence-rust/actions/runs/48649236766) | `1ba10d451e83ae136e35862f1d6c1fa2a83355cd` | Success. Tail-reuse comparison completed 33,900 SDK workflows and 12 same-file recovery checks. |
 | [48649245335](https://github.com/auenkr/cadence-rust/actions/runs/48649245335) | `1ba10d451e83ae136e35862f1d6c1fa2a83355cd` | Success. Fresh-target History Clippy and tests passed with 1,004 tests passing, zero failures and one ignored. |
 | [48649497320](https://github.com/auenkr/cadence-rust/actions/runs/48649497320) | `13308f8ce22182208c52cceac328bfc125f746cd` | Success. One Rust History with original Go Frontend, Matching and Worker on durable MySQL. |
 | [48650237732](https://github.com/auenkr/cadence-rust/actions/runs/48650237732) | `9142a923e19e73392fab35f67f06084b90e11ccd` | Cancelled in favor of a standalone debug build for the functional fault gate. |
@@ -121,4 +121,17 @@ The comparison on one AMD EPYC 9V45 runner completed 33,900 SDK workflows withou
 | Ten activities 1 | 27.89 → 28.98 | 30.27 → 30.22 | 58.06 → 55.41 | 24.00 → 23.26 | 7,998 → 7,221 | 391.9 → 403.8 |
 | Ten activities 2 | 28.14 → 29.46 | 29.90 → 32.37 | 58.38 → 55.33 | 24.67 → 24.80 | 7,753 → 8,473 | 411.5 → 402.1 |
 
-The diagnostic cells counted 2,021 cache reads replaced by 544 combined batches across 1,000 echoes, and 1,863 reads replaced by 768 combined batches across 350 ten-activity workflows. These figures count the excess per-range reads eliminated, or sum of ranges in each batch minus one. The eliminated reads were served by the immediate cache in the ordinary path. Echo Matching offers stayed at 2.0 per workflow. Ten-activity offers were 7.48 and 7.50 per workflow. Full throughput rose by 0.6–3.2% for echoes and 3.9–4.7% for ten activities, with mixed p99 and system CPU. The fastest echo cell still spent 11.71 stack CPU-ms per workflow, including 5.43 ms in the other services. The archive matched SHA-256 `7a9393f666972155aee2f800342d499a182a21e765a18671e363ff53bbfb7be9`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/cache-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48651154068/artifacts/16463235889)
+Across 1,000 traced echoes, 544 batches replaced 2,565 per-range cache reads, eliminating 2,021 reads. Across 350 traced ten-activity workflows, 768 batches replaced 2,631 per-range reads, eliminating 1,863 reads. The eliminated reads were served by the immediate cache in the ordinary path. Echo Matching offers stayed at 2.0 per workflow. Ten-activity offers were 7.48 and 7.50 per workflow. Full throughput rose by 0.6–3.2% for echoes and 3.9–4.7% for ten activities, with mixed p99 and system CPU. The fastest echo cell still spent 11.71 stack CPU-ms per workflow, including 5.43 ms in the other services. The archive matched SHA-256 `7a9393f666972155aee2f800342d499a182a21e765a18671e363ff53bbfb7be9`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/cache-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48651154068/artifacts/16463235889)
+
+## Tail-reuse release comparison
+
+The comparison on one AMD EPYC 7763 runner completed 33,900 SDK workflows without errors and verified the same sampled history and database inodes after SIGKILL in all 12 cells. All cells used History live SHA-256 `ec30b82f698e3332ac6260c740db65d864a84cc5a71b4a1e633cb9819df33652`, the same other service and SDK binaries, two shared server CPUs, and SQLite WAL/FULL on ext4.
+
+| Workload and pair | Full workflows/s stock → experiment | Middle-half workflows/s stock → experiment | Stack CPU-ms/flow stock → experiment | System CPU-ms/flow stock → experiment | p99 ms stock → experiment | Peak MiB stock → experiment |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo 1 | 102.65 → 106.28 | 101.86 → 105.16 | 16.37 → 15.66 | 6.29 → 6.15 | 1,966 → 2,022 | 376.3 → 367.4 |
+| Echo 2 | 104.46 → 105.02 | 104.20 → 104.20 | 16.21 → 15.84 | 6.14 → 6.14 | 2,007 → 1,690 | 362.4 → 368.2 |
+| Ten activities 1 | 23.38 → 23.64 | 23.23 → 23.62 | 71.29 → 70.78 | 28.61 → 28.57 | 8,095 → 8,379 | 392.8 → 392.1 |
+| Ten activities 2 | 23.96 → 24.29 | 24.00 → 24.63 | 69.47 → 68.93 | 28.90 → 28.97 | 7,796 → 8,048 | 387.5 → 383.8 |
+
+The diagnostic cells replaced 2,616 stock slice merges across 1,000 echoes, and 3,015 across 350 ten-activity workflows. The remaining stock merge calls were 0.035 and 0.071 per workflow respectively. Matching offer counts stayed at 2.0 per echo and about 7.5 per activity workflow. Full throughput rose by 0.5–3.5% for echoes and 1.1–1.4% for ten activities, with higher ten-activity p99 in both pairs. The archive matched SHA-256 `122bd4bcd23283ed880076973a6c762a19c405b176f86b3c0a5d3fd8934902b2`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/tail-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48649236766/artifacts/16463036994)
