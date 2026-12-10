@@ -21,7 +21,8 @@ The four service memory caps total 896 MiB with zero cgroup swap. The diagnostic
 | [48640405214](https://github.com/auenkr/cadence-rust/actions/runs/48640405214) | `e633f593b4c64e52e98b5f9b4df5eaf9b27c18cc` | Superseded before measurement when the exact-tree release control became available for reuse. |
 | [48640697536](https://github.com/auenkr/cadence-rust/actions/runs/48640697536) | `ae6f3257d315b9e89a345e5c63dabaa18abaabf8` | Build and paired job passed. The run failed because the two completed echo diagnostic cells could not upload a root-owned perf capture. |
 | [48641911016](https://github.com/auenkr/cadence-rust/actions/runs/48641911016) | `526b6be923ec3b6e401a72ae48cb26a69bc7fa5a` | Paired job passed with middle-half rates, block counters, and recovered activity counts. Diagnostic upload hit the same error. Overall run marked cancelled when the corrected replay started, after the paired artifact was published. |
-| [48642449802](https://github.com/auenkr/cadence-rust/actions/runs/48642449802) | `e036036a8d619d69116aaf7a2614579048b9a517` | Replays the same runtime and exports perf reports and compressed stacks before removing the root-owned capture. |
+| [48642449802](https://github.com/auenkr/cadence-rust/actions/runs/48642449802) | `e036036a8d619d69116aaf7a2614579048b9a517` | On-CPU profiles and raw stacks published. Ubuntu's bpftrace rejected two map aggregation types. |
+| [48645389117](https://github.com/auenkr/cadence-rust/actions/runs/48645389117) | `894dddcdd712b77e4dbc0e6855c9d39c7fdd9067` | Syscall-only replay with corrected counter types and the same runtime. |
 
 The exact Rust source tree is `cfe29815aab3dab05b81c2a77f2b0819e584e8b6`. It matches the release control built at `bb2d5c49caebc2828e37eb9ad77b74f5e62e8370`, including the Go and Go-overlay build inputs. Actions independently checks the source trees and verifies the pinned ZIP SHA-256 `2a6c0ef7a30c4167a29ee2ff75bcc1e59cc994219cf78fa442142fd29e35eff4` before using its ELFs. Both media use the same packaged image and the same separately built SDK driver. [Release control build job and archive](https://github.com/auenkr/cadence-rust/actions/runs/48615389216/artifacts/16445805155)
 
@@ -65,6 +66,19 @@ The paired measurement job in run 48641911016 exited zero and completed a second
 Echo gained 34.9–37.8% throughput on this runner and ten activities gained 11.7–20.0%. Ten-activity p99 and CPU changed direction between pairs. The diagnostic echo still needed 25.2–25.6 times the target CPU budget and averaged about 1.94–1.95 stack cores. The SDK echo cost extrapolates to 8.76–8.84 client cores at target, versus 6.00–6.09 using the Xeon diagnostic cost. Matching CPU per ten-activity workflow increased again, from 16.71–17.06 ms to 23.42–23.68 ms.
 
 The ext4 and tmpfs mount options matched the first runner. On the whole `sda` block device each disk-backed interval saw approximately 230,000–271,000 completed writes and zero additional flush requests. Those counters cover the guest-visible device and can include unrelated traffic. They leave physical-media and power-loss guarantees outside the experiment. The reduction therefore measures the effect of substituting this storage substrate under unchanged application sync calls. [Mount and cgroup conditions](sqlite-media-wait-20261211/48641911016/conditions.json) · [Raw block snapshots in paired archive](sqlite-media-wait-20261211/48641911016/paired-raw.zip)
+
+## On-CPU diagnostic
+
+An independent EPYC 9V45 runner recorded software CPU-clock samples at 97 Hz from the verified executables for 6,000 successful echoes per medium. The perf probe reported individual thread attachment warnings. In tmpfs it represented 92.8% of History, 97.4% of Frontend and 94.6% of Matching cgroup CPU by summed sample periods. In ext4, History coverage was only 5.8%, so its perf proportions cannot estimate a paired History CPU difference. The ext4 Frontend and Matching coverage was 96.5% and 94.3%, respectively. The downloaded diagnostic archive matched registered SHA-256 `cf227121a09cffc40374e508823fb86f6132bf8b674f96d606e001e4f3fe4899`. [Profile archive](https://github.com/auenkr/cadence-rust/actions/runs/48642449802/artifacts/16456256638) · [Raw stacks and evidence](sqlite-media-wait-20261211/48642449802/profile-raw.zip) · [CPU reduction](sqlite-media-wait-20261211/48642449802/profile-reduction.json)
+
+| Named frames in tmpfs samples | Stack share | History share | Frontend share | Matching share |
+| --- | ---: | ---: | ---: | ---: |
+| SQLite VM, B-tree, pager or WAL | 6.24% | 8.99% | 4.79% | 1.55% |
+| VFS or syscall sync | 0.10% | 0.21% | 0.00% | 0.00% |
+| HTTP/2, Hyper or tonic | 13.41% | 11.89% | 11.60% | 20.00% |
+| Scheduler or mutex | 14.95% | 17.45% | 9.79% | 16.37% |
+
+Each category counts a sample weight once if any frame matches. Categories overlap, and some truncated stacks have no named SQLite frame even when storage work is active. In tmpfs about 1.11 sampled CPU-ms per echo carried HTTP/2 frames and about 1.24 carried scheduler or mutex frames. These are attribution estimates. They include nested work and cannot be read as removable CPU. The earlier typed dispatch A/B supplies the separate causal evidence. The CPU profiles exclude time asleep and the independent syscall diagnostic measures elapsed and off-CPU intervals.
 
 ## Decision
 
