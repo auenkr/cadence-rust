@@ -484,6 +484,8 @@ mod tests {
         );
         let db = MongoDb::connect("127.0.0.1", 27017, "root", "cadence", "cadence").unwrap();
         assert_eq!(db.plugin_name(), "mongodb");
-        db.close();
+        // Drop the lazy client normally. Explicit shutdown waits for the driver's
+        // topology monitor, which may still be trying to reach an absent server.
+        drop(db);
     }
 }
