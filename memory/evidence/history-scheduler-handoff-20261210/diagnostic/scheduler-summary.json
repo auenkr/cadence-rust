@@ -1,0 +1,1098 @@
+[
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 1,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 87.497797429,
+    "full_workflows_per_second": 27.429261884534608,
+    "middle_half_workflows_per_second": 27.650786160672624,
+    "latency_ms": {
+      "p50": 8.898394,
+      "p95": 100.189109,
+      "p99": 101.001745
+    },
+    "cpu_s_per_1000": {
+      "frontend": 3.1239279166666667,
+      "matching": 1.6651545833333334,
+      "history": 5.2629375,
+      "worker": 0.08414250000000001,
+      "sdk": 1.6756525
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 876,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 875,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 875,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 354,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 251129856,
+    "process_rss_high_water_bytes": {
+      "frontend": 56557568,
+      "matching": 53755904,
+      "history": 129314816,
+      "worker": 89616384
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 32970,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+        "sdk_start_marker_ns": 1796905909021884643,
+        "sdk_end_marker_ns": 1796905996620678197,
+        "start_observed_ns": 1796905909026229316,
+        "perf_exit_observed_ns": 1796905996635190534
+      },
+      "events": {
+        "context-switches": {
+          "count": 237946.0,
+          "unit": "",
+          "raw_fields": [
+            "237946",
+            "",
+            "context-switches",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "12224405309",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 48524.0,
+          "unit": "",
+          "raw_fields": [
+            "48524",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "12224405309",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 12219.05,
+          "unit": "msec",
+          "raw_fields": [
+            "12219.05",
+            "msec",
+            "task-clock",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "12224405309",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 99.14416666666666,
+      "migrations_per_success": 20.218333333333334
+    }
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 12.441964512,
+    "full_workflows_per_second": 192.89558314406483,
+    "middle_half_workflows_per_second": 191.47699682043432,
+    "latency_ms": {
+      "p50": 628.944343,
+      "p95": 1194.885743,
+      "p99": 1266.817949
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.6513862500000003,
+      "matching": 1.5054133333333335,
+      "history": 4.615668333333333,
+      "worker": 0.012819583333333334,
+      "sdk": 1.6102733333333332
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 125,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 125,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 125,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 56,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 356265984,
+    "process_rss_high_water_bytes": {
+      "frontend": 69779456,
+      "matching": 59940864,
+      "history": 178356224,
+      "worker": 89616384
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 32970,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+        "sdk_start_marker_ns": 1796905997732688300,
+        "sdk_end_marker_ns": 1796906010274802245,
+        "start_observed_ns": 1796905997736139454,
+        "perf_exit_observed_ns": 1796906010288709411
+      },
+      "events": {
+        "context-switches": {
+          "count": 258490.0,
+          "unit": "",
+          "raw_fields": [
+            "258490",
+            "",
+            "context-switches",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "11008858960",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 42501.0,
+          "unit": "",
+          "raw_fields": [
+            "42501",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "11008858960",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 11005.53,
+          "unit": "msec",
+          "raw_fields": [
+            "11005.53",
+            "msec",
+            "task-clock",
+            "system.slice/docker-6d7b1edd4c7e7f6c82f0604ea9cc50b51ce021e759503b6285941efa7d6d4867.scope",
+            "11008858960",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 107.70416666666667,
+      "migrations_per_success": 17.70875
+    }
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 1,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 87.799574335,
+    "full_workflows_per_second": 27.33498445952346,
+    "middle_half_workflows_per_second": 27.42875489465411,
+    "latency_ms": {
+      "p50": 8.870197999999998,
+      "p95": 100.112137,
+      "p99": 101.16233500000001
+    },
+    "cpu_s_per_1000": {
+      "frontend": 3.08538875,
+      "matching": 1.6358799999999998,
+      "history": 5.21347,
+      "worker": 0.08959625,
+      "sdk": 1.6499866666666667
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 878,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 879,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 879,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 363,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 249102336,
+    "process_rss_high_water_bytes": {
+      "frontend": 56987648,
+      "matching": 52977664,
+      "history": 129064960,
+      "worker": 88854528
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 35528,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+        "sdk_start_marker_ns": 1796906049206155557,
+        "sdk_end_marker_ns": 1796906137105963292,
+        "start_observed_ns": 1796906049215921646,
+        "perf_exit_observed_ns": 1796906137118708668
+      },
+      "events": {
+        "context-switches": {
+          "count": 238281.0,
+          "unit": "",
+          "raw_fields": [
+            "238281",
+            "",
+            "context-switches",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "12111503210",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 48409.0,
+          "unit": "",
+          "raw_fields": [
+            "48409",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "12111503210",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 12106.13,
+          "unit": "msec",
+          "raw_fields": [
+            "12106.13",
+            "msec",
+            "task-clock",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "12111503210",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 99.28375,
+      "migrations_per_success": 20.170416666666668
+    },
+    "recorder": {
+      "tokio-scheduler": {
+        "first_ns": 1796906050131000000,
+        "last_ns": 1796906137139000000,
+        "snapshots": 88,
+        "successful": 2374,
+        "observations": {
+          "offered": 38160,
+          "reclaimed": 17681,
+          "not_reclaimed": 20479
+        },
+        "per_success": {
+          "offered": 16.07413647851727,
+          "reclaimed": 7.44776748104465,
+          "not_reclaimed": 8.62636899747262
+        }
+      },
+      "virtual-queue": {
+        "first_ns": 1796906050131000000,
+        "last_ns": 1796906137139000000,
+        "snapshots": 88,
+        "successful": 2374,
+        "observations": {
+          "turn": 6951,
+          "no_slice": 140,
+          "loaded_empty": 0,
+          "loaded_nonempty": 6813
+        },
+        "per_success": {
+          "turn": 2.9279696714406067,
+          "no_slice": 0.05897219882055602,
+          "loaded_empty": 0.0,
+          "loaded_nonempty": 2.869839932603201
+        }
+      },
+      "immediate-queue": {
+        "first_ns": 1796906050131000000,
+        "last_ns": 1796906137140000000,
+        "snapshots": 88,
+        "successful": 2374,
+        "observations": {
+          "notify": 7121,
+          "notify_empty": 0,
+          "timer": 0,
+          "timer_empty": 0
+        },
+        "per_success": {
+          "notify": 2.9995787700084247,
+          "notify_empty": 0.0,
+          "timer": 0.0,
+          "timer_empty": 0.0
+        }
+      }
+    }
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 12.555077119,
+    "full_workflows_per_second": 191.15772665131647,
+    "middle_half_workflows_per_second": 192.7849959813847,
+    "latency_ms": {
+      "p50": 587.436916,
+      "p95": 1081.744227,
+      "p99": 1133.476708
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.6468241666666668,
+      "matching": 1.5228533333333334,
+      "history": 4.671997083333333,
+      "worker": 0.014312083333333331,
+      "sdk": 1.6289812500000003
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 58,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 346558464,
+    "process_rss_high_water_bytes": {
+      "frontend": 70066176,
+      "matching": 59039744,
+      "history": 171614208,
+      "worker": 88854528
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 35528,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+        "sdk_start_marker_ns": 1796906138215973391,
+        "sdk_end_marker_ns": 1796906150872088542,
+        "start_observed_ns": 1796906138223091166,
+        "perf_exit_observed_ns": 1796906150891214462
+      },
+      "events": {
+        "context-switches": {
+          "count": 263192.0,
+          "unit": "",
+          "raw_fields": [
+            "263192",
+            "",
+            "context-switches",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "11148790160",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 43186.0,
+          "unit": "",
+          "raw_fields": [
+            "43186",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "11148790160",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 11145.37,
+          "unit": "msec",
+          "raw_fields": [
+            "11145.37",
+            "msec",
+            "task-clock",
+            "system.slice/docker-1554dba2408a7379f91ed20c68c5b1a3546682992904406af2a6eb9023fb71ac.scope",
+            "11148790160",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 109.66333333333333,
+      "migrations_per_success": 17.99416666666667
+    },
+    "recorder": {
+      "tokio-scheduler": {
+        "first_ns": 1796906139139000000,
+        "last_ns": 1796906150141000000,
+        "snapshots": 12,
+        "successful": 2113,
+        "observations": {
+          "offered": 27224,
+          "reclaimed": 7059,
+          "not_reclaimed": 20165
+        },
+        "per_success": {
+          "offered": 12.884051112162801,
+          "reclaimed": 3.3407477520113584,
+          "not_reclaimed": 9.543303360151443
+        }
+      },
+      "virtual-queue": {
+        "first_ns": 1796906139140000000,
+        "last_ns": 1796906150141000000,
+        "snapshots": 12,
+        "successful": 2112,
+        "observations": {
+          "turn": 933,
+          "no_slice": 0,
+          "loaded_empty": 0,
+          "loaded_nonempty": 933
+        },
+        "per_success": {
+          "turn": 0.44176136363636365,
+          "no_slice": 0.0,
+          "loaded_empty": 0.0,
+          "loaded_nonempty": 0.44176136363636365
+        }
+      },
+      "immediate-queue": {
+        "first_ns": 1796906139140000000,
+        "last_ns": 1796906150146000000,
+        "snapshots": 12,
+        "successful": 2114,
+        "observations": {
+          "notify": 6308,
+          "notify_empty": 721,
+          "timer": 0,
+          "timer_empty": 0
+        },
+        "per_success": {
+          "notify": 2.9839167455061495,
+          "notify_empty": 0.34105960264900664,
+          "timer": 0.0,
+          "timer_empty": 0.0
+        }
+      }
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 1,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 87.182007895,
+    "full_workflows_per_second": 27.528615799839166,
+    "middle_half_workflows_per_second": 27.35135565200952,
+    "latency_ms": {
+      "p50": 8.892146,
+      "p95": 100.107202,
+      "p99": 101.014731
+    },
+    "cpu_s_per_1000": {
+      "frontend": 3.0873125,
+      "matching": 1.6444529166666666,
+      "history": 5.199955833333333,
+      "worker": 0.09646124999999998,
+      "sdk": 1.6567808333333331
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 872,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 872,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 872,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 386,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 248164352,
+    "process_rss_high_water_bytes": {
+      "frontend": 55730176,
+      "matching": 51396608,
+      "history": 129347584,
+      "worker": 88457216
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 38036,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+        "sdk_start_marker_ns": 1796906186394411434,
+        "sdk_end_marker_ns": 1796906273676203958,
+        "start_observed_ns": 1796906186403578884,
+        "perf_exit_observed_ns": 1796906273687260590
+      },
+      "events": {
+        "context-switches": {
+          "count": 237771.0,
+          "unit": "",
+          "raw_fields": [
+            "237771",
+            "",
+            "context-switches",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "12079936748",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 48345.0,
+          "unit": "",
+          "raw_fields": [
+            "48345",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "12079936748",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 12074.55,
+          "unit": "msec",
+          "raw_fields": [
+            "12074.55",
+            "msec",
+            "task-clock",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "12079936748",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 99.07125,
+      "migrations_per_success": 20.14375
+    },
+    "recorder": {
+      "tokio-scheduler": {
+        "first_ns": 1796906186637000000,
+        "last_ns": 1796906273644000000,
+        "snapshots": 88,
+        "successful": 2394,
+        "observations": {
+          "offered": 37882,
+          "reclaimed": 17277,
+          "not_reclaimed": 20605
+        },
+        "per_success": {
+          "offered": 15.823725981620719,
+          "reclaimed": 7.216791979949875,
+          "not_reclaimed": 8.606934001670844
+        }
+      },
+      "virtual-queue": {
+        "first_ns": 1796906186636000000,
+        "last_ns": 1796906273644000000,
+        "snapshots": 88,
+        "successful": 2394,
+        "observations": {
+          "turn": 7006,
+          "no_slice": 149,
+          "loaded_empty": 0,
+          "loaded_nonempty": 6858
+        },
+        "per_success": {
+          "turn": 2.926482873851295,
+          "no_slice": 0.06223893065998329,
+          "loaded_empty": 0.0,
+          "loaded_nonempty": 2.8646616541353382
+        }
+      },
+      "immediate-queue": {
+        "first_ns": 1796906186636000000,
+        "last_ns": 1796906273644000000,
+        "snapshots": 88,
+        "successful": 2394,
+        "observations": {
+          "notify": 7183,
+          "notify_empty": 0,
+          "timer": 0,
+          "timer_empty": 0
+        },
+        "per_success": {
+          "notify": 3.000417710944027,
+          "notify_empty": 0.0,
+          "timer": 0.0,
+          "timer_empty": 0.0
+        }
+      }
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 12.926259066,
+    "full_workflows_per_second": 185.66856719688772,
+    "middle_half_workflows_per_second": 186.81863929138626,
+    "latency_ms": {
+      "p50": 686.162078,
+      "p95": 1334.352945,
+      "p99": 1441.600475
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.6832858333333336,
+      "matching": 1.5205270833333335,
+      "history": 4.77174125,
+      "worker": 0.016831250000000002,
+      "sdk": 1.6342041666666667
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 130,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 130,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 130,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 64,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 353558528,
+    "process_rss_high_water_bytes": {
+      "frontend": 69054464,
+      "matching": 58642432,
+      "history": 177799168,
+      "worker": 88457216
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 38036,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+        "sdk_start_marker_ns": 1796906274804214260,
+        "sdk_end_marker_ns": 1796906287831333241,
+        "start_observed_ns": 1796906274810848371,
+        "perf_exit_observed_ns": 1796906287847544013
+      },
+      "events": {
+        "context-switches": {
+          "count": 260536.0,
+          "unit": "",
+          "raw_fields": [
+            "260536",
+            "",
+            "context-switches",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "11385594838",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 43308.0,
+          "unit": "",
+          "raw_fields": [
+            "43308",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "11385594838",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 11382.15,
+          "unit": "msec",
+          "raw_fields": [
+            "11382.15",
+            "msec",
+            "task-clock",
+            "system.slice/docker-1a378ec0c7fda174b56ec9650dfceab6507f30936621290f113a96a90a801973.scope",
+            "11385594838",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 108.55666666666667,
+      "migrations_per_success": 18.045
+    },
+    "recorder": {
+      "tokio-scheduler": {
+        "first_ns": 1796906275644000000,
+        "last_ns": 1796906287647000000,
+        "snapshots": 13,
+        "successful": 2263,
+        "observations": {
+          "offered": 28831,
+          "reclaimed": 7362,
+          "not_reclaimed": 21469
+        },
+        "per_success": {
+          "offered": 12.740167918692002,
+          "reclaimed": 3.2532037118868757,
+          "not_reclaimed": 9.486964206805126
+        }
+      },
+      "virtual-queue": {
+        "first_ns": 1796906275644000000,
+        "last_ns": 1796906287647000000,
+        "snapshots": 13,
+        "successful": 2263,
+        "observations": {
+          "turn": 1013,
+          "no_slice": 0,
+          "loaded_empty": 0,
+          "loaded_nonempty": 1013
+        },
+        "per_success": {
+          "turn": 0.447635881573133,
+          "no_slice": 0.0,
+          "loaded_empty": 0.0,
+          "loaded_nonempty": 0.447635881573133
+        }
+      },
+      "immediate-queue": {
+        "first_ns": 1796906275644000000,
+        "last_ns": 1796906287645000000,
+        "snapshots": 13,
+        "successful": 2262,
+        "observations": {
+          "notify": 6671,
+          "notify_empty": 727,
+          "timer": 0,
+          "timer_empty": 0
+        },
+        "per_success": {
+          "notify": 2.949160035366932,
+          "notify_empty": 0.3213969938107869,
+          "timer": 0.0,
+          "timer_empty": 0.0
+        }
+      }
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 1,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 87.643896587,
+    "full_workflows_per_second": 27.383538311964852,
+    "middle_half_workflows_per_second": 27.43646254840405,
+    "latency_ms": {
+      "p50": 8.86961,
+      "p95": 100.196994,
+      "p99": 101.06329699999999
+    },
+    "cpu_s_per_1000": {
+      "frontend": 3.1192575,
+      "matching": 1.6223875,
+      "history": 5.270248333333333,
+      "worker": 0.08833583333333334,
+      "sdk": 1.671264166666667
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 877,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 877,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 877,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 367,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 249888768,
+    "process_rss_high_water_bytes": {
+      "frontend": 55640064,
+      "matching": 52101120,
+      "history": 129335296,
+      "worker": 89337856
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 40517,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+        "sdk_start_marker_ns": 1796906324004663095,
+        "sdk_end_marker_ns": 1796906411748459755,
+        "start_observed_ns": 1796906324013126734,
+        "perf_exit_observed_ns": 1796906411764554304
+      },
+      "events": {
+        "context-switches": {
+          "count": 237809.0,
+          "unit": "",
+          "raw_fields": [
+            "237809",
+            "",
+            "context-switches",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "12236732569",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 47881.0,
+          "unit": "",
+          "raw_fields": [
+            "47881",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "12236732569",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 12231.39,
+          "unit": "msec",
+          "raw_fields": [
+            "12231.39",
+            "msec",
+            "task-clock",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "12236732569",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 99.08708333333334,
+      "migrations_per_success": 19.950416666666666
+    }
+  },
+  {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 2400,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 12.584321936,
+    "full_workflows_per_second": 190.7134935204029,
+    "middle_half_workflows_per_second": 191.48069739408834,
+    "latency_ms": {
+      "p50": 603.60795,
+      "p95": 1119.8431799999998,
+      "p99": 1161.95647
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.644858333333333,
+      "matching": 1.5277079166666665,
+      "history": 4.638954166666666,
+      "worker": 0.015113749999999999,
+      "sdk": 1.6244458333333331
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 126,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 56,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 350924800,
+    "process_rss_high_water_bytes": {
+      "frontend": 68759552,
+      "matching": 58798080,
+      "history": 173903872,
+      "worker": 89337856
+    },
+    "context_switch_sample": {
+      "markers": {
+        "history_pid": 40517,
+        "cpus": "0,1",
+        "cgroup": "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+        "sdk_start_marker_ns": 1796906412888470083,
+        "sdk_end_marker_ns": 1796906425572585352,
+        "start_observed_ns": 1796906412895989679,
+        "perf_exit_observed_ns": 1796906425588894468
+      },
+      "events": {
+        "context-switches": {
+          "count": 261182.0,
+          "unit": "",
+          "raw_fields": [
+            "261182",
+            "",
+            "context-switches",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "11051734362",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "cpu-migrations": {
+          "count": 41607.0,
+          "unit": "",
+          "raw_fields": [
+            "41607",
+            "",
+            "cpu-migrations",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "11051734362",
+            "100.00",
+            "",
+            ""
+          ]
+        },
+        "task-clock": {
+          "count": 11048.39,
+          "unit": "msec",
+          "raw_fields": [
+            "11048.39",
+            "msec",
+            "task-clock",
+            "system.slice/docker-d459ac4fd9b65ba6b8c082a6b693b834ed1407bf3dcc707f4141cb95876ddd70.scope",
+            "11051734362",
+            "100.00",
+            "",
+            ""
+          ]
+        }
+      },
+      "switches_per_success": 108.82583333333334,
+      "migrations_per_success": 17.33625
+    }
+  }
+]

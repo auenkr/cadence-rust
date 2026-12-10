@@ -54,3 +54,29 @@ The initial synchronous candidate at `0a6708cb9` had the wrong import for `Futur
 ### Fresh workspace result
 
 [48541744702](https://github.com/auenkr/cadence-rust/actions/runs/48541744702) succeeded on `dee9567b61d7b03aaa4d9cb62e27bee026712132`. Formatting passed. Hosted CI selected `$RUNNER_TEMP/cargo-target-final` and skipped the Rust cache, passed workspace Clippy with warnings denied, then passed workspace tests. The test step reported 4,093 passed, zero failed and 45 ignored across 59 suites. The downloaded logs matched SHA256 `9991942bb2bf5bccdd0a7b99cd48d167f8079c3fadd6ee72fabb87b19738e00d`. [CI logs](https://github.com/auenkr/cadence-rust/actions/runs/48541744702/artifacts/16405318369) · [Test results and step order](history-scheduler-handoff-20261210/workspace/)
+
+## Exact scheduler event counts
+
+[48538271826](https://github.com/auenkr/cadence-rust/actions/runs/48538271826) succeeded at `841d172a848b2f23cf6557712916fb8a62fb0f21`. It ran eight cells with 2,400 measured and 150 warmup echoes each, for 19,200 measured successes and zero failures. Each pair alternated probe off and on with byte-identical binaries. The Intel Xeon 6975P-C runner used CPUs 0–1 for the stack, CPUs 2–3 for the SDK and sampler, and disk-backed ext4 SQLite. The optimized diagnostic History SHA256 was `0339e3af490b6d7050130e7f50d003d23d22c66001e9bf5d939864d8ce319afe`. The SDK driver SHA256 was `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`. The downloaded archive matched SHA256 `0e06299a5725edb6bfd88b89d2d4ee91dfb05bb9b6ec2852fe913847474cb6e1`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48538271826/artifacts/16407295663) · [Retained results and manifests](history-scheduler-handoff-20261210/diagnostic/)
+
+The software PMU counted context switches, CPU migrations and task clock for the History cgroup in both arms. The capture noticed the SDK start marker within 3.5–9.8 ms, and perf exited 11.1–19.1 ms after the SDK end marker. The Rust recorder counted Tokio's worker-core slot offers and reclaims at the actual branch sites in Tokio 1.53.3. The difference counts offers taken by a replacement thread, subject to an offered core still in flight at either snapshot boundary. Queue and Tokio counts use complete one-second snapshot intervals inside each SDK measurement and their own counts of completed SDK workflows. [Probe](../../evals/benchmark/history-scheduler/instrument.py) · [Kernel observer](../../evals/benchmark/history-scheduler/context_switches.py) · [Reduction](../../evals/benchmark/history-scheduler/report.py)
+
+| Pair | SDK concurrency | Probe-off / on Linux context switches | SDK successes per arm | Probe-on core offers / reclaims / difference | SDK successes in Tokio window | Probe-on virtual turns / no slice / empty loads | Probe-on immediate notifications / empty |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 237,946 / 238,281 | 2,400 | 38,160 / 17,681 / 20,479 | 2,374 | 6,951 / 140 / 0 | 7,121 / 0 |
+| 2 | 1 | 237,809 / 237,771 | 2,400 | 37,882 / 17,277 / 20,605 | 2,394 | 7,006 / 149 / 0 | 7,183 / 0 |
+| 1 | 128 | 258,490 / 263,192 | 2,400 | 27,224 / 7,059 / 20,165 | 2,113 | 933 / 0 / 0 | 6,308 / 721 |
+| 2 | 128 | 261,182 / 260,536 | 2,400 | 28,831 / 7,362 / 21,469 | 2,263 | 1,013 / 0 / 0 | 6,671 / 727 |
+
+At concurrency 128 the probe-off arm averaged 107.70–108.83 History context switches per completion. The probe-on cells saw 12.74–12.88 core offers and approximately 9.49–9.54 offers taken by another Tokio thread per completion. Those values were 15.82–16.07 and 8.61–8.63 at concurrency 1. Many of the c1 offers were reclaimed by the originating worker. The kernel count includes SQL, I/O, mutex and scheduler switches across the History process.
+
+At concurrency 128, 10.9–11.4% of immediate notification turns found the read watermark already covered, or 0.32–0.34 per completed workflow. An immediate turn first checks outstanding writes and computes the commit-aware watermark. No-load virtual turns accounted for zero observations at c128 and around 0.06 per completion at c1. The virtual queue waits on the configured load limiter before checking for a slice. Skipping that wait would change which queues use the shared load budget. These counts favor targeting the priority bridge over the measured empty turns. [Task-write gate](../../rust/crates/cadence-history/src/queuev2/queue_base.rs) · [Virtual-queue load check](../../rust/crates/cadence-history/src/queuev2/virtual_queue.rs)
+
+| Pair | SDK concurrency | Probe-off / on full wf/s | Probe-off / on middle wf/s | Probe-off / on History CPU-ms per workflow | Probe-off / on stack CPU-ms per workflow | Probe-off / on SDK p99 ms | Probe-off / on stack peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 27.43 / 27.33 | 27.65 / 27.43 | 5.263 / 5.213 | 10.136 / 10.024 | 101.0 / 101.2 | 239.5 / 237.6 |
+| 2 | 1 | 27.38 / 27.53 | 27.44 / 27.35 | 5.270 / 5.200 | 10.100 / 10.028 | 101.1 / 101.0 | 238.3 / 236.7 |
+| 1 | 128 | 192.90 / 191.16 | 191.48 / 192.78 | 4.616 / 4.672 | 8.785 / 8.856 | 1266.8 / 1133.5 | 339.8 / 330.5 |
+| 2 | 128 | 190.71 / 185.67 | 191.48 / 186.82 | 4.639 / 4.772 | 8.827 / 8.992 | 1162.0 / 1441.6 | 334.7 / 337.2 |
+
+At concurrency 128 the recorder changed full throughput by −0.90% and −2.65% versus the adjacent byte-identical arm and History CPU per completion by +1.22% and +2.86%. Probe-off History process peak RSS was 165.8–170.1 MiB. The probe-off saturated stack used about 8.8 CPU-ms per completion. At that cost, supplying two fully utilized CPUs implies approximately 227 completions/s. The 3,899 goal requires around 17× lower CPU per completion at the observed workload shape.
