@@ -7,7 +7,7 @@ The investigation starts from master `872ce1c29a1957a4f62b9d3a4657f054aefa6d05`.
 | Experiment | Head | Run | State |
 | --- | --- | --- | --- |
 | Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
-| Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | In progress |
+| Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | Success |
 | Initial direct VFS sync probe | `59b5bad5a64b54ca89c80739f94ca6e63739ba66` | [48517948698](https://github.com/auenkr/cadence-rust/actions/runs/48517948698) | Recorded POSIX lock calls. Direct VFS probe missed sync calls. |
 | Superseded kernel observer revisions | `1283de878`, `4445867ae`, `19709a211` | [48519945804](https://github.com/auenkr/cadence-rust/actions/runs/48519945804), [48520097994](https://github.com/auenkr/cadence-rust/actions/runs/48520097994), [48520199669](https://github.com/auenkr/cadence-rust/actions/runs/48520199669) | Superseded before measured results |
 | Earlier recorder dispatches | `07a3ed534`, `d2df43dce` | [48517131143](https://github.com/auenkr/cadence-rust/actions/runs/48517131143), [48517191017](https://github.com/auenkr/cadence-rust/actions/runs/48517191017) | Cancelled before measurements |
@@ -21,6 +21,32 @@ Both experiments use the existing alternating SDK benchmark with `database=sqlit
 The Rust recorder patch is applied only during the diagnostic image build. It reports transaction outcomes and the phases guarded by the History SQL pool mutex, including explicit BEGIN and COMMIT, autocommit, query, and execute. It also reports the Matching task connection mutex and explicit transaction phases. Counts are cumulative and timings are sampled per thread. The reduction uses whole snapshot intervals inside the SDK measurement and divides by successes completed in those same intervals. The phase durations overlap and include scheduling delay. BEGIN also includes SQLite bookkeeping, and COMMIT includes transaction finalization and any automatic checkpoint executed on that connection. Returned busy or locked errors exclude busy-timeout retries that ultimately succeeded. [Recorder](../../evals/benchmark/sqlite-contention/probe.patch) · [Reduction](../../evals/benchmark/sqlite-contention/report.py)
 
 The independent kernel experiment observes `fsync` and `fdatasync` syscall wall time and nonblocking POSIX lock attempts on the four verified service processes. The ext4 sync hook classifies basenames, and lock offset 120 identifies SQLite’s exclusive WAL write lock on x86-64. A sync on the workflow or visibility main file during WAL operation is evidence of database-file checkpoint work. WAL file syncs include ordinary commit durability and WAL work associated with checkpointing. The observer records OS lock conflicts, which do not account for in-process conflicts handled by SQLite without a syscall. This experiment times the kernel sync phase and compares observer overhead separately. [Kernel observer](../../evals/benchmark/sqlite-contention/kernel.bt)
+
+## Kernel observation
+
+The AMD EPYC 7763 runner completed all 36,000 measured workflow echoes across six cells with zero SDK errors. Stock and A/A used byte-identical binaries, and the kernel observer attached only in its own cells. CPU includes all four Cadence processes. Cgroup memory is sampled from the four containers together. The stack and SDK used separate pairs of logical CPUs.
+
+| Pair | Arm | Full workflows/s | Middle-half workflows/s | SDK p99 ms | Stack CPU s/1,000 | SDK CPU s/1,000 | Peak cgroup MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Stock | 105.55 | 105.08 | 1,842.5 | 15.52 | 2.20 | 350.96 |
+| 1 | Stock A/A | 106.18 | 104.93 | 2,281.2 | 15.32 | 2.15 | 351.68 |
+| 1 | Kernel observer | 100.27 | 98.54 | 1,763.4 | 16.22 | 2.26 | 349.02 |
+| 2 | Kernel observer | 99.26 | 96.88 | 2,199.1 | 16.49 | 2.29 | 347.33 |
+| 2 | Stock A/A | 105.82 | 104.92 | 1,838.7 | 15.47 | 2.15 | 351.94 |
+| 2 | Stock | 105.89 | 104.67 | 2,082.7 | 15.55 | 2.18 | 351.57 |
+
+Compared with the adjacent identical executable without tracing, the observer changed full throughput by −5.57% and −6.20% and middle-half throughput by −6.09% and −7.66%. The stock p99 varied by 244–439 ms within the same-run A/A pairs. The observation interval exceeded the measured SDK window by 0.62–0.71 s. The tables below normalize the observed calls by the 6,000 SDK successes in each cell. Sync duration includes kernel and descheduled time. This duration is wall time, while the per-process CPU values count running time.
+
+| Sync class | Calls per successful workflow, pairs 1 and 2 | Wall ms per successful workflow, pairs 1 and 2 |
+| --- | ---: | ---: |
+| History workflow WAL file | 12.296 / 12.292 | 4.852 / 4.858 |
+| History visibility WAL file | 2.045 / 2.045 | 1.126 / 1.171 |
+| Matching workflow WAL file | 0.378 / 0.385 | 0.161 / 0.162 |
+| Main workflow and visibility database files, all observed processes | 0.098 / 0.099 | 0.190 / 0.183 |
+
+The History workflow WAL sync intervals summed to about 48% of elapsed wall time in each instrumented cell. Main database-file syncs identify the sync portion of checkpointing. They do not time checkpoint page copying or include checkpoint-related sync on the WAL file itself. No sync calls failed. Matching hit `EAGAIN` on 3,417 of 5,723 and 3,619 of 5,972 exclusive WAL write-lock attempts. History hit `EAGAIN` on 1,274 of 86,319 and 1,295 of 86,305. Successful calls, conflicts, and any SQLite retries are distinct. These counts quantify conflict frequency and the Rust BEGIN phase measures the combined elapsed cost.
+
+The submitted archive matched SHA-256 `138431c30a8106fa432bbcacce4df1dd7ddf8ca5559dfcb02fc128c1b0c0dc1f`. The stock and observed arms used Server `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae`, History `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132`, Worker `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7`, and SDK driver `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48521447226/artifacts/16392333889) · [Retained summaries, histograms, and hashes](sqlite-contention-20261210/kernel/)
 
 ## Read-routing audit
 
