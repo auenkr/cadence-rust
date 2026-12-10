@@ -247,6 +247,7 @@ if [[ "$shape" == mixed ]]; then
 fi
 
 number=0
+concurrency=128
 modes=(split isolated shared shared isolated split)
 if (( tune )); then
     modes=(shared shared-one shared-one shared)
@@ -256,6 +257,14 @@ warmup=200
 if [[ "$shape" == activities ]]; then
     requests=1500
     warmup=100
+fi
+if [[ "$shape" == smoke ]]; then
+    shape=echo
+    requests=60
+    warmup=10
+    concurrency=4
+    tune=1
+    modes=(split isolated shared)
 fi
 for mode in "${modes[@]}"; do
     number=$((number + 1))
@@ -268,7 +277,7 @@ for mode in "${modes[@]}"; do
     check_databases > "$cell/db-before.txt"
     prefix=$cell/measurement
     taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
-        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency 128 \
+        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
         -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
         -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
     sdk_pid=$!
