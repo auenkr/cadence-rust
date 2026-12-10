@@ -4164,7 +4164,11 @@ pub struct LocalMatchingGrpc {
 }
 
 impl LocalMatchingGrpc {
-    pub(crate) fn new(matching: &Matching, tchannel: std::net::SocketAddr, port: u16) -> Option<Self> {
+    pub(crate) fn new(
+        matching: &Matching,
+        tchannel: std::net::SocketAddr,
+        port: u16,
+    ) -> Option<Self> {
         let native = matching.native_service()?.clone();
         let limit = matching.frontend.state.grpc_max_message_size;
         Some(Self {
@@ -4179,7 +4183,9 @@ impl LocalMatchingGrpc {
         self.tchannel == tchannel && grpc == Some(self.grpc.as_str())
     }
 
-    fn client(&self) -> m::matching_api_client::MatchingApiClient<CallerTypeScope<NativeGrpcService>> {
+    fn client(
+        &self,
+    ) -> m::matching_api_client::MatchingApiClient<CallerTypeScope<NativeGrpcService>> {
         self.first_poll.call_once(|| {
             eprintln!("Frontend dispatched a poll through co-located Matching gRPC");
         });
