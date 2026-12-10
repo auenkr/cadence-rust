@@ -413,6 +413,9 @@ def main():
                             sql_backend_pair.check_sqlite(
                                 OUT, identities, f"{rep:02d}-{arm}-c{conc}-after", sqlite_data, cpus, run,
                                 image_files=image_files)
+                            vm = sqlite_data / "history-vm.json"
+                            if vm.exists():
+                                (OUT / f"history-vm-{rep:02d}-{arm}-c{conc}.json").write_bytes(vm.read_bytes())
                         elif cpus:
                             sql_backend_pair.check_runtime(
                                 OUT, db_service, sql_backend_pair.inspect(database), identities,

@@ -268,14 +268,97 @@ struct SqliteTx<'a> {
     connection: &'a Connection,
 }
 
+#[derive(Default, serde::Serialize)]
+struct StatementCounts {
+    calls: u64,
+    rows: u64,
+    vm_steps: u64,
+    max_vm_steps: u64,
+    fullscan_steps: u64,
+    sorts: u64,
+    plan: Vec<String>,
+}
+
+#[derive(Default, serde::Serialize)]
+struct VmCounts {
+    calls: u64,
+    skipped: u64,
+    fixture_sqlite: String,
+    classes: std::collections::BTreeMap<String, StatementCounts>,
+}
+
+// Diagnostic branch only. Snapshot cumulative counts once per 128 statements.
+fn record_vm_counts(
+    connection: &Connection,
+    statement: &rusqlite::Statement<'_>,
+    sql: &str,
+    params: &[Value],
+    rows: u64,
+) {
+    use rusqlite::StatementStatus;
+    use std::sync::OnceLock;
+    static HISTORY: OnceLock<bool> = OnceLock::new();
+    static COUNTS: OnceLock<Mutex<VmCounts>> = OnceLock::new();
+    if !*HISTORY.get_or_init(|| std::env::var("SERVICES").as_deref() == Ok("history")) {
+        return;
+    }
+    let vm_steps = statement.reset_status(StatementStatus::VmStep) as u64;
+    let fullscan_steps = statement.reset_status(StatementStatus::FullscanStep) as u64;
+    let sorts = statement.reset_status(StatementStatus::Sort) as u64;
+    let database = connection.path().unwrap_or_default();
+    if !database.starts_with("/cadence-data/") {
+        return;
+    }
+    let mut counts = COUNTS.get_or_init(Default::default).lock().unwrap();
+    counts.calls += 1;
+    if counts.fixture_sqlite.is_empty() {
+        counts.fixture_sqlite = rusqlite::version().to_owned();
+    }
+    let key = format!("{database} | {sql}");
+    if counts.classes.len() < 128 || counts.classes.contains_key(&key) {
+        let counts = counts.classes.entry(key).or_insert_with(|| {
+            let plan = (|| -> rusqlite::Result<Vec<_>> {
+                let mut explain = connection.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                let rows = explain.query_map(
+                    rusqlite::params_from_iter(params.iter().map(SqliteParam)),
+                    |row| row.get::<_, String>(3),
+                )?;
+                rows.collect()
+            })();
+            StatementCounts {
+                plan: plan.unwrap_or_else(|err| vec![err.to_string()]),
+                ..StatementCounts::default()
+            }
+        });
+        counts.calls += 1;
+        counts.rows += rows;
+        counts.vm_steps += vm_steps;
+        counts.max_vm_steps = counts.max_vm_steps.max(vm_steps);
+        counts.fullscan_steps += fullscan_steps;
+        counts.sorts += sorts;
+    } else {
+        counts.skipped += 1;
+    }
+    if counts.calls % 128 == 0 {
+        let temporary = "/cadence-data/history-vm.tmp";
+        let mut file = std::io::BufWriter::new(std::fs::File::create(temporary).unwrap());
+        serde_json::to_writer(&mut file, &*counts).unwrap();
+        use std::io::Write;
+        file.flush().unwrap();
+        std::fs::rename(temporary, "/cadence-data/history-vm.json").unwrap();
+    }
+}
+
 impl SqlTx for SqliteTx<'_> {
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
         let sql = sqlite_statement(sql);
         let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
-        statement
+        let result = statement
             .execute(rusqlite::params_from_iter(params.iter().map(SqliteParam)))
             .map(|n| n as u64)
-            .map_err(sqlite_error)
+            .map_err(sqlite_error);
+        record_vm_counts(self.connection, &statement, &sql, params, result.as_ref().copied().unwrap_or(0));
+        result
     }
 
     fn query(
@@ -301,6 +384,8 @@ impl SqlTx for SqliteTx<'_> {
             }
             out.push(values);
         }
+        drop(rows);
+        record_vm_counts(self.connection, &statement, &sql, params, out.len() as u64);
         Ok(out)
     }
 }
