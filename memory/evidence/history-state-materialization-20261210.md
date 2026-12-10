@@ -45,6 +45,8 @@ The follow-up bench sets `service=history`. All three peers retain the control i
 | [48617897272](https://github.com/auenkr/cadence-rust/actions/runs/48617897272) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | Hosted formatting patch for the buffered extraction test | Success, patch applied at `1a2be2388` |
 | [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate format, Clippy and tests after formatting | Success |
 | [48619797183](https://github.com/auenkr/cadence-rust/actions/runs/48619797183) | `ffffd2c6eafcbe411f9ada922d929516f0fc05e1` | History-only echo and activities on one runner, exact running executable checks | Superseded by the version owning the append blob |
+| [48621643044](https://github.com/auenkr/cadence-rust/actions/runs/48621643044) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History-only echo and activities, including the append ownership change, fresh release candidate build | Pending |
+| [48621643325](https://github.com/auenkr/cadence-rust/actions/runs/48621643325) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History crate format, Clippy and tests including the append ownership change | Pending |
 | [48616096659](https://github.com/auenkr/cadence-rust/actions/runs/48616096659) | `b2e415beb200dc5ac5b8ade340afbd0c07235657` | Persistence crate Clippy and tests, clone-only pilot | Success |
 | [48615389341](https://github.com/auenkr/cadence-rust/actions/runs/48615389341) | `1989b2719e8d7aab841329997488353c4aff01b6` | Workspace formatting on Ubuntu | Success, empty format patch |
 
