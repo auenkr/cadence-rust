@@ -417,6 +417,7 @@ def main():
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
                              f"-sticky={str(args.sticky).lower()}", "-shape", args.shape,
                              *(["-target-rate", args.target_rate] if args.target_rate else []),
+                             *(["-skip-history-gaps"] if profile_services else []),
                              "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
                              "-collector-ready-file", ready_marker,
                              "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",

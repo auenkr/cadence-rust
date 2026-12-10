@@ -184,6 +184,7 @@ func main() {
 	targetRate := flag.Float64("target-rate", 0, "optional cap on workflow start rate per second (0 = unpaced closed loop)")
 	shape := flag.String("shape", "echo", "workload shape: echo|activities|signal-timer|child|history")
 	sticky := flag.Bool("sticky", false, "enable worker sticky execution")
+	skipHistoryGaps := flag.Bool("skip-history-gaps", false, "skip post-measurement history diagnostics")
 	output := flag.String("output", "benchmark.json", "JSON result path")
 	measurementStartFile := flag.String("measurement-start-file", "", "write when warmup is complete and the collector may start its baseline")
 	measurementEndFile := flag.String("measurement-end-file", "", "write after the last measured workflow (also written on failure)")
@@ -371,7 +372,7 @@ func main() {
 		_ = rawF.Close()
 	}
 	// History gap analysis for the slowest 5% and 20 random fast workflows.
-	if len(samples) > 0 {
+	if !*skipHistoryGaps && len(samples) > 0 {
 		order := append([]sample(nil), samples...)
 		sort.Slice(order, func(i, j int) bool { return order[i].LatencyMs > order[j].LatencyMs })
 		nSlow := (len(order) + 19) / 20
