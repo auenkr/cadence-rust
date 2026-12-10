@@ -438,3 +438,10 @@ across two pairs of 6,000 measured c128 workflows. It captures the middle-half
 and full-window rates, tails, CPU per completion, and peak cgroup memory.
 The bundled SQLite build default and on-disk WAL mode are recorded
 independently. The run is in progress.
+
+The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
+reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
+Rust binaries had identical SHA-256s, and packaged MySQL and DynamoDB Local
+SDK smoke passed. The [assembled image comparison](https://github.com/auenkr/cadence-rust/actions/runs/48474321183)
+measures compressed layer savings and qualifies the optional Docker build
+switch.
