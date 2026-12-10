@@ -24,7 +24,7 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Success |
 | [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Success |
 | [48651983971](https://github.com/auenkr/cadence-rust/actions/runs/48651983971) | `426e8debb` | Direct split allocator override | Failed the startup log matcher. The expected setting was present in the actual jemalloc banner. |
-| [48652490136](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) | `1e6805c25` | Corrected allocator override check | Running |
+| [48652490136](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) | `1e6805c25` | Corrected allocator override check | Success |
 
 ## Lifecycle and process scope
 
@@ -35,7 +35,7 @@ OpenFeature registration is process-global and the probe rejects it. Logging and
 The archived ELF passed split SIGKILL plus isolated SIGKILL and SIGTERM. Both databases retained their device, inode, schema and WAL mode. A signal queued with the SDK worker stopped stayed on its original workflow run and advanced completed decisions from one to two after reopen. Each recovery then completed 20 new echo workflows. Occupying Matching's gRPC port made isolated startup exit 1 with the bind error after History reported shutdown completion. The archive SHA-256 is `cecc248a81c48ac148d05ef8175353114ffe1f785534f5bf89ebaf2327df73ad`. [Recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48648727690/artifacts/16455979313)
 
 
-## First completed comparisons
+## Placement comparisons
 
 The paired saturation effects for echo were +3.09% and +3.14% on AMD EPYC 9V45 and −11.76% and −0.54% on Intel Xeon 6973P-C. Per-workflow CPU changed −3.16%/−3.89% and +8.02%/+2.43%, respectively. Ten activities improved +8.82%/+34.26% on AMD EPYC 9V74 and +3.76%/+3.81% on AMD EPYC 9V45. CPU per workflow dropped 3.30–6.80% across the four comparisons. The ten-activity +34.26% pair had +25.13% relative stack CPU occupancy. Its two split cells measured 28.74 and 23.20 workflows/s. This gives reason to look for time spent stalled as well as CPU efficiency.
 
@@ -54,6 +54,12 @@ The exact measured isolated ELF completed 2,400 SDK echoes with a separately man
 
 On the two 80 echo starts/s repeat runners, all cells sustained 79.999–80.000 starts/s. Isolated changed p99 by −4.57%, −4.10%, +4.88%, and −2.84%, and reduced CPU per completion by 1.44–3.86%. This shows a small CPU benefit at the lower offered load on these AMD runners. It does not repeat the 120/s tail regression at 80/s. [80/s fixed-rate replay](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) · [Retained cells](isolated-executor-qualification-20261211/fixed-echo.json)
 
+
+## Direct split allocator control
+
+The same probe ELF ran the split control with two jemalloc arenas and the alternate split arm with one. All three server processes confirmed the effective `narenas` in their startup logs. The separate Worker used its original allocator settings. This tests whether reducing the per-process arena count can reproduce the modest co-location CPU savings in a split deployment. One arena per process still leaves three separate allocator instances and independent SQLite global state.
+
+Echo throughput moved +0.46%/+3.32%, with CPU per completion +1.02%/−3.96%. Ten activities moved −1.41%/+1.81%, with CPU per completion −1.24%/−0.80%. Echo's baseline split cells differed 3.72%, and the faster activity pair's p99 improvement was accompanied by a p99 regression in the opposite order. The one-arena intervention does not establish a repeatable split optimization or explain the observed co-location savings. [Allocator control](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) · [Retained cells and allocator banners](isolated-executor-qualification-20261211/allocator.json)
 
 ## Replay
 
