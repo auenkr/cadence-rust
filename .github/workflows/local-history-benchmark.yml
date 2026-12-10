@@ -5,7 +5,7 @@ on:
       shape:
         description: Workload cells to run on the immutable binary set
         type: choice
-        options: [build, all, echo, activities]
+        options: [check, build, all, echo, activities]
         default: all
       build_profile:
         description: Use workspace release optimizations or the thin-LTO diagnostic fallback
@@ -28,8 +28,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.shape == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Check scheduler prerequisites
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head.txt
+          lscpu > out/cpu.txt
+          test "$(nproc)" -ge 3
+          test -f /sys/fs/cgroup/cgroup.controllers
+          test -r /proc/self/sched
+          docker info --format '{{json .}}' > out/docker.json
+          bash -n evals/benchmark/paired/runtime-scheduling.sh
+          python3 -m py_compile evals/benchmark/paired/runtime-scheduling.py
+      - name: Clippy with the probe enabled
+        run: |
+          status=0
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/runtime-scheduling-check"
+          cargo clippy --manifest-path rust/Cargo.toml --locked -p cadence-server \
+            --features jemalloc-default,runtime-scheduling-probe --all-targets -- -D warnings \
+            > out/clippy.log 2>&1 || status=$?
+          echo "$status" > out/clippy.exit
+          tail -80 out/clippy.log
+          test "$status" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: runtime-scheduling-check
+          path: out/
+          retention-days: 3
+
   build:
-    if: github.repository == 'auenkr/cadence-rust' && inputs.artifact_run_id == ''
+    if: github.repository == 'auenkr/cadence-rust' && inputs.shape != 'check' && inputs.artifact_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 89
     env:
@@ -99,7 +140,7 @@ jobs:
 
   paired:
     needs: build
-    if: always() && github.repository == 'auenkr/cadence-rust' && inputs.shape != 'build' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.artifact_run_id != ''))
+    if: always() && github.repository == 'auenkr/cadence-rust' && inputs.shape != 'build' && inputs.shape != 'check' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.artifact_run_id != ''))
     strategy:
       fail-fast: false
       matrix:
