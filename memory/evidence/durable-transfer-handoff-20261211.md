@@ -41,7 +41,7 @@ A second owner-side cache would duplicate a reader that already handles the stea
 | [48650237732](https://github.com/auenkr/cadence-rust/actions/runs/48650237732) | `9142a923e19e73392fab35f67f06084b90e11ccd` | Cancelled in favor of a standalone debug build for the functional fault gate. |
 | [48650767359](https://github.com/auenkr/cadence-rust/actions/runs/48650767359) | `05b6a353dc396ecf733f702e8c9dcbd9c9a1e6f3` | Superseded by the formatted cache-page prototype. |
 | [48650862958](https://github.com/auenkr/cadence-rust/actions/runs/48650862958) | `05b6a353dc396ecf733f702e8c9dcbd9c9a1e6f3` | Hosted formatter check failed. The follow-up applied the formatter's reported line wrapping. |
-| [48651154068](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running the separate covered-cache-page comparison. |
+| [48651154068](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Success. Covered-cache-page comparison completed 33,900 SDK workflows and 12 same-file recovery checks. |
 | [48651153439](https://github.com/auenkr/cadence-rust/actions/runs/48651153439) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Success. Formatting passed. Fresh-target whole-workspace Clippy and tests passed with 4,095 tests passing, zero failures, and 45 ignored. |
 | [48651944138](https://github.com/auenkr/cadence-rust/actions/runs/48651944138) | `8075e5180af5be93682d13eb4a32d4fc1c8e43be` | Success. Recovered five original SDK runs and completed all 256 SDK burst workflows. Observed 76 cache-page batches. |
 | [48652788587](https://github.com/auenkr/cadence-rust/actions/runs/48652788587) | `b7eed436ccdf3236157cb3edb24c69148b33007c` | Both SIGKILL cases passed. The overall run failed because the runner UID could not write the fixture-owned database in the fence case. |
@@ -104,8 +104,21 @@ The original offer path formats and parses the same two-second gRPC timeout on e
 | Run | Head | Result |
 | --- | --- | --- |
 | [48657381360](https://github.com/auenkr/cadence-rust/actions/runs/48657381360) | `29f983cb8f6d387e7e97cca33300e8e82b0815fb` | Hosted formatting reported one line wrap, applied in the follow-up. |
-| [48657782948](https://github.com/auenkr/cadence-rust/actions/runs/48657782948) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Running fresh-target formatting and workspace validation. |
+| [48657782948](https://github.com/auenkr/cadence-rust/actions/runs/48657782948) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Success. Formatting, fresh-target workspace Clippy and tests passed with 4,093 passing, zero failures, and 45 ignored. |
 | [48657784007](https://github.com/auenkr/cadence-rust/actions/runs/48657784007) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Running the same-runner reverse-order comparison. |
 | [48659402027](https://github.com/auenkr/cadence-rust/actions/runs/48659402027) | `a78c94768ff81f50aaedce68b212ec0ebd73143c` | Success. Recovered all five original SDK runs against the original Go peers on MySQL. Confirmed 15 timeout-format and four cache-format elisions. |
 
 All mixed History launches used live SHA-256 `290334a13a572ac5214f1830bea2e5fd5bc69c1b55a4c40ecdae3c7eba158043`. The SDK and Go server executable hashes are retained with the five cases. The archive matched SHA-256 `e85ae85e1694869508d54f1d60cbb7f057595d704ca7aeb7d8798f07358ea083`. [Live results](durable-transfer-handoff-20261211/offer-mixed-results.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48659402027/artifacts/16463090347)
+
+## Covered cache-page release comparison
+
+The comparison on one AMD EPYC 9V45 runner completed 33,900 SDK workflows without errors and verified the same sampled history and database inodes after SIGKILL in all 12 cells. All cells used History live SHA-256 `2830face4823adc6b47001ed7efeb9318e90f9dc5f4271567d0a741f844a9c2f`, the same other service and SDK binaries, two shared server CPUs, and SQLite WAL/FULL on ext4. The ext4 runner had `nobarrier`, so these are process-loss tests.
+
+| Workload and pair | Full workflows/s stock → experiment | Middle-half workflows/s stock → experiment | Stack CPU-ms/flow stock → experiment | System CPU-ms/flow stock → experiment | p99 ms stock → experiment | Peak MiB stock → experiment |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo 1 | 138.02 → 138.78 | 135.74 → 139.54 | 11.47 → 11.71 | 3.89 → 3.84 | 1,863 → 1,921 | 389.0 → 375.3 |
+| Echo 2 | 129.41 → 133.54 | 127.77 → 132.76 | 12.53 → 11.98 | 4.02 → 3.89 | 2,153 → 1,588 | 374.3 → 366.8 |
+| Ten activities 1 | 27.89 → 28.98 | 30.27 → 30.22 | 58.06 → 55.41 | 24.00 → 23.26 | 7,998 → 7,221 | 391.9 → 403.8 |
+| Ten activities 2 | 28.14 → 29.46 | 29.90 → 32.37 | 58.38 → 55.33 | 24.67 → 24.80 | 7,753 → 8,473 | 411.5 → 402.1 |
+
+The diagnostic cells counted 2,021 cache reads replaced by 544 combined batches across 1,000 echoes, and 1,863 reads replaced by 768 combined batches across 350 ten-activity workflows. These figures count the excess per-range reads eliminated, or sum of ranges in each batch minus one. The eliminated reads were served by the immediate cache in the ordinary path. Echo Matching offers stayed at 2.0 per workflow. Ten-activity offers were 7.48 and 7.50 per workflow. Full throughput rose by 0.6–3.2% for echoes and 3.9–4.7% for ten activities, with mixed p99 and system CPU. The fastest echo cell still spent 11.71 stack CPU-ms per workflow, including 5.43 ms in the other services. The archive matched SHA-256 `7a9393f666972155aee2f800342d499a182a21e765a18671e363ff53bbfb7be9`. [Paired data and live executable hashes](durable-transfer-handoff-20261211/cache-paired.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48651154068/artifacts/16463235889)
