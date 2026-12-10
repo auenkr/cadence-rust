@@ -2,23 +2,38 @@
  * Substituted targets are the four host TGIDs from the verified benchmark
  * containers. Paths are just SQLite file basenames, never SQL or payloads.
  */
+struct linux_flock64 {
+  int16 type;
+  int16 whence;
+  int64 start;
+  int64 len;
+  int32 pid;
+};
+
 BEGIN
 {
   printf("SQLITE_KERNEL_READY\n");
 }
 
-kprobe:vfs_fsync_range
+tracepoint:syscalls:sys_enter_fsync,tracepoint:syscalls:sys_enter_fdatasync
 /__TARGETS__/
 {
   @sync_start[tid] = nsecs;
+  @sync_file[tid] = "<unknown>";
+}
+
+/* The syscall tracepoints count calls even if the kernel inlines VFS helpers. */
+kprobe:ext4_sync_file
+/@sync_start[tid]/
+{
   @sync_file[tid] = str(((struct file *)arg0)->f_path.dentry->d_name.name);
 }
 
-kretprobe:vfs_fsync_range
+tracepoint:syscalls:sys_exit_fsync,tracepoint:syscalls:sys_exit_fdatasync
 /@sync_start[tid]/
 {
   $duration = nsecs - @sync_start[tid];
-  @sync_calls[pid, @sync_file[tid], retval] = count();
+  @sync_calls[pid, @sync_file[tid], args->ret] = count();
   @sync_ns[pid, @sync_file[tid]] = sum($duration);
   @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
   delete(@sync_start[tid]);
@@ -29,12 +44,21 @@ tracepoint:syscalls:sys_enter_fcntl
 /(__TARGETS__) && args->cmd == 6/
 {
   @posix_lock[tid] = 1;
+  $lock = (struct linux_flock64 *)uptr(args->arg);
+  // SQLite UNIX_SHM_BASE + WAL_WRITE_LOCK at offset 120, F_WRLCK type 1.
+  if ($lock->type == 1 && $lock->start == 120 && $lock->len == 1) {
+    @wal_write_lock[tid] = 1;
+  }
 }
 
 tracepoint:syscalls:sys_exit_fcntl
 /@posix_lock[tid]/
 {
   @posix_lock_calls[pid, args->ret] = count();
+  if (@wal_write_lock[tid]) {
+    @wal_write_lock_calls[pid, args->ret] = count();
+    delete(@wal_write_lock[tid]);
+  }
   delete(@posix_lock[tid]);
 }
 
@@ -43,4 +67,5 @@ END
   clear(@sync_start);
   clear(@sync_file);
   clear(@posix_lock);
+  clear(@wal_write_lock);
 }

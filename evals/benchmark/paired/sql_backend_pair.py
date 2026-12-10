@@ -214,6 +214,12 @@ def process_rss_high_water(identities):
 @contextmanager
 def trace_kernel(root, out, tag, identities):
     """Aggregate kernel sync and failed fcntl calls in a separate SDK cell."""
+    filesystem = subprocess.check_output(
+        ["findmnt", "-n", "-T", os.environ.get("TMPDIR") or "/tmp", "-o", "FSTYPE"],
+        text=True,
+    ).strip()
+    if filesystem != "ext4":
+        raise RuntimeError(f"SQLite kernel file attribution requires ext4; found {filesystem}")
     pids = service_process_ids(identities)
     directory = root / "evals/benchmark/sqlite-contention"
     template = (directory / "kernel.bt").read_text()

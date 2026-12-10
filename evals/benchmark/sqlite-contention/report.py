@@ -16,7 +16,7 @@ LINE = re.compile(r"^(?:[\w-]+-)?(?P<role>frontend|history|matching|worker)-\d+\
 REQUIRED_ROLES = {"frontend", "history", "matching"}
 SYNC_CALLS = re.compile(r"^@sync_calls\[(\d+), (.*), (-?\d+)\]: (\d+)$", re.M)
 SYNC_NS = re.compile(r"^@sync_ns\[(\d+), (.*)\]: (\d+)$", re.M)
-LOCK_CALLS = re.compile(r"^@posix_lock_calls\[(\d+), (-?\d+)\]: (\d+)$", re.M)
+LOCK_CALLS = re.compile(r"^@(posix|wal_write)_lock_calls\[(\d+), (-?\d+)\]: (\d+)$", re.M)
 
 
 def timestamp_ns(text):
@@ -146,8 +146,8 @@ def summarize_kernel(directory):
             syncs[key]["elapsed_ns"] = int(nanos)
         if not syncs or any(not activity["calls"] or "elapsed_ns" not in activity for activity in syncs.values()):
             raise ValueError(f"{tag}: incomplete sync counters")
-        locks = [{"role": roles[int(pid)], "result": int(result), "calls": int(count)}
-                 for pid, result, count in LOCK_CALLS.findall(log)]
+        locks = [{"scope": scope, "role": roles[int(pid)], "result": int(result), "calls": int(count)}
+                 for scope, pid, result, count in LOCK_CALLS.findall(log)]
         if not locks:
             raise ValueError(f"{tag}: no POSIX lock attempts were recorded")
         output["kernel"].append({
