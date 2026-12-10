@@ -69,8 +69,7 @@ pub fn new_cached_immediate_queue_reader_with_options(
             metrics_scope,
             options,
         ),
-        combine_transfer_pages: std::env::var("CADENCE_EXPERIMENT_TRANSFER_CACHE_PAGES")
-            .as_deref()
+        combine_transfer_pages: std::env::var("CADENCE_EXPERIMENT_TRANSFER_CACHE_PAGES").as_deref()
             == Ok("1"),
     })
 }
