@@ -11,14 +11,13 @@ Build
   blazesym (advanced symbolization): no
 
 Kernel helpers
-  dpath: yes                       get_tai_ns: yes                    
-  get_func_ip: yes                 lookup_percpu_elem: yes            
+  dpath: yes                       get_tai_ns: yes
+  get_func_ip: yes                 lookup_percpu_elem: yes
 
 Kernel features
-  Instruction limit: 1000000       btf: yes                           
-  module btf: yes                  map batch: yes                     
+  Instruction limit: 1000000       btf: yes
+  module btf: yes                  map batch: yes
 
 Probe types
-  kprobe_multi: yes                uprobe_multi: yes                  
-  kprobe_session: yes              iter: yes                          
-
+  kprobe_multi: yes                uprobe_multi: yes
+  kprobe_session: yes              iter: yes
