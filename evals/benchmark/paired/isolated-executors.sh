@@ -199,7 +199,8 @@ cohort=%s
         register > "$cell/domain.log" 2>&1
         check_databases > "$cell/db-before.txt"
         prefix=$cell/measurement
-        timeout 900 taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
+        # The sampler checks the SDK process's own thread affinity via this PID.
+        taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
             -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
             "${pace_args[@]}" -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
             -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
