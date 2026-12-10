@@ -10,7 +10,7 @@ The adapter preserves the order of SQL substitutions and the limited-delete rewr
 | v0.5.0 data reopen on the integration head | `f23906b28` | [48523324962](https://github.com/auenkr/cadence-rust/actions/runs/48523324962), success |
 | Native SDK SIGKILL with the identical Rust, Go and fixture inputs | `22f7f8f29` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703), success |
 | Smallest compact package build and native SIGKILL recovery | `9795a6f2b` | [48523451292](https://github.com/auenkr/cadence-rust/actions/runs/48523451292), success |
-| Same-runner compact echo A/B | `b0edf84b1` | [48526487120](https://github.com/auenkr/cadence-rust/actions/runs/48526487120) |
+| Same-runner compact echo A/B | `b0edf84b1` | [48526487120](https://github.com/auenkr/cadence-rust/actions/runs/48526487120), success |
 
 Integration CI passed formatting, then workspace Clippy with warnings denied before workspace tests in the fresh runner target `/home/runner/work/_temp/cargo-target-final`. The Rust cache step was skipped. The 59 test suites reported 4,093 passed, zero failed and 45 ignored. All four History SQLite adapter tests passed, as did the follow-up Worker SQL queue and PostgreSQL pool checks. [Fresh workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48523276768/artifacts/16397831199)
 
@@ -30,6 +30,25 @@ The first benchmark preflight stopped when the stock Docker template's unconditi
 | Adapter | 46,668,816 | 14,180,644 | `bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57` | `919fd53137c706273d9a803e10b3936fe45a90c3b74da0d233982416a3ebe9cd` |
 
 The installed ELF grew by 768 bytes and the archive shrank by 1,636 bytes. The candidate retained lld 22.1.3, RELR and unwind metadata. Its packaged ELF passed SHA256 verification at all four live process paths both before and after SIGKILL. The workflow and visibility databases retained inodes `4292998` and `4292999` and both stayed in WAL mode. The open visibility row survived. Workflow `signal_counter_d04f80d6-0f08-4128-b253-9c71a83e4fa6`, run `3f0415b6-b8ad-4006-986e-d08056870047`, advanced from one to two completed decisions after restart. All 20 fresh TChannel Go SDK echoes succeeded. [Package manifest](https://github.com/auenkr/cadence-rust/actions/runs/48523451292/artifacts/16395995715) · [Native recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48523451292/artifacts/16396295983)
+
+## Compact paired results and integration decision
+
+The measurement ran on an AMD EPYC 9V74 Ubuntu runner with CPUs 0–1 for Cadence and 2–3 for the SDK and sampler. Both smoke cells and all 48,000 measured workflows completed with zero errors. The downloaded 4,024,408-byte artifact matched SHA256 `b3316a49b3ea9cf3e69a702d8c983c3752c114630aa8ab415b8277abaed2c4d2`. Verification covered executed order, both package ELF hashes in each cell, both database WAL modes, cgroup identity, and successful teardown. The SQLite files lived on disk-backed ext4 with `nobarrier`; the separate SIGKILL gate covers process loss. [Raw A/B artifact](https://github.com/auenkr/cadence-rust/actions/runs/48526487120/artifacts/16397368650) · [Exact cell data](sqlite-adapter-integration-20261210/compact-summary.json) · [Host parameters](sqlite-adapter-integration-20261210/compact-host.json) · [Image and source identity](sqlite-adapter-integration-20261210/compact-sources.txt) · [SDK driver hashes](sqlite-adapter-integration-20261210/compact-drivers.sha256)
+
+| Pair | Arm in executed order | Full / middle wf/s | p99 ms | Stack / History CPU ms per success | Peak MiB | Errors |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Control | 98.46 / 96.21 | 2,302 | 17.83 / 9.73 | 358.94 | 0 |
+| 1 | Adapter | 101.99 / 101.65 | 1,989 | 17.61 / 9.36 | 356.37 | 0 |
+| 2 | Adapter | 104.49 / 104.62 | 1,967 | 17.21 / 9.18 | 364.63 | 0 |
+| 2 | Control | 100.58 / 100.64 | 1,973 | 17.72 / 9.63 | 365.91 | 0 |
+| 3 | Control | 99.34 / 98.12 | 2,114 | 17.79 / 9.69 | 362.43 | 0 |
+| 3 | Adapter | 100.80 / 100.59 | 1,939 | 17.81 / 9.47 | 365.05 | 0 |
+| 4 | Adapter | 100.54 / 98.61 | 1,892 | 18.00 / 9.52 | 369.98 | 0 |
+| 4 | Control | 101.79 / 101.31 | 1,980 | 17.52 / 9.54 | 355.90 | 0 |
+
+The median paired differences were **+2.52% full-window throughput**, +3.23% middle-half throughput, −6.37% p99, −0.55% stack CPU, −3.00% History CPU and +0.19% peak sampled memory. Throughput improved in three of four pairs, with changes of +3.58%, +3.89%, +1.46% and −1.23%. History CPU and p99 improved in all four. Stack CPU ranged from −2.88% to +2.71%, and peak memory ranged from −0.72% to +3.96%.
+
+Integrate the single source commit `f23906b28`. The standard build's four pairs gained a median 6.82%, exact-head workspace and v0.5.0 checks passed, and the binaries match the successful SIGKILL/WAL gate. For the opt-in compact package, `34c28ffd9` is also qualified. Its paired throughput gain was modest and varied by pair, with lower History CPU and p99 throughout, zero errors, native crash recovery and a 768-byte installed size increase. The benchmark and package workflow commits remain on the experiment branch.
 
 Reproduce the fresh integration runs while the branch refers to the same Rust tree.
 
