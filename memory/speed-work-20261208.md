@@ -494,6 +494,19 @@ throughput measurement are still running.
 [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) ·
 [Throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48493670238)
 
+The final binary-size experiment compiled Kafka clients and the Cassandra,
+MySQL, and PostgreSQL drivers out of the opt-in SQLite package. The three
+same-source packages measured 50,357,136 bytes without Kafka, 47,921,936
+bytes without Kafka and Cassandra, and 46,668,048 bytes without the
+remote SQL drivers as well. The final tool-free archive measured
+14,182,280 bytes. All three package checks and the fresh default-feature
+workspace gate passed at `14fce2a34`. The native SQLite recovery check
+for this exact archive is in progress. Once this size experiment
+finishes, the development priority is workflow throughput, CPU cost,
+and tail latency on the constrained-host benchmark.
+[Package comparison and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48495313431) ·
+[Workspace gate](https://github.com/auenkr/cadence-rust/actions/runs/48495312861)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm
