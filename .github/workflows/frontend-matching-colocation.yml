@@ -1,0 +1,76 @@
+name: Co-located Frontend and Matching smoke
+on:
+  push:
+    branches: [t3/qualify-frontend-matching-colocation]
+    paths: ['.github/workflows/frontend-matching-colocation.yml', 'evals/e2e/gates/run-release-image-smoke.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: frontend-matching-colocation-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BASE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Prepare the published image with both roles in one process
+        run: |
+          mkdir -p out/colocation
+          git rev-parse HEAD > out/colocation/source.txt
+          docker pull --platform linux/amd64 "$BASE_IMAGE"
+          docker run --rm --entrypoint sha256sum "$BASE_IMAGE" \
+            /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker} > out/colocation/rust.sha256
+          experiment="$RUNNER_TEMP/colocation"
+          mkdir -p "$experiment"
+          export EXPERIMENT="$experiment"
+          docker run --rm --entrypoint cat "$BASE_IMAGE" /start-cadence.sh > "$experiment/original.sh"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["EXPERIMENT"])
+          original = (root / "original.sh").read_text()
+          start = original.index("# One process per Rust service:")
+          end = original.index("if want worker;", start)
+          launch = """if want frontend && want matching; then
+            cadence-server-real "${ARGS[@]}" --services=frontend,matching &
+            pids+=($!)
+          else
+          """ + original[start:end] + "fi\n"
+          (root / "start-cadence.sh").write_text(original[:start] + launch + original[end:])
+          PY
+          bash -n "$experiment/start-cadence.sh"
+          cp "$experiment/start-cadence.sh" out/colocation/
+          docker build --build-arg BASE_IMAGE="$BASE_IMAGE" -t cadence-colocation:test -f- "$experiment" <<'DOCKERFILE'
+          ARG BASE_IMAGE
+          FROM ${BASE_IMAGE}
+          COPY --chown=1000:1000 --chmod=0755 start-cadence.sh /start-cadence.sh
+          DOCKERFILE
+          docker run --rm --entrypoint sha256sum cadence-colocation:test \
+            /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker} | diff -u out/colocation/rust.sha256 -
+      - name: Run the packaged SDK smoke with separate Frontend and Matching processes
+        run: bash evals/e2e/gates/run-release-image-smoke.sh "$BASE_IMAGE" 2>&1 | tee out/colocation/separate.log
+      - name: Run the packaged SDK smoke with both roles in one process
+        env:
+          CADENCE_SMOKE_SERVICE_ARGS: 'frontend,matching history worker'
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-colocation:test 2>&1 | tee out/colocation/combined.log
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: frontend-matching-colocation
+          path: out/colocation/
+          retention-days: 3

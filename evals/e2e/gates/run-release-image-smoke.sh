@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image=${1:?usage: run-release-image-smoke.sh IMAGE}
+read -r -a expected_services <<< "${CADENCE_SMOKE_SERVICE_ARGS:-frontend matching history worker}"
 work=$(mktemp -d)
 cleanup() {
   status=$?
@@ -38,8 +39,8 @@ smoke() {
   # Docker identifies the container's processes by the PID column in this host ps output.
   processes=$(docker top cadence -eo pid,args)
   printf '%s\n' "$processes"
-  for service in frontend matching history worker; do
-    grep -Fq -- "--services=$service" <<< "$processes"
+  for service in "${expected_services[@]}"; do
+    grep -Eq -- "--services=$service([[:space:]]|$)" <<< "$processes"
   done
   timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
     -output "$work/$backend.json"
