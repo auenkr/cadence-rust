@@ -937,3 +937,31 @@ two service CPUs. The experiment qualifies the harness at the observed
 rate, and its capacity at the target remains unmeasured.
 [Verified compatibility artifact](https://github.com/auenkr/cadence-rust/actions/runs/48594731723/artifacts/16433448981) ·
 [Evidence and launch recipe](https://github.com/auenkr/cadence-rust/blob/10bcf05af/memory/evidence/sdk-client-capacity-20261210.md)
+
+## Splitting Matching's WAL reduced contention at saturation
+
+The same-binary, two-CPU SQLite comparison at `6a5c1861d` completed
+40,584 Go SDK workflows without errors across 24 cells. Matching's observed
+WAL write-lock retries fell from 427 of 643 attempts to zero of 1,252.
+Saturated throughput rose 2.6–7.2% for echoes and 6.1–6.2% for
+ten-activity workflows, with lower p99 in both pairs for each workload.
+Stack CPU per success rose 0.7–1.9% for echoes and 3.8–4.9% for
+activities. Middle-half backlog drain throughput fell 0.4–4.4% and
+fixed-rate p99 moved in both directions.
+
+Both layouts recovered 24 durable tasks after Matching SIGKILL, advanced
+the decision lease range from 1 to 2, and executed every indexed activity
+once. The split layout still held one physical decision-task row at the
+immediate post-drain snapshot. Default v0.5.0 reopen and fresh Clippy and
+4,093 workspace tests passed. The result is retained as a CI fixture.
+It does not qualify queue data migration or mixed ownership of the split
+store. The verified measurement archive SHA-256 is
+`743e9d413f735ace6cd6031e4d3b2d8bd3c0c27f2503621fa6701e1d72d109d5`.
+[Run](https://github.com/auenkr/cadence-rust/actions/runs/48606669647) ·
+[Report and runtime hashes](https://github.com/auenkr/cadence-rust/blob/235b29dac/memory/evidence/matching-sqlite-split-20261210.md)
+
+The next durable-write experiment tests whether independently recoverable
+log records can share a physical flush while preserving Cadence's separate
+append and fenced mutation outcomes. Its first gate is fault injection,
+including targeted write failure and ambiguous flush failure, before replay
+throughput is used to decide whether to develop a runtime candidate.
