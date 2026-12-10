@@ -454,6 +454,21 @@ with PostgreSQL. Both stacks shared two logical CPUs on an Intel Xeon
 and the PostgreSQL stack used a 1,920 MiB cap.
 [Metrics and reproduction](evidence/low-end-sqlite-capacity-20261210.md)
 
+The two-CPU MySQL baseline of 38.99 workflows/s puts the 100× target at
+3,899 workflows/s. On two fully available cores that leaves at most
+0.513 CPU-ms per completion. The measured SQLite stack used 9.10–9.12
+CPU-ms per completion, including about 5.01–5.03 in History. Even
+eliminating History CPU entirely would leave roughly eight times the
+target CPU budget. The same-run SQLite adapter comparison will measure
+the CPU effect of the current patch. The patch passed recovery at
+`22f7f8f29`, including acknowledged signals and the same workflow and
+visibility files. The CPU figures set a capacity bound. A paired run
+against the original MySQL control on the same host is needed to measure
+the end-to-end throughput ratio.
+[SQLite crash recovery](https://github.com/auenkr/cadence-rust/actions/runs/48486352703) ·
+[v0.5.0 data upgrade](https://github.com/auenkr/cadence-rust/actions/runs/48486356857) ·
+[SQLite adapter A/B](https://github.com/auenkr/cadence-rust/actions/runs/48486433728)
+
 The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
 Rust binaries had identical SHA-256s, and packaged MySQL and DynamoDB Local
