@@ -44,6 +44,10 @@ on:
         description: Crash and recover each Rust service with in-flight SDK workflows (Go Worker only)
         type: boolean
         default: false
+      single_tokio_worker:
+        description: Exercise the existing one-Tokio-worker override for the Rust services
+        type: boolean
+        default: false
       history_task_dlq:
         description: Compare Go and Rust per-domain task DLQ rows on the pinned Cassandra schema
         type: boolean
@@ -153,10 +157,15 @@ jobs:
           CADENCE_GATE_QUEUE_V2: ${{ inputs.queue_v2 }}
           CADENCE_S3_DOCKER: ${{ inputs.s3_archival }}
           CADENCE_S3_READER: ${{ inputs.s3_archival }}
+          SINGLE_TOKIO_WORKER: ${{ inputs.single_tokio_worker }}
           RUST_BACKTRACE: 1
           RUST_LOG: warn,cadence_history::task=debug,cadence_history::queue=debug,cadence_history::wiring=debug,cadence_history::engine=debug
         run: |
           set +e
+          if [[ "$SINGLE_TOKIO_WORKER" == true ]]; then
+            export TOKIO_WORKER_THREADS=1
+          fi
+          printf '%s\n' "${TOKIO_WORKER_THREADS:-auto}" > out/tokio-worker-threads.txt
           tests/gates/run-frontend-${{ inputs.database }}-lane.sh out/gate \
             --rust-binary "$CARGO_TARGET_DIR/$RUST_PROFILE/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/$RUST_PROFILE/cadence-history" \
