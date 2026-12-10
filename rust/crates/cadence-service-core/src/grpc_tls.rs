@@ -215,6 +215,23 @@ pub fn endpoint_channel(
     address: &str,
     tls: Option<&ClientTls>,
 ) -> Result<Channel, tonic::transport::Error> {
+    endpoint_channel_for_peer(address, tls, false)
+}
+
+/// Dial an already-resolved internal owner. Only the explicitly provisioned
+/// plaintext peers of this process can use a Unix socket.
+pub fn local_peer_channel(
+    address: &str,
+    tls: Option<&ClientTls>,
+) -> Result<Channel, tonic::transport::Error> {
+    endpoint_channel_for_peer(address, tls, true)
+}
+
+fn endpoint_channel_for_peer(
+    address: &str,
+    tls: Option<&ClientTls>,
+    use_local_peers: bool,
+) -> Result<Channel, tonic::transport::Error> {
     let uri = if address.contains("://") {
         address.to_owned()
     } else {
@@ -222,7 +239,7 @@ pub fn endpoint_channel(
     };
     let endpoint = Endpoint::from_shared(uri)?;
     Ok(match tls {
-        None => endpoint.connect_lazy(),
+        None => plaintext_channel(endpoint, use_local_peers),
         Some(tls) => {
             let tls = tls.clone();
             endpoint.connect_with_connector_lazy(tower::service_fn(move |uri| {
@@ -231,6 +248,67 @@ pub fn endpoint_channel(
             }))
         }
     })
+}
+
+/// Keep the Endpoint's origin, connection settings and lazy channel behavior.
+pub fn plaintext_channel(endpoint: Endpoint, use_local_peers: bool) -> Channel {
+    #[cfg(unix)]
+    if use_local_peers && endpoint.uri().scheme_str() == Some("http") {
+        if let Some(authority) = endpoint.uri().authority() {
+            if let Some(path) = unix_peer_path(authority.as_str()) {
+                return endpoint.connect_with_connector_lazy(tower::service_fn(move |uri: Uri| async move {
+                    let stream = tokio::net::UnixStream::connect(path).await?;
+                    tracing::info!(peer = %uri, socket = %path.display(), "connected internal gRPC Unix stream");
+                    Ok::<_, io::Error>(TokioIo::new(stream))
+                }));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = use_local_peers;
+    endpoint.connect_lazy()
+}
+
+#[cfg(unix)]
+fn unix_peer_path(address: &str) -> Option<&'static std::path::Path> {
+    use std::{collections::HashMap, path::PathBuf, sync::LazyLock};
+
+    static PEERS: LazyLock<HashMap<String, PathBuf>> = LazyLock::new(|| {
+        match std::env::var("CADENCE_EXPERIMENT_UNIX_GRPC_PEERS") {
+            Ok(value) => serde_json::from_str(&value)
+                .expect("CADENCE_EXPERIMENT_UNIX_GRPC_PEERS must map exact gRPC authorities to socket paths"),
+            Err(std::env::VarError::NotPresent) => HashMap::new(),
+            Err(error) => panic!("invalid CADENCE_EXPERIMENT_UNIX_GRPC_PEERS: {error}"),
+        }
+    });
+    PEERS.get(address).map(PathBuf::as_path)
+}
+
+/// The provisioner creates a private directory and owns stale socket cleanup.
+/// Bind an additional listener only for an explicitly listed plaintext endpoint.
+#[cfg(unix)]
+pub fn unix_peer_listener(
+    tcp_address: std::net::SocketAddr,
+    tls_enabled: bool,
+) -> anyhow::Result<Option<tokio_stream::wrappers::UnixListenerStream>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if tls_enabled {
+        return Ok(None);
+    }
+    let Some(path) = unix_peer_path(&tcp_address.to_string()) else {
+        return Ok(None);
+    };
+    anyhow::ensure!(path.is_absolute(), "Unix gRPC socket path must be absolute");
+    let parent = path.parent().context("Unix gRPC socket has no parent")?;
+    anyhow::ensure!(
+        parent.metadata()?.permissions().mode() & 0o077 == 0,
+        "Unix gRPC socket directory must be private: {}",
+        parent.display()
+    );
+    let listener = tokio::net::UnixListener::bind(path)
+        .with_context(|| format!("bind internal gRPC socket {}", path.display()))?;
+    Ok(Some(tokio_stream::wrappers::UnixListenerStream::new(listener)))
 }
 
 /// Build the tonic server, applying TLS when configured.

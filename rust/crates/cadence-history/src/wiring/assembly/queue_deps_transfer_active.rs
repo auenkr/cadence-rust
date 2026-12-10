@@ -774,7 +774,7 @@ impl TransferActiveDepsImpl {
                 owner.address
             ))));
         }
-        let channel = cadence_service_core::grpc_tls::endpoint_channel(
+        let channel = cadence_service_core::grpc_tls::local_peer_channel(
             &owner.grpc_address,
             crate::client_tls::history_client_tls().as_ref(),
         )

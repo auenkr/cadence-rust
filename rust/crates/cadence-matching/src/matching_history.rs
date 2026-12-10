@@ -293,7 +293,7 @@ impl MatchingHistoryClient {
                 None => {
                     let channels = (0..HISTORY_CHANNELS_PER_PEER)
                         .map(|_| {
-                            crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref())
+                            crate::grpc_tls::local_peer_channel(peer, self.tls.as_ref())
                                 .map(Arc::new)
                                 .map_err(|error| {
                                     Status::unavailable(format!(

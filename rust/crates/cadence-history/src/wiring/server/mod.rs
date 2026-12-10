@@ -105,6 +105,11 @@ impl HistoryServer {
         };
         let thrift_addr = thrift.local_addr()?;
         let grpc_addr = grpc_listener.local_addr()?;
+        #[cfg(unix)]
+        let unix = cadence_service_core::grpc_tls::unix_peer_listener(
+            grpc_addr,
+            cfg.grpc_tls.is_some() || cfg.grpc_tls_custom.is_some(),
+        )?;
         let (stop, rx) = watch::channel(false);
         handler.start();
         let t1 = tokio::spawn(tchannel::serve(thrift, state.clone(), rx.clone()));
@@ -114,6 +119,8 @@ impl HistoryServer {
             rx,
             cfg.grpc_tls.clone(),
             cfg.grpc_tls_custom.clone(),
+            #[cfg(unix)]
+            unix,
         ));
         Ok(RunningServer {
             thrift_addr,

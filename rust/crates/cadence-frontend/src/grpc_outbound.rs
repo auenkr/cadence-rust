@@ -112,6 +112,7 @@ pub struct GrpcOutbound {
     enabled: Arc<dyn Fn() -> bool + Send + Sync>,
     history_port: u16,
     matching_port: u16,
+    use_local_peers: bool,
     channels: Arc<Mutex<HashMap<String, Channel>>>,
 }
 
@@ -142,8 +143,14 @@ impl GrpcOutbound {
             enabled,
             history_port,
             matching_port,
+            use_local_peers: false,
             channels: Default::default(),
         }
+    }
+
+    pub(crate) fn with_local_peers(mut self, enabled: bool) -> Self {
+        self.use_local_peers = enabled;
+        self
     }
 
     pub fn transport(&self) -> OutboundTransport {
@@ -194,8 +201,8 @@ impl GrpcOutbound {
         let port: u16 = port
             .parse()
             .map_err(|_| internal(format!("invalid gRPC port in {addr}")))?;
-        let channel =
-            crate::history_client::connect(host, port).map_err(|e| internal(e.to_string()))?;
+        let channel = crate::history_client::connect_for_peer(host, port, self.use_local_peers)
+            .map_err(|e| internal(e.to_string()))?;
         channels.insert(addr.to_owned(), channel.clone());
         Ok(channel)
     }

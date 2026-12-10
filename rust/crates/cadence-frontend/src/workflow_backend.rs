@@ -1376,6 +1376,12 @@ pub fn build_workflow_api(
             .filter(|p| *p != 0)
             .unwrap_or(default)
     };
+    let plaintext_peers = ["history", "matching"].into_iter().all(|role| {
+        !ctx.config
+            .services
+            .get(role)
+            .is_some_and(|service| service.rpc.tls.enabled)
+    });
     let grpc_outbound = crate::grpc_outbound::GrpcOutbound::new(
         {
             let overlay = ctx.state.admin.dynamic_config.clone();
@@ -1393,7 +1399,8 @@ pub fn build_workflow_api(
         },
         grpc_port("history", "CADENCE_HISTORY_GRPC_PORT", 7834),
         grpc_port("matching", "CADENCE_MATCHING_GRPC_PORT", 7835),
-    );
+    )
+    .with_local_peers(plaintext_peers);
     println!(
         "Cadence frontend outbound transport to History/Matching: {:?} (system.enableGRPCOutbound)",
         grpc_outbound.transport()
