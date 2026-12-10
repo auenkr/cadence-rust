@@ -1351,7 +1351,7 @@ impl crate::handler_workflow::DecisionResultLimitPolicy for DynamicDecisionResul
 
 /// Build the production WorkflowService for the Frontend launcher.
 pub fn build_workflow_api(
-    ctx: cadence_matching::launcher::FrontendHookContext,
+    mut ctx: cadence_matching::launcher::FrontendHookContext,
 ) -> anyhow::Result<cadence_service_core::workflow_api::SharedWorkflowApi> {
     let history = service_addr(
         &ctx.config,
@@ -1394,7 +1394,7 @@ pub fn build_workflow_api(
         grpc_port("history", "CADENCE_HISTORY_GRPC_PORT", 7834),
         grpc_port("matching", "CADENCE_MATCHING_GRPC_PORT", 7835),
     )
-    .with_local_matching(ctx.local_matching);
+    .with_local_matching(ctx.local_matching.take());
     println!(
         "Cadence frontend outbound transport to History/Matching: {:?} (system.enableGRPCOutbound)",
         grpc_outbound.transport()
