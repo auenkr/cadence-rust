@@ -23,9 +23,11 @@ The benchmark borrows the durable SQLite control/candidate workflow and the SIGK
 | [48510960820](https://github.com/auenkr/cadence-rust/actions/runs/48510960820) | `2362c942596f342ff82728de2f6174580c4ac62a` | Go → Rust → Go History with shared MySQL persistence and SDK runs | Success |
 | [48511350527](https://github.com/auenkr/cadence-rust/actions/runs/48511350527) | `90d46b828f5420019934a3275cba14a891ea7396` | Initial codec measurement and hosted formatting | Formatting passed. Codec benchmark compilation failed. |
 | [48511737976](https://github.com/auenkr/cadence-rust/actions/runs/48511737976) | `f6d74a5db1363be1f2e37fe92e62d2e0ee2d3af5` | Codec CPU and formatting after correcting test and benchmark imports | Success |
-| [48511737711](https://github.com/auenkr/cadence-rust/actions/runs/48511737711) | `f6d74a5db1363be1f2e37fe92e62d2e0ee2d3af5` | Formatting, uncached Clippy, and then workspace tests on corrected checks | Pending |
+| [48511737711](https://github.com/auenkr/cadence-rust/actions/runs/48511737711) | `f6d74a5db1363be1f2e37fe92e62d2e0ee2d3af5` | Formatting, uncached Clippy, and then workspace tests on corrected checks | Success |
 
 The echo run predates the hosted formatting commit and contains the same encoder logic. The test import correction at `f6d74a5db` only affects test and benchmark code. The codec benchmark compares the old generic event writer, the streaming writer, and the shared decoder. It checks byte equality before timing. Its single-thread scheduler-runtime measurement covers three- and seven-event completion batches with 1 KiB result payloads and four alternating pairs. These are representative codec costs. Production call frequencies and representation sizes determine their effect on History CPU.
+
+The fresh workspace run used a dedicated runner target with the cache disabled. Clippy with warnings denied exited 0, followed by workspace tests with 4,093 passed, zero failed, and 45 ignored. The exact-byte streaming regression and Go ThriftRW blob fixtures both passed. The subsequent integration checks also passed. [Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48511737711/artifacts/16387209548)
 
 ## Batch measurements
 
