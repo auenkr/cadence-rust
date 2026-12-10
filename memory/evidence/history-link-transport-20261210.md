@@ -25,3 +25,14 @@ After downloading an artifact, run the paired reducer on its `paired-benchmark` 
 python3 memory/evidence/history-link-transport-summarize.py PROFILE/paired-benchmark unprofiled profiled
 python3 memory/evidence/history-link-transport-summarize.py RELEASE/paired-benchmark control candidate
 ```
+
+## Routing and recovery checks
+
+The cache keys on the gRPC endpoint returned by the resolver. Resolving the workflow key takes a current membership snapshot before every operation attempt. A typed `ShardOwnershipLostError` resolves the new owner's named endpoint from a fresh snapshot within the same deadline. The selected address then goes through the same cache lookup as the initial peer. The scope is the gRPC connector. Request metadata, message limits, error classification and the caller deadline around the queued RPC are applied outside its lock. Tonic 0.12.3 shares its transport buffer across channel clones and rebuilds the connection when the previous connection stops being ready. Multiplexing shares flow control and outage impact across the peer's requests, so the unit and mixed-SDK recovery tests exercise different parts of the behavior.
+
+The recovery branch adds a test-only extension to the two-peer typed redirect fixture. It checks accepted sockets for both the redirecting peer and the owner across calls from a client and its clone. It then shuts the owner down, binds a different test server to the same endpoint, and checks that the same client returns the new owner's response and reuses its new socket. The mixed gate separately uses SIGKILL on a Go History host during SDK execution. The fixture does not change the candidate binary logic qualified at `abd777def`.
+
+| Supplemental check | Source | Hosted run | Status |
+| --- | --- | --- | --- |
+| Extended redirect/reconnect fixture, first pass | `f9878f37786b309aa5ac91673f92a0ace51fae61` | [48537802045](https://github.com/auenkr/cadence-rust/actions/runs/48537802045) | Hosted formatting requested two call-chain wraps. Clippy and tests did not start. |
+| Extended redirect/reconnect fixture, hosted formatting applied | `ec6f8b4ff` | [48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) | Dispatched for `cadence-matching`. |
