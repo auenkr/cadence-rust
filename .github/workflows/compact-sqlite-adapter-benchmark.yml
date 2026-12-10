@@ -1,0 +1,164 @@
+name: Compact SQLite adapter benchmark
+
+on:
+  push:
+    branches: [t3/sqlite-adapter-compact]
+    paths:
+      - .github/workflows/compact-sqlite-adapter-benchmark.yml
+      - evals/e2e/frontend-gate/benchmark/**
+      - evals/benchmark/paired/**
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: compact-sqlite-adapter-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CONTROL_RUN: '48495313431'
+      CONTROL_SOURCE: 14fce2a342f0d6f0cf89b336172a2a17001b48c6
+      CONTROL_ELF: 38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db
+      CONTROL_ARCHIVE: e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8
+      CANDIDATE_RUN: '48523451292'
+      CANDIDATE_SOURCE: 9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+      ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Verify the source delta and build the shared SDK driver
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
+          test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
+          test "$(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)" = rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+          git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
+          (
+            cd evals/e2e/frontend-gate
+            gofmt -w benchmark/main.go
+            go vet ./benchmark
+            go build -trimpath -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark
+          )
+          (cd go && go build -p 2 -ldflags='-s -w' -o ../out/cadence-cli ./cmd/tools/cli)
+          sha256sum out/{cadence-benchmark,cadence-cli} > out/drivers.sha256
+          go version > out/go-version.txt
+          lscpu > out/cpu.txt
+          docker version > out/docker-version.txt
+      - name: Verify and load the shared runtime and schema tools
+        run: |
+          set -euo pipefail
+          docker pull "$TOOLS_IMAGE"
+          docker tag "$TOOLS_IMAGE" cadence-go:ci
+          docker build --target runtime-base --build-arg "GO_IMAGE=$TOOLS_IMAGE" \
+            --build-arg "ALPINE_IMAGE=$ALPINE_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            -f rust/Dockerfile -t cadence-benchmark-runtime:ci .
+          docker image inspect --format '{{.Id}} {{.Size}}' cadence-go:ci cadence-benchmark-runtime:ci > out/shared-images.txt
+          docker run --rm --entrypoint sh cadence-go:ci -ec '
+            sha256sum /usr/local/bin/cadence-sql-tool
+            for store in cadence visibility; do
+              test -d /etc/cadence/schema/sqlite/"$store"/versioned
+              find /etc/cadence/schema/sqlite/"$store"/versioned -type f | sort | xargs sha256sum
+            done
+          ' > out/schema-tools.sha256
+      - name: Fetch the two verified compact packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          timeout 3000 bash -c '
+            until gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/rust"; do
+              state=$(gh run view "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion --jq ".status + \"/\" + .conclusion")
+              [[ "$state" != completed/* ]] || exit 1
+              sleep 60
+            done
+          '
+          gh run download "$CONTROL_RUN" --repo "$GITHUB_REPOSITORY" \
+            -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/control"
+          for arm in control rust; do
+            run=$CONTROL_RUN
+            source=$CONTROL_SOURCE
+            if [[ "$arm" == rust ]]; then run=$CANDIDATE_RUN; source=$CANDIDATE_SOURCE; fi
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > "out/$arm-package-run.json"
+            test "$(jq -r .headSha "out/$arm-package-run.json")" = "$source"
+            package="$RUNNER_TEMP/$arm/compact-relr-package-evidence-sqlite-only"
+            test "$(head -1 "$package/source.txt")" = "$source"
+            grep -Fqx 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind' "$package/source.txt"
+            cp "$package/"{source.txt,sizes.txt,binaries.sha256} "$RUNNER_TEMP/$arm/"
+          done
+      - name: Assemble identical runtime images around the two archives
+        run: |
+          set -euo pipefail
+          for arm in control rust; do
+            dir="$RUNNER_TEMP/$arm"
+            archive="$dir/cadence-compact-relr-linux-amd64/cadence-compact-relr-linux-amd64.tar.xz"
+            readarray -t sums < "$dir/binaries.sha256"
+            elf_sha="${sums[0]%% *}"
+            archive_sha="${sums[1]%% *}"
+            if [[ "$arm" == control ]]; then
+              test "$elf_sha" = "$CONTROL_ELF"
+              test "$archive_sha" = "$CONTROL_ARCHIVE"
+            fi
+            printf '%s  %s\n' "$archive_sha" "$archive" | sha256sum -c
+            image=cadence-$arm:ci
+            docker build -t "$image" -f - "$(dirname "$archive")" <<'DOCKER'
+          FROM cadence-benchmark-runtime:ci
+          ADD --chown=1000:1000 cadence-compact-relr-linux-amd64.tar.xz /usr/local/bin/
+          USER cadence
+          DOCKER
+            docker image inspect --format '{{.Id}} {{.Size}}' "$image" > "out/$arm-image.txt"
+            docker run --rm --entrypoint sh "$image" -ec '
+              cd /usr/local/bin
+              for role in cadence-server-real cadence-history cadence-worker; do
+                test cadence-server-real -ef "$role"
+                printf "%s  %s\n" "$1" "$role" | sha256sum -c >&2
+              done
+              sha256sum /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker
+              stat -c "installed_elf_bytes=%s" cadence-server-real >&2
+            ' check "$elf_sha" > "out/$arm-binary.sha256"
+            cp "$dir/source.txt" "out/$arm-package-source.txt"
+            cp "$dir/sizes.txt" "out/$arm-package-sizes.txt"
+            cp "$dir/binaries.sha256" "out/$arm-package.sha256"
+          done
+          test "$(head -1 out/control-binary.sha256)" != "$(head -1 out/rust-binary.sha256)"
+      - name: Run the durable SQLite smoke and four alternating echo pairs
+        env:
+          MYSQL_ARGS: none
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          findmnt -T "$TMPDIR" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/sqlite-filesystem.txt
+          filesystem=$(findmnt -T "$TMPDIR" -n -o FSTYPE)
+          [[ "$filesystem" != tmpfs && "$filesystem" != ramfs ]]
+          benchmark=(python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py
+            --database sqlite-compare --control-image cadence-control:ci --rust-services all
+            --low-end-sql --shape echo --payload-bytes 1024)
+          "${benchmark[@]}" --requests 20 --warmup 5 --concurrency 4 --repetitions 1 --output-dir out/sql-preflight
+          status=0
+          "${benchmark[@]}" --requests 6000 --warmup 200 --concurrency 128 --repetitions 4 \
+            2>&1 | tee out/paired-runner.log || status=$?
+          echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-sqlite-adapter-benchmark
+          path: |
+            out/
+            !out/cadence-benchmark
+            !out/cadence-cli
+          retention-days: 3
