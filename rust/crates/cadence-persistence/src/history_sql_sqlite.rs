@@ -378,6 +378,61 @@ impl SqlTx for SqliteTx<'_> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn cancelled_sqlite_reads_preserve_executor_admission() {
+        use std::{
+            future::{poll_fn, Future},
+            task::Poll,
+        };
+
+        let executor = Arc::new(SqliteReadExecutor::start().unwrap());
+        let reader = executor.clone();
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let first = tokio::spawn(async move {
+            reader
+                .read(move || {
+                    started.send(()).unwrap();
+                    released.recv().map_err(internal)
+                })
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), running)
+            .await
+            .unwrap()
+            .unwrap();
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+
+        let (run_cancelled, cancelled_ran) = std::sync::mpsc::channel();
+        {
+            let mut waiting = std::pin::pin!(executor.read(move || {
+                run_cancelled.send(()).map_err(internal)
+            }));
+            poll_fn(|cx| {
+                assert!(waiting.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+        }
+
+        release.send(()).unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            executor.read(|| {
+                assert_eq!(std::thread::current().name(), Some("history-sqlite-read"));
+                Ok(())
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            cancelled_ran.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
+    }
+
     #[test]
     fn rewrites_match_go_sqlite_overrides() {
         assert_eq!(
