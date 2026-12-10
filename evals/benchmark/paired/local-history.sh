@@ -248,9 +248,29 @@ run_profiler() {
     pid=$(awk '$2 == "/binaries/cadence-server" { print $1 }' "$cell/initial-processes.txt")
     test -n "$pid"
     until [[ -e "$prefix.start" || -e "$prefix.end" ]]; do sleep 0.1; done
-    sudo perf record -q -F 199 -e cpu-clock -p "$pid" --call-graph fp -o "$data/perf.data" -- \
-        sudo perf stat -e task-clock,context-switches,cpu-migrations -p "$pid" -o "$cell/perf-stat.txt" -- \
-        bash -c 'until [[ -e "$1" ]]; do sleep 0.2; done' waiter "$prefix.end"
+    # Explicitly signal both attached recorders at the SDK end marker.
+    # With both a PID and a command, perf may continue waiting on the PID
+    # after the command exits on hosted kernels.
+    sudo bash -euc '
+        pid=$1 data=$2 stat_output=$3 end=$4
+        export LC_ALL=C
+        perf record -q -F 199 -e cpu-clock -p "$pid" --call-graph fp -o "$data" &
+        recorder=$!
+        perf stat -e task-clock,context-switches,cpu-migrations -p "$pid" -o "$stat_output" &
+        statistics=$!
+        stop_recorders() {
+            kill -INT "$recorder" "$statistics" 2>/dev/null || true
+            for child in "$recorder" "$statistics"; do
+                status=0
+                wait "$child" || status=$?
+                if (( status != 0 && status != 130 )); then return "$status"; fi
+            done
+        }
+        trap stop_recorders EXIT
+        limit=$((SECONDS + 120))
+        while [[ ! -e "$end" ]] && (( SECONDS < limit )); do sleep 0.1; done
+        test -e "$end"
+    ' profiler "$pid" "$data/perf.data" "$cell/perf-stat.txt" "$prefix.end"
     sudo perf report --stdio --no-children -i "$data/perf.data" > "$cell/perf.txt"
     sudo perf script -i "$data/perf.data" | gzip > "$cell/perf-stacks.txt.gz"
     sudo rm -f "$data/perf.data"
