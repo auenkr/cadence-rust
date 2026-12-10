@@ -38,16 +38,27 @@ per-method entry counters via SIGUSR1 outside the measured interval.
 | --- | --- | --- | --- |
 | [48609143032](https://github.com/auenkr/cadence-rust/actions/runs/48609143032) | `9ae22e61c` | Co-launch checkpoint | Formatting failed before compilation |
 | [48610036800](https://github.com/auenkr/cadence-rust/actions/runs/48610036800) | `b883569d6` | Hosted formatting patch | Passed and applied |
-| [48610616907](https://github.com/auenkr/cadence-rust/actions/runs/48610616907) | `a4384688f` | Fresh workspace Clippy and tests | Dispatched |
-| [48610666119](https://github.com/auenkr/cadence-rust/actions/runs/48610666119) | `193a9887d` | First benchmark attempt | Superseded by corrected Worker feature selection |
+| [48610616907](https://github.com/auenkr/cadence-rust/actions/runs/48610616907) | `a4384688f` | Fresh workspace Clippy and tests | Clippy rejected a retry-function doc comment attached to a macro |
+| [48610666119](https://github.com/auenkr/cadence-rust/actions/runs/48610666119) | `193a9887d` | First benchmark attempt | Cancelled when superseded by corrected Worker feature selection |
 | [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads, diagnostic pair and same-file SIGKILL | Dispatched |
 | [48610925485](https://github.com/auenkr/cadence-rust/actions/runs/48610925485) | `b680e4983` | Go History remote churn | Checkout treated the abbreviated SHA as a branch name |
-| [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | Dispatched |
+| [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | 312 checks passed |
+| [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Clippy passed, tests dispatched |
+| [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | Dispatched |
 
-The release and fresh workspace runs use the same Rust tree. The mixed gate
+The release build and the first workspace run use Rust tree
+`7671d08796bbdb5468118878519b7fd1114056a0`. The workspace retry moves
+the retry function doc comment without changing executable code. The mixed gate
 exercises the supported remote Go History route with the co-location
 environment disabled. It does not qualify a single cluster containing both
 a live local History owner and a live remote Go History owner.
+
+The first completed mixed gate ran 1,172 SDK workflows during History
+churn and passed all 312 checks. Its built Rust executable SHA-256 was
+`66fc82afbeac1ef1bf86dd94c3ccde32e32fb644389f35a19374713d35dd6ebf`.
+The repeat records live executable SHA-256s through `/proc` before and
+after the SDK exercises Go History and Rust Frontend restart.
+[Mixed artifact, ZIP SHA-256 `d8e5ed2b97f4b231a7fcf95da8d20a71f44cbc086258acbd6fac8f92747e8f61`](https://github.com/auenkr/cadence-rust/actions/runs/48611178760/artifacts/16435294833)
 
 ## Reproduction
 
