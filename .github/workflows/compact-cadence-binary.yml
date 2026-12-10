@@ -1,0 +1,89 @@
+name: Compact Cadence binary
+
+on:
+  push:
+    branches: [t3/compact-cadence-binary]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-cadence-binary-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the size-optimized executable and image
+        run: |
+          mkdir -p out/compact
+          git rev-parse HEAD > out/compact/source.txt
+          sha256sum rust/Cargo.lock >> out/compact/source.txt
+          docker build --target compact --platform linux/amd64 -f rust/Dockerfile \
+            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            -t cadence-compact-base:ci . 2>&1 | tee out/compact/build.log
+          docker build --build-arg RUST_IMAGE=cadence-compact-base:ci \
+            -f rust/docker/Dockerfile.auto-setup -t cadence-compact:ci .
+      - name: Verify all roles and measure the executable and archive
+        run: |
+          docker run --rm --entrypoint sh cadence-compact:ci -ec '
+            cd /usr/local/bin
+            inode=$(stat -c %i cadence-server-real)
+            test "$inode" = "$(stat -c %i cadence-history)"
+            test "$inode" = "$(stat -c %i cadence-worker)"
+            sha256sum -c /etc/cadence/cadence-server.sha256
+            for role in cadence-server-real cadence-history cadence-worker; do
+              "./$role" --help >/dev/null
+            done
+            stat -c %s cadence-server-real
+          ' | tee out/compact/checks.txt
+          id=$(docker create cadence-compact:ci)
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          mkdir "$RUNNER_TEMP/compact"
+          docker cp "$id:/usr/local/bin/cadence-server-real" "$RUNNER_TEMP/compact/"
+          tarball="$RUNNER_TEMP/cadence-compact-linux-amd64.tar.xz"
+          (
+            cd "$RUNNER_TEMP/compact"
+            ln cadence-server-real cadence-history
+            ln cadence-server-real cadence-worker
+            tar --mtime=@0 --owner=0 --group=0 -cf - cadence-server-real cadence-history cadence-worker |
+              xz -T1 -6 > "$tarball"
+          )
+          tar -tvf "$tarball" > out/compact/archive.txt
+          sha256sum "$RUNNER_TEMP/compact/cadence-server-real" "$tarball" > out/compact/binaries.sha256
+          {
+            printf 'Unique Rust ELF bytes: '
+            stat -c %s "$RUNNER_TEMP/compact/cadence-server-real"
+            printf 'Compressed tool-free tar.xz bytes: '
+            stat -c %s "$tarball"
+          } | tee out/compact/sizes.txt "$GITHUB_STEP_SUMMARY"
+      - name: Run the packaged MySQL SDK smoke
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-compact:ci --mysql-only 2>&1 | tee out/compact/smoke.log
+      - uses: actions/upload-artifact@v5
+        with:
+          name: cadence-compact-linux-amd64
+          path: ${{ runner.temp }}/cadence-compact-linux-amd64.tar.xz
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-binary-evidence
+          path: out/compact/
+          retention-days: 3

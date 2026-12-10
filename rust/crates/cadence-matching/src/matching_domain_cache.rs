@@ -147,8 +147,9 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
         | MatchingDomainMetadataError::MySqlAsync(_)
         | MatchingDomainMetadataError::MySqlPool(_)
         | MatchingDomainMetadataError::Postgres(_)
-        | MatchingDomainMetadataError::Cassandra(_)
-        | MatchingDomainMetadataError::MongoDb(_) => true,
+        | MatchingDomainMetadataError::Cassandra(_) => true,
+        #[cfg(feature = "mongodb")]
+        MatchingDomainMetadataError::MongoDb(_) => true,
         _ => false,
     };
     let class = match &error {
@@ -165,6 +166,7 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
     }
 }
 
+#[cfg(feature = "mongodb")]
 impl DomainMetadataSource for cadence_persistence::mongodb::MongoDomainStore {
     fn metadata_version(&self, _timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
         use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;

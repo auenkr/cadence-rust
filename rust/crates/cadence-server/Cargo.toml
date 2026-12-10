@@ -9,10 +9,14 @@ name = "cadence-server"
 path = "src/main.rs"
 
 [features]
-default = []
-dynamodb = ["cadence-matching/dynamodb"]
+default = ["mongodb"]
+mongodb = ["cadence-frontend/mongodb", "cadence-service-core/mongodb", "cadence-matching/mongodb", "cadence-persistence/mongodb", "cadence-history?/mongodb", "cadence-worker?/mongodb"]
+dynamodb = ["cadence-matching/dynamodb", "cadence-history?/dynamodb", "cadence-worker?/dynamodb"]
 jemalloc-default = ["dep:tikv-jemallocator"]
 system-allocator = []
+combined-history = ["dep:cadence-history", "jemalloc-default", "cadence-history/jemalloc-default"]
+compact-roles = ["combined-history", "dep:cadence-worker"]
+sqlite-only-startup = ["compact-roles", "cadence-matching/sqlite-only-startup"]
 system-heap-profile = ["dep:backtrace", "system-allocator"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jemalloc-ctl"]
 
@@ -20,13 +24,15 @@ heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jem
 backtrace = { version = "0.3", optional = true }
 tikv-jemallocator = { version = "0.6", features = ["background_threads"], optional = true }
 tikv-jemalloc-ctl = { version = "0.6", features = ["stats"], optional = true }
-cadence-frontend = { path = "../cadence-frontend" }
-cadence-service-core = { path = "../cadence-service-core" }
-cadence-matching = { path = "../cadence-matching" }
+cadence-frontend = { path = "../cadence-frontend", default-features = false }
+cadence-history = { path = "../cadence-history", default-features = false, optional = true }
+cadence-service-core = { path = "../cadence-service-core", default-features = false }
+cadence-worker = { path = "../cadence-worker", default-features = false, optional = true }
+cadence-matching = { path = "../cadence-matching", default-features = false }
 async-trait = "0.1"
 cadence-api = { path = "../cadence-api" }
 cadence-common = { path = "../cadence-common" }
-cadence-persistence = { path = "../cadence-persistence" }
+cadence-persistence = { path = "../cadence-persistence", default-features = false }
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 cadence-thrift = { path = "../cadence-thrift" }
 cadence-proto = { path = "../cadence-proto" }

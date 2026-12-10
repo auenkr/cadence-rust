@@ -8,17 +8,21 @@ license.workspace = true
 name = "cadence-frontend"
 path = "src/main.rs"
 
+[features]
+default = ["mongodb"]
+mongodb = ["cadence-persistence/mongodb", "cadence-matching/mongodb", "cadence-service-core/mongodb", "cadence-worker/mongodb"]
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
 cadence-api = { path = "../cadence-api" }
 cadence-common = { path = "../cadence-common" }
-cadence-matching = { path = "../cadence-matching" }
-cadence-service-core = { path = "../cadence-service-core" }
+cadence-matching = { path = "../cadence-matching", default-features = false }
+cadence-service-core = { path = "../cadence-service-core", default-features = false }
 cadence-proto = { path = "../cadence-proto" }
-cadence-persistence = { path = "../cadence-persistence" }
+cadence-persistence = { path = "../cadence-persistence", default-features = false }
 cadence-thrift = { path = "../cadence-thrift" }
-cadence-worker = { path = "../cadence-worker" }
+cadence-worker = { path = "../cadence-worker", default-features = false }
 chrono = "0.4"
 crc32fast = "1"
 jmespath = "0.3"

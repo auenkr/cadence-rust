@@ -357,11 +357,18 @@ pub fn start(
         .as_ref()
         .map(|dynamo| dynamo.semaphores.clone())
         .or_else(|| {
-            stores
-                .raw
-                .history_mongodb
-                .as_ref()
-                .map(|mongo| mongo.semaphores.clone() as Arc<dyn SemaphorePersistence>)
+            #[cfg(feature = "mongodb")]
+            {
+                stores
+                    .raw
+                    .history_mongodb
+                    .as_ref()
+                    .map(|mongo| mongo.semaphores.clone() as Arc<dyn SemaphorePersistence>)
+            }
+            #[cfg(not(feature = "mongodb"))]
+            {
+                None
+            }
         })
         .or_else(|| {
             stores

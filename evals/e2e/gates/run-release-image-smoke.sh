@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image=${1:?usage: run-release-image-smoke.sh IMAGE}
+image=${1:?usage: run-release-image-smoke.sh IMAGE [--mysql-only]}
+case ${2:-} in
+  ""|--mysql-only) ;;
+  *) echo 'usage: run-release-image-smoke.sh IMAGE [--mysql-only]' >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 cleanup() {
   status=$?
@@ -40,10 +44,16 @@ smoke() {
   printf '%s\n' "$processes"
   for service in frontend matching history worker; do
     grep -Fq -- "--services=$service" <<< "$processes"
+    if [[ -n ${COMPACT_ELF_SHA:-} ]]; then
+      pid=$(awk -v role="--services=$service" '$2 ~ /cadence-(server-real|history|worker)$/ && $NF == role { print $1 }' <<< "$processes")
+      [[ "$pid" =~ ^[0-9]+$ ]]
+      printf '%s  /proc/%s/exe\n' "$COMPACT_ELF_SHA" "$pid" | sudo -n sha256sum -c
+    fi
   done
   timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
     -output "$work/$backend.json"
   jq -e '.successful == 1 and .failed == 0' "$work/$backend.json"
+  jq -c '{transport, warmup, successful, failed, errors}' "$work/$backend.json"
   printf -- '- %s release image passed the Go SDK echo workflow.\n' "$backend" >> "$GITHUB_STEP_SUMMARY"
   docker rm -f cadence db
 }
@@ -53,6 +63,9 @@ docker run -d --name db --network release-smoke \
   --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
   -e MYSQL_ROOT_PASSWORD=root mysql:8.0
 smoke MySQL -e DB=mysql -e MYSQL_SEEDS=db -e MYSQL_USER=root -e MYSQL_PWD=root
+if [[ ${2:-} == --mysql-only ]]; then
+  exit 0
+fi
 
 # Use the usual template for listeners and membership, and substitute the native datastore.
 {

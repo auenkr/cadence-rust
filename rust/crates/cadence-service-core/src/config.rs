@@ -556,14 +556,22 @@ impl ConfigStoreClientConfig {
         let Some(nosql) = persistence.mongodb_config_store(&self.datastore)? else {
             return Ok(None);
         };
-        let db = cadence_persistence::mongodb::MongoDb::connect(
-            &nosql.hosts,
-            nosql.port,
-            &nosql.user,
-            &nosql.password,
-            &nosql.keyspace,
-        )?;
-        Ok(Some(db.config_bindings()?))
+        #[cfg(feature = "mongodb")]
+        {
+            let db = cadence_persistence::mongodb::MongoDb::connect(
+                &nosql.hosts,
+                nosql.port,
+                &nosql.user,
+                &nosql.password,
+                &nosql.keyspace,
+            )?;
+            Ok(Some(db.config_bindings()?))
+        }
+        #[cfg(not(feature = "mongodb"))]
+        {
+            let _ = nosql;
+            Err(MongoDatastoreError::Disabled("dynamic config store".into()).into())
+        }
     }
 }
 
@@ -1039,7 +1047,62 @@ impl PersistenceConfig {
         Ok(Some(config))
     }
 
+    pub fn validate_sqlite_only_startup(&self) -> anyhow::Result<()> {
+        #[cfg(feature = "sqlite-only-startup")]
+        {
+            anyhow::ensure!(
+                self.matching_queue_dynamodb.is_none() && self.history_execution_dynamodb.is_none(),
+                "SQLite-only package does not support DynamoDB persistence overrides"
+            );
+            anyhow::ensure!(
+                self.advanced_visibility_store.is_empty(),
+                "SQLite-only package does not support advancedVisibilityStore"
+            );
+            for (role, name) in [
+                ("defaultStore", &self.default_store),
+                ("visibilityStore", &self.visibility_store),
+            ] {
+                if let Some(store) = self.datastores.get(name) {
+                    let backend = store
+                        .sql
+                        .as_ref()
+                        .map(|sql| sql.plugin_name.as_str())
+                        .or_else(|| store.nosql.as_ref().map(|nosql| nosql.plugin_name.as_str()))
+                        .or_else(|| store.cassandra.as_ref().map(|_| "cassandra"))
+                        .unwrap_or("non-SQLite");
+                    anyhow::ensure!(
+                        backend == "sqlite"
+                            && store.nosql.is_none()
+                            && store.sharded_nosql.is_none()
+                            && store.cassandra.is_none()
+                            && store.elasticsearch.is_none()
+                            && store.pinot.is_none(),
+                        "SQLite-only package does not support persistence.{role} {name:?} backend {backend:?}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
+        #[cfg(not(feature = "mongodb"))]
+        for (role, name) in [
+            ("defaultStore", &self.default_store),
+            ("visibilityStore", &self.visibility_store),
+            ("advancedVisibilityStore", &self.advanced_visibility_store),
+        ] {
+            if self
+                .datastores
+                .get(name)
+                .and_then(|store| store.nosql.as_ref())
+                .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+            {
+                return Err(MongoDatastoreError::Disabled(format!(
+                    "persistence.{role} {name:?}"
+                )));
+            }
+        }
         if self
             .datastores
             .get(&self.advanced_visibility_store)
@@ -1100,6 +1163,17 @@ impl PersistenceConfig {
             return Ok(None);
         }
         self.validate_mongodb_roles()?;
+        #[cfg(not(feature = "mongodb"))]
+        if self
+            .datastores
+            .get(name)
+            .and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+        {
+            return Err(MongoDatastoreError::Disabled(format!(
+                "dynamicconfig.configstore.datastore {name:?}"
+            )));
+        }
         if name == self.visibility_store || name == self.default_store {
             return Err(MongoDatastoreError::InvalidConfigStore(name.into()));
         }
@@ -1267,6 +1341,8 @@ pub enum PersistenceStoreRole {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MongoDatastoreError {
+    #[error("{0} uses the MongoDB backend, which this build was compiled without (cargo feature `mongodb`); use a build with MongoDB support or choose another backend")]
+    Disabled(String),
     #[error("MongoDB datastore {store:?} does not support persistence.{role}")]
     UnsupportedRole { store: String, role: &'static str },
     #[error("dynamicconfig.configstore.datastore {0:?} is missing from persistence.datastores")]
@@ -1670,6 +1746,7 @@ impl Config {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
+        self.persistence.validate_sqlite_only_startup()?;
         self.persistence.validate_mongodb_roles()?;
         self.persistence.dynamodb_default_config()?;
         if self.dynamic_config.client == "configstore" {
@@ -1982,6 +2059,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "mongodb")]
     #[test]
     fn mongodb_is_only_selectable_as_a_dedicated_config_store() {
         let config = Config::from_yaml(
@@ -2030,6 +2108,57 @@ persistence:
                 role: "advancedVisibilityStore",
                 ..
             })
+        ));
+    }
+
+    #[cfg(not(feature = "mongodb"))]
+    #[test]
+    fn disabled_mongodb_backend_is_rejected_for_every_role() {
+        let config = Config::from_yaml(
+            r#"
+dynamicconfig:
+  client: configstore
+  configstore:
+    datastore: mongo
+persistence:
+  defaultStore: primary
+  visibilityStore: primary
+  datastores:
+    primary: {nosql: {pluginName: cassandra}}
+    mongo: {nosql: {pluginName: mongodb, keyspace: cadence}}
+"#,
+        )
+        .unwrap();
+        let mut persistence = config.persistence;
+        assert!(persistence.validate_mongodb_roles().is_ok());
+
+        let error = config
+            .dynamic_config
+            .config_store
+            .open_mongodb(&persistence)
+            .err()
+            .expect("a configured MongoDB config store must be rejected");
+        assert!(matches!(
+            error.downcast_ref::<MongoDatastoreError>(),
+            Some(MongoDatastoreError::Disabled(role)) if role == "dynamicconfig.configstore.datastore \"mongo\""
+        ));
+
+        persistence.default_store = "mongo".into();
+        assert!(matches!(
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.defaultStore \"mongo\""
+        ));
+        persistence.default_store = "primary".into();
+        persistence.visibility_store = "mongo".into();
+        assert!(matches!(
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.visibilityStore \"mongo\""
+        ));
+        persistence.visibility_store = "primary".into();
+        persistence.advanced_visibility_store = "mongo".into();
+        assert!(matches!(
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.advancedVisibilityStore \"mongo\""
         ));
     }
 
