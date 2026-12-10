@@ -98,6 +98,7 @@ def pinned_stack(stack, image, output):
 def probe():
     stack, clients = isolated_cpus()
     summary = []
+    failed_cells = []
     with pinned_stack(stack, "cadence-go:ci", OUT) as (compose, ids):
         paths = cgroup_paths(compose)
         for name, active_stack, active_clients, profile in (
@@ -141,11 +142,12 @@ def probe():
                     while not end.exists() and process.poll() is None and time.monotonic() < deadline:
                         time.sleep(.05)
                     after = stack_counters(paths)
-                    if process.wait(timeout=max(1, deadline - time.monotonic())):
-                        raise RuntimeError(f"{name} failed; see {log}")
+                    driver_status = process.wait(timeout=max(1, deadline - time.monotonic()))
                 finally:
                     if process.poll() is None:
                         process.kill()
+            if driver_status:
+                failed_cells.append(name)
             report = json.loads(output.read_text())
             cpu_ns = int(re.search(r"^measurement_cpu_ns=(\d+)$", log.read_text(), re.M).group(1))
             stack_delta = {svc: {key: value - before[svc][key] for key, value in stat.items()}
@@ -154,8 +156,10 @@ def probe():
             summary.append({
                 "name": name, "stack_affinity": stack_affinity, "client_affinity": affinity,
                 "elapsed_s": elapsed, "success": report["successful"], "failed": report["failed"],
+                "driver_exit": driver_status, "errors": report["errors"],
                 "completion_per_s": report["successful_workflows_per_second"], "latency_ms": report["latency_ms"],
-                "client_cpu_s": cpu_ns / 1e9, "client_cpu_ms_per_success": cpu_ns / 1e6 / report["successful"],
+                "client_cpu_s": cpu_ns / 1e9,
+                "client_cpu_ms_per_success": cpu_ns / 1e6 / report["successful"] if report["successful"] else None,
                 "client_cpu_fraction": cpu_ns / 1e9 / elapsed / len(active_clients),
                 "stack_cpu_fraction": sum(stat["usage_usec"] for stat in stack_delta.values())
                 / 1e6 / elapsed / len(active_stack), "stack_cpu_delta": stack_delta,
@@ -166,6 +170,8 @@ def probe():
                     with (OUT / f"{name}{mode.replace(' ', '')}.txt").open("w") as stream:
                         run(["go", "tool", "pprof", *mode.split(), str(OUT / "profiled"),
                              str(OUT / f"{name}.pprof")], stdout=stream)
+    if failed_cells:
+        raise RuntimeError("failed saturation cells: " + ", ".join(failed_cells))
 
 
 if __name__ == "__main__":
