@@ -409,6 +409,13 @@ impl TransferDependencies for TransferDepsImpl {
             activity_task_dispatch_info: None,
         });
         matching_metadata(&mut rpc);
+        crate::decision_trace!(
+            "audit_add_activity",
+            request.execution.workflow_id,
+            request.execution.run_id,
+            "sid={}",
+            request.schedule_id
+        );
         let response = client
             .add_activity_task(rpc)
             .await
