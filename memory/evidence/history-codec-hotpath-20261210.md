@@ -6,13 +6,13 @@ Each History append validates event IDs and versions before calling the version-
 
 The relevant mutable-state paths also build a generic Thrift struct for version histories and pending activity rows. The older mutable-state bridge copies buffered event bytes and decodes prior activity data twice on an upsert that overlays an existing row. Those paths are audit observations. The patch changes only event-batch encoding, which is shared by History append, replication batches, and buffered events.
 
-The benchmark borrows the durable SQLite control/candidate workflow and the SIGKILL/reopen gate from harness snapshot `39042c005`. The production SQLite adapter matches the pinned control. The paired harness measures the SDK outside the two CPUs reserved for Cadence and records cgroup deltas around SDK markers, process peak RSS through the end of each cell, and complete SDK results. All four Cadence roles run from the selected image in each cell. Comparisons use fresh disk-backed WAL databases and alternate control/candidate with candidate/control. Performance runs disable perf. A separate baseline diagnostic runs perf for both copies of the pinned baseline.
+The benchmark borrows the durable SQLite control/candidate workflow and the SIGKILL/reopen gate from harness snapshot `39042c005`. The production SQLite adapter matches the pinned control. The paired harness measures the SDK outside the two CPUs reserved for Cadence and records cgroup deltas around SDK markers, process peak RSS through the end of each cell, and complete SDK results. All four Cadence roles run from the selected image in each cell. Comparisons use fresh disk-backed WAL databases and alternate control/candidate with candidate/control. Performance runs disable perf. Attribution uses the existing stock History profile from the SQLite adapter experiment.
 
 ## Hosted runs
 
 | Run | Head | Parameters | Conclusion |
 | --- | --- | --- | --- |
-| [48510352484](https://github.com/auenkr/cadence-rust/actions/runs/48510352484) | `70c9ef14c4bda4f2b5c9e316eafcbcf8fd0b12d8` | Identical baseline twice, History perf, echo c128, 6,000 measured per cell | Pending |
+| [48510352484](https://github.com/auenkr/cadence-rust/actions/runs/48510352484) | `70c9ef14c4bda4f2b5c9e316eafcbcf8fd0b12d8` | Initial duplicate baseline profile | Cancelled after verifying equivalent stock profile |
 | [48510688354](https://github.com/auenkr/cadence-rust/actions/runs/48510688354) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Hosted Cargo fmt patch, applied at `d1902ca2a` | Success |
 | [48510688082](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Unprofiled echo c128, 2 × 6,000 per arm, 200 warmups per cell | Pending |
 | [48510961387](https://github.com/auenkr/cadence-rust/actions/runs/48510961387) | `2362c942596f342ff82728de2f6174580c4ac62a` | Unprofiled 10-activity SDK shape c128, 2 × 1,600 per arm, 80 warmups per cell | Pending |
