@@ -721,3 +721,16 @@ was rejected for runtime use. Its SIGKILL checks cover process loss,
 and the replay establishes no SDK throughput gain.
 [Replay and fault evidence](evidence/sqlite-write-batching-20261210.md) ·
 [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534124727/artifacts/16400517351)
+
+The separate Matching reader candidate skips blocking admission only
+after a fetched turn has no unread tasks. With identical Rust sources,
+fresh workspace CI at `f1194c531` and the corrected SQLite mixed gate
+at `d00750d04` passed. The gate confirmed recovery with the existing
+Go SDK and durable activity drain across three partitions after the
+Matching owner was killed. The standalone Matching binary SHA-256 was
+`a17b57238681c5d9009ded86008283f13648bb1f6d3767c516d7dffb462c8d4d`.
+The release performance comparisons are pending.
+[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48531234629) ·
+[Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48535076968/artifacts/16401515538) ·
+[Echo comparison](https://github.com/auenkr/cadence-rust/actions/runs/48531234647) ·
+[Activity comparison](https://github.com/auenkr/cadence-rust/actions/runs/48531234425)
