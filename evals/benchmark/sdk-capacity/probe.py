@@ -23,13 +23,15 @@ def capture(command):
 
 
 def wait(command, attempts, delay):
+    last_error = ""
     for _ in range(attempts):
         try:
-            run(command, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            run(command, timeout=10, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             return
-        except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            last_error = error.stdout
             time.sleep(delay)
-    raise RuntimeError(f"never ready: {command!r}")
+    raise RuntimeError(f"never ready: {command!r}: {last_error}")
 
 
 def cgroup_paths(compose):
@@ -67,8 +69,8 @@ def pinned_stack(stack, image, output):
         for svc in SERVICES if svc != "mysql") + f"  mysql:\n    cpuset: '{stack_spec}'\n")
     compose = ["docker", "compose", "-p", "sdk-capacity", "-f",
                "evals/e2e/docker-drop-in/docker-compose.split.yml", "-f", str(override)]
-    cli = compose + ["exec", "-T", "frontend", "cadence", "--address", "127.0.0.1:7933",
-                     "--domain", "benchmark", "domain"]
+    cli = compose + ["exec", "-T", "frontend", "cadence", "--address", "frontend:7833",
+                     "--transport", "grpc", "--domain", "benchmark", "domain"]
     try:
         run(compose + ["up", "-d"], timeout=480)
         wait(cli + ["register", "--rd", "1"], 60, 2)
