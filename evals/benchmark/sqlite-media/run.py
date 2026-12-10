@@ -423,6 +423,7 @@ def main():
     cpus = sorted(os.sched_getaffinity(0))
     if len(cpus) < 4:
         raise RuntimeError("need two shared service CPUs and at least two other CPUs for SDK and sampling")
+    os.sched_setaffinity(0, cpus[2:])
     args.out.mkdir(parents=True, exist_ok=True)
     summary = []
     with tempfile.TemporaryDirectory(prefix="sqlite-media-", dir=os.environ["RUNNER_TEMP"]) as work:

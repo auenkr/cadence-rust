@@ -9,6 +9,10 @@ on:
       binary_run:
         description: Reuse an immutable binary artifact from a previous run
         default: ''
+      fresh_runtime:
+        description: Rebuild the stock Rust tree if the pinned control artifact has expired
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -30,8 +34,27 @@ jobs:
           go-version-file: go/go.mod
           cache: false
       - uses: docker/setup-buildx-action@v3.10.0
+      - name: Verify and reuse the existing exact-tree stock Rust build
+        if: ${{ !inputs.fresh_runtime }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out "$RUNNER_TEMP/rustbin"
+          gh api repos/auenkr/cadence-rust/actions/artifacts/16445805155/zip > "$RUNNER_TEMP/control.zip"
+          echo "2a6c0ef7a30c4167a29ee2ff75bcc1e59cc994219cf78fa442142fd29e35eff4  $RUNNER_TEMP/control.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/control.zip" -d "$RUNNER_TEMP/control"
+          pin=bb2d5c49caebc2828e37eb9ad77b74f5e62e8370
+          grep -Fx "$pin" "$RUNNER_TEMP/control/control-head.txt"
+          git fetch --no-tags --depth=1 origin "$pin"
+          for path in rust go go-overlay; do
+            test "$(git rev-parse "$pin:$path")" = "$(git rev-parse "HEAD:$path")"
+          done
+          tar -xzf "$RUNNER_TEMP/control/bin.tgz" -C "$RUNNER_TEMP/rustbin"
+          cp "$RUNNER_TEMP/control/control-head.txt" out/
       - name: Build immutable stock runtime and Go SDK driver
         shell: bash
+        env:
+          FRESH_RUNTIME: ${{ inputs.fresh_runtime }}
         run: |
           mkdir -p out bundle
           git rev-parse HEAD HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > bundle/source-trees.txt
@@ -45,13 +68,17 @@ jobs:
             git -C "$gobuild" -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker build -f "$gobuild/Dockerfile" --target cadence-auto-setup -t cadence-go:ci "$gobuild" > out/go-image-build.log 2>&1 ||
             { tail -80 out/go-image-build.log; exit 1; }
-          docker buildx build -f rust/Dockerfile --no-cache --target binaries --output "type=local,dest=$RUNNER_TEMP/rustbin" . > out/rust-image-build.log 2>&1 ||
-            { tail -80 out/rust-image-build.log; exit 1; }
+          if [[ "$FRESH_RUNTIME" = true ]]; then
+            docker buildx build -f rust/Dockerfile --no-cache --target binaries --output "type=local,dest=$RUNNER_TEMP/rustbin" . > out/rust-image-build.log 2>&1 ||
+              { tail -80 out/rust-image-build.log; exit 1; }
+            git rev-parse HEAD > out/control-head.txt
+          fi
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context "builder=$RUNNER_TEMP/rustbin" -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 ||
             { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}}' > bundle/rust-image.txt
           docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker,cadence,cadence-sql-tool} > bundle/image-binaries.sha256
           cp "$RUNNER_TEMP/rustbin/rustc-vV.txt" bundle/
+          cp out/control-head.txt bundle/
           (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$GITHUB_WORKSPACE/bundle/cadence-benchmark" ./benchmark)
           go version > bundle/go-version.txt
           (cd bundle && sha256sum cadence-benchmark > driver.sha256)
