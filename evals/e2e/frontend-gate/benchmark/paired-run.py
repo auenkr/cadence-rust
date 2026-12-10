@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "evals/benchmark/paired"))
 from compare import compare, markdown
 from render_report import render_html
 import three_arm_report
+import sql_backend_pair
 
 
 def run(args, name, env=None, timeout=None, check=True):
@@ -109,6 +110,7 @@ def write_summary(repetitions, concurrency):
 
 
 def main():
+    global COMPOSE, OUT
     parser = argparse.ArgumentParser()
     parser.add_argument("--requests", type=int, default=1000)
     parser.add_argument("--warmup", type=int, default=10)
@@ -120,15 +122,17 @@ def main():
     parser.add_argument("--concurrency", default="1,16,64")
     parser.add_argument("--rust-services", default="frontend,matching",
                         help="comma list of services run from the Rust image in the rust arm")
-    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra"], default="mysql")
+    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare"], default="mysql")
+    parser.add_argument("--output-dir", type=Path, default=OUT)
     parser.add_argument("--control-image", default="",
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
     args = parser.parse_args()
+    OUT = args.output_dir.resolve()
+    sql_pair = args.database == "sql-compare"
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
-    global COMPOSE
     db_service = args.database
     if db_service == "postgres":
         COMPOSE = ROOT / "evals/e2e/docker-drop-in/docker-compose.split.postgres.yml"
@@ -137,6 +141,8 @@ def main():
     if args.requests < 1 or args.warmup < 0 or args.repetitions < 1 or args.payload_bytes < 0:
         parser.error("requests/repetitions must be positive and warmup nonnegative")
     rust_services = {x for x in args.rust_services.split(",") if x}
+    if rust_services == {"all"}:
+        rust_services = set(sql_backend_pair.SERVICES)
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
     profile_services = set()
@@ -182,6 +188,14 @@ def main():
         return (str(COMPOSE), str(override), str(dyn_override))
 
     raw_extra = os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA", "")
+    if sql_pair and (
+        three or args.sql_digest or os.environ.get("PROFILE", "0") != "0"
+        or os.environ.get("BENCH_HEAP_PROFILE", "0") not in ("", "0")
+        or os.environ.get("BENCH_TRACE_DECISION") == "true"
+        or os.environ.get("MYSQL_ARGS") != "none" or raw_extra
+        or rust_services != set(sql_backend_pair.SERVICES)
+    ):
+        parser.error("sql-compare requires all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
     # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
     # arms not listed use the image defaults. Plain text applies to every arm.
     arm_compose = {}
@@ -198,6 +212,7 @@ def main():
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
     base_env = dict(env)
+    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env) if sql_pair else {}
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -207,7 +222,9 @@ def main():
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
-    if three:
+    if sql_pair:
+        images = dict.fromkeys(sql_envs, "cadence-rust:ci")
+    elif three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
             images["aa"] = images["rust"]
@@ -228,29 +245,37 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
-        "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
+        "database": sql_backend_pair.IMAGES if sql_pair else
+                    {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service],
+        "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
         "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
     }, indent=2) + "\n")
+    cleanup_env = base_env
+    volumes = set()
     try:
         for rep in range(args.repetitions):
-            if three:
+            if sql_pair:
+                order = list(sql_envs) if rep % 2 == 0 else list(reversed(sql_envs))
+            elif three:
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
-                # Recreate the entire project, including MySQL state, for every arm.
+                arm_env = dict(sql_envs[arm] if sql_pair else base_env)
+                cleanup_env = arm_env
+                if sql_pair:
+                    db_service = arm
+                # Recreate the project and its database volume for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
-                    f"down-{rep:02d}-{arm}", env=base_env)
-                arm_env = dict(base_env)
+                    f"down-{rep:02d}-{arm}", env=arm_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -286,6 +311,14 @@ def main():
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
+                if sql_pair:
+                    tag = f"{rep:02d}-{arm}"
+                    db_info = identities[db_service]
+                    volume = sql_backend_pair.check_runtime(OUT, db_service, db_info, identities, tag, run)
+                    if volume in volumes:
+                        raise RuntimeError(f"reused database volume {volume} in {tag}")
+                    volumes.add(volume)
+                    containers.append(db_info["Name"].lstrip("/"))
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
                     if run(cli + ["register", "--rd", "1"], f"domain-{rep:02d}-{arm}-{attempt}", env=arm_env, timeout=30, check=False) == 0:
@@ -365,15 +398,17 @@ def main():
                 (OUT / f"slow-sql-count-{rep:02d}-{arm}.txt").write_text(f"{slow}\n")
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
-        if three:
+        if sql_pair:
+            sql_backend_pair.write_summary(OUT, args.repetitions, concurrency)
+        elif three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
         else:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
-            "final-compose-logs", env=base_env, check=False)
+            "final-compose-logs", env=cleanup_env, check=False)
         cleanup_status = run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
-            "cleanup", env=base_env, check=False)
+            "cleanup", env=cleanup_env, check=False)
         persist_events()
         if cleanup_status:
             raise RuntimeError("benchmark container cleanup failed")
