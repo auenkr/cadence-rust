@@ -569,7 +569,15 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, Cli::parse_as(bin_name), only, true, Some(factory), None).await
+    run_with_lifecycle(
+        bin_name,
+        Cli::parse_as(bin_name),
+        only,
+        true,
+        Some(factory),
+        None,
+    )
+    .await
 }
 
 pub async fn run_supervised(
@@ -577,10 +585,20 @@ pub async fn run_supervised(
     frontend: Option<FrontendHookFactory>,
     stop: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle("cadence-server", cli, None, frontend.is_some(), frontend, Some(stop)).await
+    run_with_lifecycle(
+        "cadence-server",
+        cli,
+        None,
+        frontend.is_some(),
+        frontend,
+        Some(stop),
+    )
+    .await
 }
 
-async fn launcher_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> anyhow::Result<()> {
+async fn launcher_stop(
+    stop: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<()> {
     match stop {
         Some(stop) => {
             let _ = stop.wait_for(|stop| *stop).await;
@@ -714,7 +732,10 @@ async fn run_with_lifecycle(
             let dynamic_config_provider = cfg.dynamic_config_provider()?;
             if stop.is_some() {
                 anyhow::ensure!(
-                    !matches!(dynamic_config_provider, config::DynamicConfigProvider::OpenFeature(_)),
+                    !matches!(
+                        dynamic_config_provider,
+                        config::DynamicConfigProvider::OpenFeature(_)
+                    ),
                     "supervised roles cannot share the OpenFeature provider"
                 );
             }

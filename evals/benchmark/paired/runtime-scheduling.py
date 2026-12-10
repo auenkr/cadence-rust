@@ -96,6 +96,46 @@ class ProcessSamples:
         }
 
 
+def wait_for(path, deadline):
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(path)
+        time.sleep(0.02)
+
+
+def start_perf(cgroup, mask, cell):
+    events = ["task-clock", "context-switches", "cpu-migrations"]
+    group = str(cgroup.relative_to("/sys/fs/cgroup"))
+    output = cell / "perf-stat.csv"
+    ready = cell / "perf.ready"
+    end = cell / "measurement.end"
+    # The perf command and its child inherit the sampler's SDK CPU affinity.
+    # -C and -G select the stack CPUs and cgroup for the counted events.
+    wait = (
+        "import pathlib, sys, time\n"
+        "pathlib.Path(sys.argv[1]).touch()\n"
+        "while not pathlib.Path(sys.argv[2]).exists(): time.sleep(0.01)\n"
+    )
+    process = subprocess.Popen([
+        "sudo", "-n", "perf", "stat", "--no-big-num", "-x,", "-o", str(output),
+        "-a", "-C", mask, "-e", ",".join(events), "-G", ",".join([group] * len(events)),
+        "--", "timeout", "900", sys.executable, "-c", wait, str(ready), str(end),
+    ])
+    wait_for(ready, time.monotonic() + 10)
+    return process
+
+
+def finish_perf(process, cell):
+    assert process.wait(timeout=15) == 0
+    result = {}
+    for line in (cell / "perf-stat.csv").read_text().splitlines():
+        columns = line.split(",")
+        if len(columns) >= 3 and columns[2] in ("context-switches", "cpu-migrations"):
+            result[columns[2]] = int(columns[0])
+    assert len(result) == 2, result
+    return result
+
+
 def collect(container, server_mask, driver_mask, sdk_pid, cell):
     roles = process_roles(container)
     cgroups = _container_cgroups()
@@ -113,9 +153,8 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
     deadline = time.monotonic() + 900
     start = cell / "measurement.start"
     end = cell / "measurement.end"
-    while not start.exists():
-        assert time.monotonic() < deadline, "SDK did not reach the measurement window"
-        time.sleep(0.05)
+    wait_for(start, deadline)
+    perf = start_perf(cgroup, server_mask, cell) if os.getenv("RUNTIME_SCHEDULING_PERF") == "1" else None
     sdk_proc = Path("/proc") / sdk_pid
     sample_process(sdk_proc, driver_cpus)
     samples = {role: ProcessSamples(proc, server_cpus) for role, proc in roles.items()}
@@ -142,6 +181,8 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         "stack_cpu": delta,
         "processes": {role: process.report() for role, process in samples.items()},
     }
+    if perf is not None:
+        data["stack_perf"] = finish_perf(perf, cell)
     (cell / "resources.json").write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
@@ -161,8 +202,14 @@ def report(out):
         middle = (hi - lo) * 1e9 / (completions[hi] - completions[lo])
         cpu = resources["stack_cpu"]["usage_usec"] / 1000 / sdk["successful"]
         processes = list(resources["processes"].values())
-        switches = sum(p["context_switches_observed"] for p in processes) / sdk["successful"]
-        migrations = sum(p["migrations_observed"] for p in processes) / sdk["successful"]
+        perf = resources.get("stack_perf")
+        if perf is None:
+            perf = {
+                "context-switches": sum(p["context_switches_observed"] for p in processes),
+                "cpu-migrations": sum(p["migrations_observed"] for p in processes),
+            }
+        switches = perf["context-switches"] / sdk["successful"]
+        migrations = perf["cpu-migrations"] / sdk["successful"]
         runnable = sum(p["runnable_average"] for p in processes)
         tokio = sum(p["tokio_threads"] for p in processes)
         memory = resources["memory_peak_sample_bytes"] / 2**20
@@ -170,7 +217,7 @@ def report(out):
         print(f"| {cell.name} | {sdk['successful_workflows_per_second']:.2f} | {middle:.2f} | "
               f"{latencies['p95']:.1f} | {latencies['p99']:.1f} | {cpu:.3f} | {switches:.3f} | "
               f"{migrations:.3f} | {runnable:.2f} | {tokio} | {memory:.2f} |")
-    print("\n‡ Sampled thread counters are lower bounds when threads exit between samples. "
+    print("\n‡ Counts use cgroup perf when available. Sampled thread counters are lower bounds when threads exit between samples. "
           "Runnable counts are sample averages. † Sum of per-process peaks includes Tokio blocking threads.")
 
 

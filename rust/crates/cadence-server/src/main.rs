@@ -109,7 +109,6 @@ fn configure_process(_arena_cap_applied: bool) {
         }
         system_allocator::start_periodic_trim();
     }
-
 }
 
 async fn run() -> anyhow::Result<()> {

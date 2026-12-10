@@ -10,6 +10,11 @@ sampler=
 sdk_pid=
 domain=benchmark
 shape=${1:?workflow shape required}
+tune=0
+if [[ "$shape" == tune-* ]]; then
+    tune=1
+    shape=${shape#tune-}
+fi
 cleanup() {
     status=$?
     if [[ -n "$sampler" ]]; then kill "$sampler" 2>/dev/null || true; fi
@@ -45,6 +50,9 @@ create_schema() {
     sed -i 's/^  bootstrapHosts:.*/  bootstrapHosts: ["127.0.0.1:7934"]/' "$work/config/development.yaml"
     # Keep both service links on their normal gRPC transport.
     printf '\nsystem.enableGRPCOutbound:\n  - value: true\n' >> "$work/config/dynamicconfig/development.yaml"
+    if [[ "$shape" == mixed ]]; then
+        sed -i 's/^  numHistoryShards:.*/  numHistoryShards: 16/' "$work/config/development.yaml"
+    fi
     cp "$work/config/dynamicconfig/development.yaml" "$cell/dynamicconfig.yaml"
     cp "$work/config/development.yaml" "$work/config/development_sqlite.yaml" "$cell/"
     (
@@ -114,6 +122,9 @@ start_cluster() {
                     isolated|shared)
                         start_role server cadence-server frontend,matching,history 7833 "$PROBE_LAYOUT"
                         ;;
+                    shared-one)
+                        TOKIO_WORKER_THREADS=1 start_role server cadence-server frontend,matching,history 7833 shared
+                        ;;
                     *) exit 2 ;;
                 esac
                 start_role worker cadence-worker worker 7939
@@ -147,8 +158,93 @@ run_sdk() {
         -domain "$domain" -payload-bytes 1024 "$@"
 }
 
+run_mixed() {
+    cell=$out/mixed
+    work=$data/mixed
+    mkdir -p "$cell"
+    create_schema
+    start_cluster shared initial
+    register > "$cell/domain.log" 2>&1
+    check_databases > "$cell/db-before.txt"
+    local requests=800 remote=127.0.0.1:17934 local_addr=127.0.0.1:7934
+    local first_pid second_pid
+    start_go_history() {
+        local phase=$1
+        docker exec -d "$container" /bin/bash -ec '
+            phase=$1
+            printf "%s\n" "$$" > "/evidence/$phase-go-history.pid"
+            export HISTORY_PORT=17934 HISTORY_PORT_GRPC=17834 HISTORY_PORT_PPROF=17937
+            exec /binaries/cadence-go-server --root /work --env development --zone sqlite \
+                start --services history > "/evidence/$phase-go-history.log" 2>&1
+        ' start "$phase"
+        for ((attempt = 0; attempt < 90; attempt++)); do
+            if [[ -s "$cell/$phase-go-history.pid" ]] && (echo > /dev/tcp/127.0.0.1/17834) 2>/dev/null; then break; fi
+            sleep 1
+        done
+        local pid
+        pid=$(cat "$cell/$phase-go-history.pid")
+        docker exec "$container" sha256sum "/proc/$pid/exe" > "$cell/$phase-go-history.sha256"
+        test "$(cut -d' ' -f1 "$cell/$phase-go-history.sha256")" = "$(cut -d' ' -f1 "$out/go-history-built.sha256")"
+    }
+    wait_split() {
+        local phase=$1
+        for ((attempt = 0; attempt < 45; attempt++)); do
+            if cli admin history_host describe --had "$remote" --pf > "$cell/go-owner-$phase.json" 2>&1 &&
+                cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-$phase.json" 2>&1 &&
+                jq -es --arg remote "$remote" --arg local "$local_addr" '
+                    .[0].address == $remote and .[1].address == $local
+                    and (.[0].shardIDs | length) > 0 and (.[1].shardIDs | length) > 0
+                    and ([.[].shardIDs[]] | sort) == [range(16)]
+                ' "$cell/"{go,rust}"-owner-$phase.json" >/dev/null; then
+                return 0
+            fi
+            sleep 2
+        done
+        cat "$cell/"{go,rust}"-owner-$phase.json"
+        return 1
+    }
+    run_phase() {
+        local phase=$1
+        run_sdk -shape echo -label "$phase" -requests "$requests" -warmup 0 -concurrency 16 \
+            -output "$cell/$phase-sdk.json" > "$cell/$phase-sdk.log" 2>&1
+        jq -e --argjson requests "$requests" '.successful == $requests and .failed == 0' "$cell/$phase-sdk.json"
+    }
+
+    start_go_history initial
+    first_pid=$(cat "$cell/initial-go-history.pid")
+    wait_split initial
+    run_phase with-go-history
+    docker exec "$container" /bin/bash -c 'kill -KILL "$1"' stop "$first_pid"
+    # Ringpop must remove the dead remote owner before the local-only arm.
+    for ((attempt = 0; attempt < 65; attempt++)); do
+        if cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
+            jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json" >/dev/null; then
+            break
+        fi
+        sleep 2
+    done
+    jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json"
+    run_phase local-after-go-kill
+    start_go_history restarted
+    second_pid=$(cat "$cell/restarted-go-history.pid")
+    test "$first_pid" != "$second_pid"
+    wait_split restarted
+    run_phase with-go-history-restarted
+    check_databases > "$cell/db-after.txt"
+    cmp "$cell/db-before.txt" "$cell/db-after.txt"
+    docker rm -f "$container"
+}
+
+if [[ "$shape" == mixed ]]; then
+    run_mixed
+    exit 0
+fi
+
 number=0
 modes=(split isolated shared shared isolated split)
+if (( tune )); then
+    modes=(shared shared-one shared-one shared)
+fi
 requests=6000
 warmup=200
 if [[ "$shape" == activities ]]; then
@@ -186,7 +282,7 @@ done
 
 python3 "$root/evals/benchmark/paired/runtime-scheduling.py" "$out" | tee "$out/report.md"
 
-if [[ "$shape" != echo ]]; then exit 0; fi
+if [[ "$shape" != echo ]] || (( tune )); then exit 0; fi
 recover() {
     local mode=$1 restart=$2
     cell=$out/recovery-$mode-$restart

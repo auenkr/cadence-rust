@@ -11,10 +11,7 @@ const BIN: &str = "cadence-server";
 pub enum Probe {
     SplitHistory,
     SplitMatching,
-    Isolated {
-        history: Runtime,
-        matching: Runtime,
-    },
+    Isolated { history: Runtime, matching: Runtime },
     Shared,
 }
 
@@ -43,7 +40,10 @@ impl Probe {
             Self::Isolated { history, matching } => {
                 (history.handle().clone(), matching.handle().clone())
             }
-            Self::Shared => (tokio::runtime::Handle::current(), tokio::runtime::Handle::current()),
+            Self::Shared => (
+                tokio::runtime::Handle::current(),
+                tokio::runtime::Handle::current(),
+            ),
         };
         let history_cli = role_cli("history")?;
         let matching_cli = role_cli("matching")?;
@@ -71,12 +71,16 @@ impl Probe {
 
         let (matching_stop, stop) = watch::channel(false);
         let mut matching = matching_runtime.spawn(cadence_matching::launcher::run_supervised(
-            matching_cli, None, stop,
+            matching_cli,
+            None,
+            stop,
         ));
         let (frontend_stop, stop) = watch::channel(false);
         let mut frontend = tokio::spawn(cadence_matching::launcher::run_supervised(
             frontend_cli,
-            Some(Box::new(cadence_frontend::workflow_backend::build_workflow_api)),
+            Some(Box::new(
+                cadence_frontend::workflow_backend::build_workflow_api,
+            )),
             stop,
         ));
 
@@ -96,7 +100,11 @@ impl Probe {
                 continue;
             }
             stop.send_replace(true);
-            if let Err(error) = task.await.with_context(|| format!("joining {name}")).and_then(|r| r) {
+            if let Err(error) = task
+                .await
+                .with_context(|| format!("joining {name}"))
+                .and_then(|r| r)
+            {
                 tracing::error!(role = name, %error, "supervised role shutdown failed");
                 result = result.and(Err(error));
             }
@@ -106,12 +114,19 @@ impl Probe {
 }
 
 fn runtime() -> anyhow::Result<Runtime> {
-    Ok(tokio::runtime::Builder::new_multi_thread().enable_all().build()?)
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?)
 }
 
 fn role_cli(role: &str) -> anyhow::Result<Cli> {
     let mut cli = Cli::parse_as(BIN);
-    let Command::Start { services, auto_setup, .. } = &mut cli.command else {
+    let Command::Start {
+        services,
+        auto_setup,
+        ..
+    } = &mut cli.command
+    else {
         bail!("shared-process scheduling probe requires start");
     };
     ensure!(
@@ -127,7 +142,8 @@ fn exited(
     role: &str,
     result: Result<anyhow::Result<()>, tokio::task::JoinError>,
 ) -> anyhow::Result<()> {
-    result.with_context(|| format!("joining {role}"))?
+    result
+        .with_context(|| format!("joining {role}"))?
         .with_context(|| format!("{role} failed"))?;
     Err(anyhow!("{role} stopped unexpectedly"))
 }
@@ -135,7 +151,8 @@ fn exited(
 async fn shutdown_signal() -> anyhow::Result<()> {
     #[cfg(unix)]
     {
-        let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         tokio::select! {
             result = tokio::signal::ctrl_c() => result?,
             _ = terminate.recv() => {}

@@ -5,7 +5,7 @@ on:
       shape:
         description: Workload cells to run on the immutable binary set
         type: choice
-        options: [check, build, all, echo, activities]
+        options: [check, build, all, echo, activities, tune-echo, tune-activities, mixed]
         default: all
       build_profile:
         description: Use workspace release optimizations or the thin-LTO diagnostic fallback
@@ -190,6 +190,28 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
           DOCKER
           docker image inspect cadence-runtime-scheduling-ci --format '{{.Id}}' > out/image.txt
+      - name: Preflight software performance counters
+        if: matrix.shape != 'mixed'
+        run: |
+          if sudo -n perf stat -e task-clock,context-switches,cpu-migrations -- true > out/perf-preflight.log 2>&1; then
+            echo "RUNTIME_SCHEDULING_PERF=1" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-go@v6
+        if: matrix.shape == 'mixed'
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the pinned Go History peer
+        if: matrix.shape == 'mixed'
+        run: |
+          binary="$RUNNER_TEMP/local-history-bin/release/cadence-go-server"
+          status=0
+          (cd go && go build -trimpath -p 2 -ldflags='-s -w' -o "$binary" ./cmd/server) \
+            > out/go-history-build.log 2>&1 || status=$?
+          echo "$status" > out/go-history-build.exit
+          tail -30 out/go-history-build.log
+          test "$status" = 0
+          sha256sum "$binary" > out/go-history-built.sha256
       - name: Measure alternating cells
         env:
           SHAPE: ${{ matrix.shape }}
