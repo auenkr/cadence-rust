@@ -1,0 +1,27 @@
+# Unix streams for internal Rust gRPC
+
+This branch began at origin/master `9162b5e9bc692e98e1219483b44940cbfee2df79`, which includes the [qualified Matching-to-History four-channel pool](matching-history-peer-pool.md). That pool reduced stack CPU per completion by 7.82% for echo and 12.71% for ten activities. It also removed the steady stream of new TCP connections. The remaining Unix socket hypothesis is a reduction in per-segment kernel work on established channels. The earlier [shared Tokio evaluation](https://github.com/auenkr/cadence-rust/blob/980ddcc674a2eef648eb8f0c131b924fd71e5ec4/memory/evidence/shared-runtime-scheduling-20261210.md) and [placement replication](https://github.com/auenkr/cadence-rust/blob/06ecc265e432b5d68981fb2786f4bb4678900036/memory/evidence/isolated-executor-qualification-20261211.md) changed runtime placement, and neither established a repeatable end-to-end gain. This evaluation keeps the normal separate role processes and allocator/runtime policies in both arms.
+
+## Dial and accept paths
+
+- Frontend's configured outbound gRPC backend resolves the owner, selects its advertised gRPC address or the existing fallback address, then caches the lazy channel. Its History and Matching calls share that cache and retain the ten-second connect timeout. The optional peer map is inactive in this backend when either target role is configured for TLS.
+- Matching resolves History as before. The configured initial channel and all four lazy channels constructed for each resolved peer use the same connector selection. The existing typed ownership redirect selects its resolved peer's channel as before.
+- History resolves Matching through its existing Ringpop channel cache. Shard-distributor transfers use the resolved Matching endpoint through the same connector selection.
+- History and Matching use Tonic 0.12's Unix incoming stream support. They expose the same service registrations, middleware and message limits on each listener. TCP stays available for peers using the advertised address and keeps its existing connection info. Unix connections expose Tonic's Unix peer credentials. History uses the same shutdown signal for both listeners.
+
+The experimental environment variable `CADENCE_EXPERIMENT_UNIX_GRPC_PEERS` maps exact gRPC authorities to absolute socket paths. The provisioner uses a private directory with mode 0700 and owns stale socket cleanup after service exit. A plaintext caller selects its socket before opening a channel. An unavailable mapped socket fails through the existing gRPC error path. There is no TCP re-dial from the connector. Unmapped endpoints and configured TLS use their existing dial paths. The experiment does not alter Ringpop, Thrift, public gRPC, service processes or persistence.
+
+## Hosted comparison
+
+Each runner uses two logical CPUs for the four server processes in an 896 MiB stack cgroup with no swap or quota throttling. The original TChannel Go SDK and its collector use the remaining CPUs. Both arms use the same stripped release executable for each role, verified against `/proc/<pid>/exe` in each cell. Each cell creates fresh disk-backed SQLite workflow and visibility files from the pinned Go schema, checks WAL and schema versions, and verifies the FULL bundled SQLite default in the release build. There are 6,000 measured echo workflows after 200 warmups or 1,500 ten-activity workflows after 100 warmups. Both use c128, a 1,024-byte payload and disabled stickiness. Each workload has a TCP/Unix/Unix/TCP runner and a Unix/TCP/TCP/Unix runner.
+
+Before and after the timed SDK window, the collector joins the kernel's socket records to source process IDs for all four links. In the TCP arm, it requires segment progress on each live link. In the Unix arm, it joins the client and server socket inodes and checks that no established TCP stream matches any of the four links at those snapshots. Runner-wide TCP segment counts include unrelated traffic and serve as a secondary mechanism measure. The reported results include full and middle-half throughput, p95 and p99, cgroup CPU and system CPU per completion, sampled cgroup memory, process lifetime peak RSS, CPU and I/O pressure, and per-device I/O counters.
+
+| Run | Head | Scope |
+| --- | --- | --- |
+| [48674194142](https://github.com/auenkr/cadence-rust/actions/runs/48674194142) | `882b488882e367bc276d6f0049545cf2fbb53b09` | Hosted workspace formatting succeeded and supplied the patch applied in `fb1b4c1ac`. |
+| [48674774221](https://github.com/auenkr/cadence-rust/actions/runs/48674774221) | `fb1b4c1ac` | Workflow parser rejected the runner context at job scope. The build step now owns that setting. |
+| [48674841065](https://github.com/auenkr/cadence-rust/actions/runs/48674841065) | `3780b89cee83eb0a4a566a0f9de0b5ab3a800de1` | One release build, two echo runners and two ten-activity runners. |
+| [48674875843](https://github.com/auenkr/cadence-rust/actions/runs/48674875843) | `3780b89cee83eb0a4a566a0f9de0b5ab3a800de1` | Focused History Clippy and tests. |
+
+Use `gh workflow run 448757436 --ref t3/unix-stream-grpc-evaluation` for a fresh replay. To replay only the harness with an archived release from the same Rust, Go, overlay and SDK trees, pass `-f artifact_run_id=<run>` while the three-day artifact is available. The retention decision will consider repeatability across runner and order, full and middle-half throughput, CPU per completion, and tail latency together. Fresh workspace validation and mixed/recovery qualification depend on a material repeatable gain.
