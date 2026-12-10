@@ -85,12 +85,19 @@ COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
 # Go image: source of the Go tool binaries and schema/config files only.
 FROM ${GO_IMAGE} AS go
 
+FROM ${ALPINE_IMAGE} AS go-tools
+ARG STRIP_PACKAGED_TOOLS=0
+COPY --from=go /usr/local/bin/dockerize /usr/local/bin/cadence /usr/local/bin/cadence-sql-tool /usr/local/bin/cadence-cassandra-tool /tools/
+RUN if [ "$STRIP_PACKAGED_TOOLS" = 1 ]; then \
+        apk add --no-cache binutils && strip --strip-all /tools/*; \
+    fi
+
 FROM ${ALPINE_IMAGE} AS final
 RUN apk add --update --no-cache ca-certificates tzdata bash curl \
     && addgroup -g 1000 cadence && adduser -u 1000 -G cadence -s /bin/sh -D cadence
 ENV CADENCE_HOME=/etc/cadence
 RUN mkdir -p /etc/cadence
-COPY --from=go --chown=cadence:cadence /usr/local/bin/dockerize /usr/local/bin/cadence /usr/local/bin/cadence-sql-tool /usr/local/bin/cadence-cassandra-tool /usr/local/bin/
+COPY --from=go-tools --chown=cadence:cadence /tools/ /usr/local/bin/
 COPY --from=go --chown=cadence:cadence /etc/cadence/schema /etc/cadence/schema
 COPY --from=go --chown=cadence:cadence /etc/cadence/dynamicconfig /etc/cadence/dynamicconfig
 COPY --from=go --chown=cadence:cadence /etc/cadence/credentials /etc/cadence/credentials

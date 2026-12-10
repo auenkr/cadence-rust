@@ -443,5 +443,6 @@ The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
 Rust binaries had identical SHA-256s, and packaged MySQL and DynamoDB Local
 SDK smoke passed. The [assembled image comparison](https://github.com/auenkr/cadence-rust/actions/runs/48474321183)
-measures compressed layer savings and qualifies the optional Docker build
-switch.
+reduced total compressed layers from 273.4 MB to 227.4 MB (16.8%) with the
+same Rust executables. The release workflow enables the qualified Docker
+build flag for future packages.

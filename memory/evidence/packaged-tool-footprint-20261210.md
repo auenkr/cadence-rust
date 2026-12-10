@@ -25,7 +25,22 @@ image, so the archive measures the four tools in isolation.
 [Raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48473933461/artifacts/16366993179)
 
 The [assembled package comparison](https://github.com/auenkr/cadence-rust/actions/runs/48474321183)
-at `c2215646d` builds both images from the same published Rust binaries
-and compares their compressed layer sums. It enables the optional
-`STRIP_PACKAGED_TOOLS=1` in the candidate and runs the packaged SDK gate.
-Validation is in progress.
+passed at `c2215646dd4e8c8f5f5f79db4daa44f2fa71956f`. Both images
+used the same published Rust binaries and v0.5.1 Go tools. The build
+enabled `STRIP_PACKAGED_TOOLS=1` in the candidate. Both packaged
+MySQL and DynamoDB Local SDK smoke tests and the Cassandra tool help
+probe passed. All three Rust executable SHA-256s matched the published
+binaries in both images.
+
+| Compressed local OCI layers | Original bytes | Stripped bytes | Savings |
+| --- | ---: | ---: | ---: |
+| Tool layer | 97,826,458 | 51,815,863 | 47.0% |
+| Complete auto-setup image | 273,382,722 | 227,372,128 | 16.8% |
+
+The SHA-256 of the downloaded evidence ZIP was
+`c793fa652b01261cf7ed76523a0a48ab0f09c69c2309118dbf07b892dc49be60`,
+matching GitHub's artifact record. The manifest layer sums were
+recomputed from the ZIP. The release workflow uses the verified flag at
+the next build. Its build also strips the Rust binaries, which makes the
+combined release size a separate measurement.
+[Assembled image evidence](https://github.com/auenkr/cadence-rust/actions/runs/48474321183/artifacts/16367935691)
