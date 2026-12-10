@@ -811,3 +811,33 @@ workspace tests, same-file SIGKILL recovery, v0.5.0 reopen, and mixed
 Go peer SDK runs passed. The benchmark ZIP matched the hosted digest.
 [Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48545340522/artifacts/16406639649) ·
 [Reproduction and exact hashes](https://github.com/auenkr/cadence-rust/blob/e3f63f0a8/memory/evidence/history-sqlite-hotpath-20261210.md)
+
+History scheduler diagnostics measured 107.70–108.83 Linux context
+switches and about 9.49–9.54 Tokio worker-core handoffs per successful
+c128 echo. The probes also measured about 8.8 stack CPU-ms per echo with
+recording disabled. The two-CPU target of 3,899 workflows/s allows
+0.513 CPU-ms per workflow. Removing all measured History CPU would
+still leave 4.17–4.19 CPU-ms in the other roles on those runs. In the
+separate on-CPU profile, most explicitly attributed scheduler weights
+were on stacks with a SQL or sync frame.
+[Diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48538271826) ·
+[Exact metrics and reproduction](https://github.com/auenkr/cadence-rust/blob/f9d42e120bf1db08ef6d6c6b32357cf9b7c7f93d/memory/evidence/history-scheduler-handoff-20261210.md)
+
+The scheduler's priority-lookup candidate at `dee9567b` passed the
+fresh workspace, SQLite SIGKILL, and mixed Go recovery gates. The
+release benchmark completed all 57,000 workflows. Echo performance
+varied between pairs. In the three activity pairs, p99 increased in
+every pair (median +138.95%) and median stack CPU per completion rose
+10.74%. The candidate was reverted. The next experiment targets SQL
+blocking handoffs with the existing serialized execution and durability
+boundaries intact.
+[Verified benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48541881023/artifacts/16415500257)
+
+Matching-to-History channel reuse at `abd777def` saved CPU in each of
+four alternating pairs with 48,000 successful echoes. Median Matching
+CPU per workflow fell 22.83% and stack CPU fell 7.00%. Full throughput
+fell and p99 rose in three pairs. The candidate was archived for its
+inconsistent workflow-level results. The separate stock wire and
+three-role CPU attribution run is still in progress.
+[Verified paired benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48536270990/artifacts/16410289849) ·
+[Stock transport profile](https://github.com/auenkr/cadence-rust/actions/runs/48559793501)
