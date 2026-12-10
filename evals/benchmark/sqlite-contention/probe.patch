@@ -1,0 +1,639 @@
+diff --git i/rust/crates/cadence-persistence/src/history_sql_sqlite.rs w/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+index 5b0b7f0fc..e8d5365d2 100644
+--- i/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
++++ w/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+@@ -12,6 +12,7 @@ use crate::{
+     history_contract::PersistenceError,
+     history_sql_backend::{internal, Column, SqlTx, Value},
+ };
++use crate::sqlite_contention_probe::{self as probe, Phase};
+ use rusqlite::{types::ValueRef, Connection};
+ use std::{sync::Mutex, time::Duration};
+ 
+@@ -94,7 +95,7 @@ impl SqlitePool {
+         &self,
+         run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
+     ) -> Result<T, PersistenceError> {
+-        let connection = self.connection.lock().unwrap_or_else(|e| e.into_inner());
++        let connection = probe::lock(&self.connection, Phase::PoolAutoWait, Phase::PoolAutoHold, true);
+         let mut tx = SqliteTx {
+             connection: &connection,
+         };
+@@ -109,23 +110,26 @@ impl SqlitePool {
+         &self,
+         run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
+     ) -> Result<T, PersistenceError> {
+-        let mut connection = self.connection.lock().unwrap_or_else(|e| e.into_inner());
+-        let transaction = connection
+-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+-            .map_err(sqlite_error)?;
+-        let result = {
+-            let mut tx = SqliteTx {
+-                connection: &transaction,
+-            };
+-            run(&mut tx)?
+-        };
+-        transaction.commit().map_err(sqlite_error)?;
+-        Ok(result)
++        let mut connection = probe::lock(&self.connection, Phase::PoolTxWait, Phase::PoolTxHold, true);
++        probe::measure(Phase::PoolOutcome, || {
++            let transaction = probe::measure(Phase::PoolBegin, || {
++                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
++            }).map_err(sqlite_error)?;
++            let result = probe::measure(Phase::PoolBody, || {
++                let mut tx = SqliteTx {
++                    connection: &transaction,
++                };
++                run(&mut tx)
++            })?;
++            probe::measure(Phase::PoolCommit, || transaction.commit()).map_err(sqlite_error)?;
++            Ok(result)
++        })
+     }
+ }
+ 
+ /// Go `sqlite.DB.IsDupEntryError` / `IsTimeoutError`.
+ pub fn sqlite_error(error: rusqlite::Error) -> PersistenceError {
++    probe::busy(Phase::PoolBusy, &error);
+     if let rusqlite::Error::SqliteFailure(failure, _) = &error {
+         match failure.extended_code {
+             rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+@@ -239,13 +243,15 @@ struct SqliteTx<'a> {
+ 
+ impl SqlTx for SqliteTx<'_> {
+     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
+-        let sql = sqlite_sql(sql);
+-        let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
+-        let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
+-        statement
+-            .execute(rusqlite::params_from_iter(values))
+-            .map(|n| n as u64)
+-            .map_err(sqlite_error)
++        probe::measure(Phase::PoolExecute, || {
++            let sql = sqlite_sql(sql);
++            let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
++            let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
++            statement
++                .execute(rusqlite::params_from_iter(values))
++                .map(|n| n as u64)
++                .map_err(sqlite_error)
++        })
+     }
+ 
+     fn query(
+@@ -254,25 +260,27 @@ impl SqlTx for SqliteTx<'_> {
+         params: &[Value],
+         columns: &[Column],
+     ) -> Result<Vec<Vec<Value>>, PersistenceError> {
+-        let sql = sqlite_sql(sql);
+-        let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
+-        let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
+-        let mut rows = statement
+-            .query(rusqlite::params_from_iter(values))
+-            .map_err(sqlite_error)?;
+-        let mut out = Vec::new();
+-        while let Some(row) = rows.next().map_err(sqlite_error)? {
+-            let mut values = Vec::with_capacity(columns.len());
+-            for (i, column) in columns.iter().enumerate() {
+-                values.push(read_column(
+-                    row.get_ref(i).map_err(sqlite_error)?,
+-                    *column,
+-                    i,
+-                )?);
++        probe::measure(Phase::PoolQuery, || {
++            let sql = sqlite_sql(sql);
++            let values: Vec<rusqlite::types::Value> = params.iter().map(to_sql).collect();
++            let mut statement = self.connection.prepare_cached(&sql).map_err(sqlite_error)?;
++            let mut rows = statement
++                .query(rusqlite::params_from_iter(values))
++                .map_err(sqlite_error)?;
++            let mut out = Vec::new();
++            while let Some(row) = rows.next().map_err(sqlite_error)? {
++                let mut values = Vec::with_capacity(columns.len());
++                for (i, column) in columns.iter().enumerate() {
++                    values.push(read_column(
++                        row.get_ref(i).map_err(sqlite_error)?,
++                        *column,
++                        i,
++                    )?);
++                }
++                out.push(values);
+             }
+-            out.push(values);
+-        }
+-        Ok(out)
++            Ok(out)
++        })
+     }
+ }
+ 
+diff --git i/rust/crates/cadence-persistence/src/lib.rs w/rust/crates/cadence-persistence/src/lib.rs
+index 993a2a3c4..dc7c4389e 100644
+--- i/rust/crates/cadence-persistence/src/lib.rs
++++ w/rust/crates/cadence-persistence/src/lib.rs
+@@ -87,6 +87,7 @@ pub mod matching_retry;
+ 
+ pub mod history_sql_backend;
+ pub mod history_sql_sqlite;
++mod sqlite_contention_probe;
+ pub mod history_sqlite_stores;
+ pub mod history_tree_token;
+ pub mod sql_history_store;
+diff --git i/rust/crates/cadence-persistence/src/matching_sqlite.rs w/rust/crates/cadence-persistence/src/matching_sqlite.rs
+index 9e9be135c..65fbe287d 100644
+--- i/rust/crates/cadence-persistence/src/matching_sqlite.rs
++++ w/rust/crates/cadence-persistence/src/matching_sqlite.rs
+@@ -7,9 +7,10 @@ use crate::matching_blob::{self as blob, BlobEncoding, TaskListData};
+ pub use crate::matching_task_store::{
+     AllocatedTask, MatchingTaskStoreError as StorageError, Result, TaskListKey, TaskListRecord,
+ };
+-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
++use rusqlite::{params, Connection, OptionalExtension, Transaction};
+ use std::{path::Path, sync::Mutex, time::Duration};
+ use uuid::Uuid;
++use crate::sqlite_contention_probe::{self as probe, Phase, TimedGuard};
+ 
+ #[path = "matching_sqlite_native.rs"]
+ mod native;
+@@ -19,13 +20,19 @@ pub struct SqliteTaskStore {
+     encoding: BlobEncoding,
+ }
+ 
++impl SqliteTaskStore {
++    fn probe_lock(&self) -> TimedGuard<'_> {
++        probe::lock(&self.connection, Phase::MatchingWait, Phase::MatchingHold, false)
++    }
++}
++
+ impl crate::matching_task_store::MatchingTaskStore for SqliteTaskStore {
+     fn fetch_latest_config(
+         &self,
+         row_type: i32,
+     ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
+         crate::config_store::sqlite_fetch_latest(
+-            &self.connection.lock().expect("matching SQL lock"),
++            &self.probe_lock(),
+             row_type,
+         )
+     }
+@@ -36,7 +43,7 @@ impl crate::matching_task_store::MatchingTaskStore for SqliteTaskStore {
+         row: &crate::config_store::ConfigStoreRow,
+     ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
+         crate::config_store::sqlite_insert_config(
+-            &self.connection.lock().expect("matching SQL lock"),
++            &self.probe_lock(),
+             row_type,
+             row,
+         )
+@@ -344,7 +351,7 @@ impl SqliteTaskStore {
+         .transpose()
+     }
+     pub fn get_task_list(&self, key: &TaskListKey) -> Result<TaskListRecord> {
+-        Self::read_list(&self.connection.lock().expect("matching SQL lock"), key)?
++        Self::read_list(&self.probe_lock(), key)?
+             .ok_or(StorageError::NotFound)
+     }
+     fn fence(tx: &Transaction<'_>, key: &TaskListKey, expected: i64) -> Result<()> {
+@@ -382,7 +389,7 @@ impl SqliteTaskStore {
+         previous_range: i64,
+         now_nanos: i64,
+     ) -> Result<TaskListRecord> {
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
++        let mut connection = self.probe_lock();
+         let mut current = match Self::read_list(&connection, key)? {
+             Some(record) => record,
+             None => {
+@@ -401,12 +408,12 @@ impl SqliteTaskStore {
+             // Go's error prints the still-zero local range variable here.
+             return Err(StorageError::ConditionFailed(format!("leaseTaskList:renew failed:taskList:{}, taskListType:{}, haveRangeID:0, gotRangeID:{}",key.name,key.task_type,current.range_id)));
+         }
+-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        let tx = probe::matching_begin(&mut connection)?;
+         Self::fence(&tx, key, current.range_id)?;
+         current.range_id = current.range_id.wrapping_add(1);
+         current.data.last_updated_nanos = now_nanos;
+         self.write_list(&tx, key, current.range_id, &current.data)?;
+-        tx.commit()?;
++        probe::matching_commit(tx)?;
+         // Go returns the requested kind while leaving existing stored kind alone.
+         current.data.kind = kind;
+         Ok(current)
+@@ -424,11 +431,11 @@ impl SqliteTaskStore {
+         } else {
+             0
+         };
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
+-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        let mut connection = self.probe_lock();
++        let tx = probe::matching_begin(&mut connection)?;
+         Self::fence(&tx, key, range)?;
+         self.write_list(&tx, key, range, &data)?;
+-        tx.commit()?;
++        probe::matching_commit(tx)?;
+         Ok(())
+     }
+     /// Atomically append a batch. A stale lease or duplicate task rolls back
+@@ -449,8 +456,8 @@ impl SqliteTaskStore {
+         range: i64,
+         tasks: impl IntoIterator<Item = (Uuid, &'a AllocatedTask)>,
+     ) -> Result<()> {
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
+-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        let mut connection = self.probe_lock();
++        let tx = probe::matching_begin(&mut connection)?;
+         for (domain, task) in tasks {
+             let data = task
+                 .data
+@@ -463,7 +470,7 @@ impl SqliteTaskStore {
+                 params![domain.as_bytes().as_slice(),key.name,key.task_type,task.task_id,bytes,self.encoding.as_str()])?;
+         }
+         Self::fence(&tx, key, range)?;
+-        tx.commit()?;
++        probe::matching_commit(tx)?;
+         Ok(())
+     }
+     /// Go SQL read interval: (read_level, max_read_level], ordered by task ID.
+@@ -475,7 +482,7 @@ impl SqliteTaskStore {
+         max_read_level: i64,
+         batch_size: i64,
+     ) -> Result<Vec<AllocatedTask>> {
+-        let connection = self.connection.lock().expect("matching SQL lock");
++        let connection = self.probe_lock();
+         let mut query = connection.prepare("SELECT task_id,data,data_encoding FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id>? AND task_id<=? ORDER BY task_id LIMIT ?")?;
+         let rows = query.query_map(
+             params![
+@@ -504,12 +511,12 @@ impl SqliteTaskStore {
+         .collect()
+     }
+     pub fn task_list_size(&self, key: &TaskListKey, ack_level: i64) -> Result<i64> {
+-        Ok(self.connection.lock().expect("matching SQL lock").query_row("SELECT COUNT(*) FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id>?",
++        Ok(self.probe_lock().query_row("SELECT COUNT(*) FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id>?",
+             params![key.domain_id.as_bytes().as_slice(),key.name,key.task_type,ack_level],|row|row.get(0))?)
+     }
+     /// Go does not require the current lease for single/batch task deletion.
+     pub fn complete_task(&self, key: &TaskListKey, task_id: i64) -> Result<()> {
+-        self.connection.lock().expect("matching SQL lock").execute("DELETE FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id=?",
++        self.probe_lock().execute("DELETE FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id=?",
+             params![key.domain_id.as_bytes().as_slice(),key.name,key.task_type,task_id])?;
+         Ok(())
+     }
+@@ -522,11 +529,11 @@ impl SqliteTaskStore {
+         if limit == 0 {
+             return Err(StorageError::MissingLimit);
+         }
+-        Ok(self.connection.lock().expect("matching SQL lock").execute("DELETE FROM tasks WHERE rowid IN (SELECT rowid FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id<=? ORDER BY domain_id,task_list_name,task_type,task_id LIMIT ?)",
++        Ok(self.probe_lock().execute("DELETE FROM tasks WHERE rowid IN (SELECT rowid FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=? AND task_id<=? ORDER BY domain_id,task_list_name,task_type,task_id LIMIT ?)",
+             params![key.domain_id.as_bytes().as_slice(),key.name,key.task_type,inclusive_task_id,limit])?)
+     }
+     pub fn delete_task_list(&self, key: &TaskListKey, range: i64) -> Result<()> {
+-        let count = self.connection.lock().expect("matching SQL lock").execute("DELETE FROM task_lists WHERE shard_id=0 AND domain_id=? AND name=? AND task_type=? AND range_id=?",
++        let count = self.probe_lock().execute("DELETE FROM task_lists WHERE shard_id=0 AND domain_id=? AND name=? AND task_type=? AND range_id=?",
+             params![key.domain_id.as_bytes().as_slice(),key.name,key.task_type,range])?;
+         if count != 1 {
+             return Err(StorageError::DeleteCount(count));
+diff --git i/rust/crates/cadence-persistence/src/matching_sqlite_native.rs w/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
+index c54be2695..3b20b66b0 100644
+--- i/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
++++ w/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
+@@ -7,13 +7,14 @@
+ //! reinterprets the exact bytes as TEXT in SQLite. Key lookups therefore hit
+ //! the same rows as rows written by the legacy (valid UTF-8) API and by Go.
+ //! Lease-renewal errors also retain the task-list name bytes verbatim.
++use crate::sqlite_contention_probe as probe;
+ use super::{blob, BlobEncoding, SqliteTaskStore, StorageError};
+ use crate::matching_blob::{SqlRunIdBytesError, TaskListDataBytes};
+ use crate::matching_native_task_store::{
+     AllocatedTaskBytes, MatchingTaskStoreBytes, MatchingTaskStoreBytesError as Error, Result,
+     TaskListKeyBytes, TaskListRecordBytes,
+ };
+-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
++use rusqlite::{params, Connection, OptionalExtension, Transaction};
+ use uuid::Uuid;
+ 
+ fn legacy<T>(r: std::result::Result<T, impl Into<StorageError>>) -> Result<T> {
+@@ -104,7 +105,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         row_type: i32,
+     ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
+         crate::config_store::sqlite_fetch_latest(
+-            &self.connection.lock().expect("matching SQL lock"),
++            &self.probe_lock(),
+             row_type,
+         )
+     }
+@@ -115,14 +116,14 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         row: &crate::config_store::ConfigStoreRow,
+     ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
+         crate::config_store::sqlite_insert_config(
+-            &self.connection.lock().expect("matching SQL lock"),
++            &self.probe_lock(),
+             row_type,
+             row,
+         )
+     }
+ 
+     fn get_task_list(&self, key: &TaskListKeyBytes) -> Result<TaskListRecordBytes> {
+-        Self::n_read_list(&self.connection.lock().expect("matching SQL lock"), key)?
++        Self::n_read_list(&self.probe_lock(), key)?
+             .ok_or(Error::Legacy(StorageError::NotFound))
+     }
+ 
+@@ -133,7 +134,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         previous_range: i64,
+         now_nanos: i64,
+     ) -> Result<TaskListRecordBytes> {
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
++        let mut connection = self.probe_lock();
+         let mut current = match Self::n_read_list(&connection, key)? {
+             Some(record) => record,
+             None => {
+@@ -154,12 +155,12 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+             // Go's error prints the still-zero local range variable here.
+             return Err(Error::lease_renewal(key, current.range_id));
+         }
+-        let tx = legacy(connection.transaction_with_behavior(TransactionBehavior::Immediate))?;
++        let tx = legacy(probe::matching_begin(&mut connection))?;
+         Self::n_fence(&tx, key, current.range_id)?;
+         current.range_id = current.range_id.wrapping_add(1);
+         current.data.last_updated_nanos = now_nanos;
+         self.n_write_list(&tx, key, current.range_id, &current.data)?;
+-        legacy(tx.commit())?;
++        legacy(probe::matching_commit(tx))?;
+         current.data.kind = kind;
+         Ok(current)
+     }
+@@ -177,11 +178,11 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         } else {
+             0
+         };
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
+-        let tx = legacy(connection.transaction_with_behavior(TransactionBehavior::Immediate))?;
++        let mut connection = self.probe_lock();
++        let tx = legacy(probe::matching_begin(&mut connection))?;
+         Self::n_fence(&tx, key, range)?;
+         self.n_write_list(&tx, key, range, &data)?;
+-        legacy(tx.commit())
++        legacy(probe::matching_commit(tx))
+     }
+ 
+     fn create_tasks_with_domains(
+@@ -191,8 +192,8 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         _now_nanos: i64,
+         tasks: &[(Uuid, &AllocatedTaskBytes)],
+     ) -> Result<()> {
+-        let mut connection = self.connection.lock().expect("matching SQL lock");
+-        let tx = legacy(connection.transaction_with_behavior(TransactionBehavior::Immediate))?;
++        let mut connection = self.probe_lock();
++        let tx = legacy(probe::matching_begin(&mut connection))?;
+         for (domain, task) in tasks {
+             let data = task
+                 .data
+@@ -209,7 +210,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+             ))?;
+         }
+         Self::n_fence(&tx, key, range)?;
+-        legacy(tx.commit())
++        legacy(probe::matching_commit(tx))
+     }
+ 
+     fn get_tasks(
+@@ -219,7 +220,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         max_read_level: i64,
+         batch_size: i64,
+     ) -> Result<Vec<AllocatedTaskBytes>> {
+-        let connection = self.connection.lock().expect("matching SQL lock");
++        let connection = self.probe_lock();
+         let mut query = legacy(connection.prepare(&format!(
+             "SELECT task_id,data,data_encoding FROM tasks WHERE {TASK_KEY} AND task_id>? AND task_id<=? ORDER BY task_id LIMIT ?"
+         )))?;
+@@ -253,9 +254,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+ 
+     fn task_list_size(&self, key: &TaskListKeyBytes, ack_level: i64) -> Result<i64> {
+         legacy(
+-            self.connection
+-                .lock()
+-                .expect("matching SQL lock")
++            self.probe_lock()
+                 .query_row(
+                     &format!("SELECT COUNT(*) FROM tasks WHERE {TASK_KEY} AND task_id>?"),
+                     params![
+@@ -270,7 +269,7 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+     }
+ 
+     fn complete_task(&self, key: &TaskListKeyBytes, task_id: i64) -> Result<()> {
+-        legacy(self.connection.lock().expect("matching SQL lock").execute(
++        legacy(self.probe_lock().execute(
+             &format!("DELETE FROM tasks WHERE {TASK_KEY} AND task_id=?"),
+             params![
+                 key.domain_id.as_bytes().as_slice(),
+@@ -291,14 +290,14 @@ impl MatchingTaskStoreBytes for SqliteTaskStore {
+         if limit == 0 {
+             return Err(Error::Legacy(StorageError::MissingLimit));
+         }
+-        legacy(self.connection.lock().expect("matching SQL lock").execute(
++        legacy(self.probe_lock().execute(
+             &format!("DELETE FROM tasks WHERE rowid IN (SELECT rowid FROM tasks WHERE {TASK_KEY} AND task_id<=? ORDER BY domain_id,task_list_name,task_type,task_id LIMIT ?)"),
+             params![key.domain_id.as_bytes().as_slice(), key.name.as_bytes(), key.task_type, inclusive_task_id, limit],
+         ))
+     }
+ 
+     fn delete_task_list(&self, key: &TaskListKeyBytes, range: i64) -> Result<()> {
+-        let count = legacy(self.connection.lock().expect("matching SQL lock").execute(
++        let count = legacy(self.probe_lock().execute(
+             &format!("DELETE FROM task_lists WHERE {LIST_KEY} AND range_id=?"),
+             params![
+                 key.domain_id.as_bytes().as_slice(),
+diff --git i/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs w/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
+new file mode 100644
+index 000000000..854083c59
+--- /dev/null
++++ w/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
+@@ -0,0 +1,189 @@
++//! Hosted SDK benchmark instrumentation. Applied only to the diagnostic build.
++use rusqlite::{Connection, Error, ErrorCode, Transaction, TransactionBehavior};
++use std::{
++    cell::Cell,
++    fmt::Write as _,
++    ops::{Deref, DerefMut},
++    sync::{
++        atomic::{AtomicU64, Ordering::Relaxed},
++        Mutex, MutexGuard, OnceLock,
++    },
++    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
++};
++
++const BUCKETS: usize = 25;
++const NAMES: [&str; 16] = [
++    "pool_auto_wait", "pool_auto_hold", "pool_tx_wait", "pool_tx_hold",
++    "pool_begin", "pool_commit", "pool_query", "pool_execute", "pool_outcome",
++    "matching_wait", "matching_hold", "matching_begin", "matching_commit",
++    "pool_busy", "matching_busy", "pool_body",
++];
++
++#[derive(Clone, Copy)]
++pub(crate) enum Phase {
++    PoolAutoWait, PoolAutoHold, PoolTxWait, PoolTxHold,
++    PoolBegin, PoolCommit, PoolQuery, PoolExecute, PoolOutcome,
++    MatchingWait, MatchingHold, MatchingBegin, MatchingCommit,
++    PoolBusy, MatchingBusy, PoolBody,
++}
++
++struct Metric {
++    calls: AtomicU64,
++    success: AtomicU64,
++    nanos: AtomicU64,
++    buckets: [AtomicU64; BUCKETS],
++}
++
++static METRICS: [Metric; NAMES.len()] = [const {
++    Metric {
++        calls: AtomicU64::new(0),
++        success: AtomicU64::new(0),
++        nanos: AtomicU64::new(0),
++        buckets: [const { AtomicU64::new(0) }; BUCKETS],
++    }
++}; NAMES.len()];
++static RATE: OnceLock<u64> = OnceLock::new();
++thread_local! {
++    static SEQUENCE: Cell<[u64; NAMES.len()]> = const { Cell::new([0; NAMES.len()]) };
++}
++
++fn rate() -> u64 {
++    *RATE.get_or_init(|| {
++        let rate = std::env::var("CADENCE_SQLITE_CONTENTION_SAMPLE")
++            .ok()
++            .and_then(|value| value.parse::<u64>().ok())
++            .filter(|value| value.is_power_of_two())
++            .unwrap_or(0);
++        if rate != 0 {
++            std::thread::spawn(move || loop {
++                std::thread::sleep(Duration::from_secs(1));
++                let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
++                let mut line = format!("SQLITE_CONTENTION {} {}", now.as_nanos(), rate);
++                for (name, metric) in NAMES.iter().zip(&METRICS) {
++                    let _ = write!(line, " {}={},{},{}", name, metric.calls.load(Relaxed),
++                        metric.success.load(Relaxed), metric.nanos.load(Relaxed));
++                    for count in &metric.buckets {
++                        let _ = write!(line, ",{}", count.load(Relaxed));
++                    }
++                }
++                eprintln!("{line}");
++            });
++        }
++        rate
++    })
++}
++
++pub(crate) struct Sample {
++    metric: Option<&'static Metric>,
++    start: Option<Instant>,
++}
++
++impl Sample {
++    pub(crate) fn start(phase: Phase) -> Self {
++        let rate = rate();
++        if rate == 0 {
++            return Self { metric: None, start: None };
++        }
++        let index = phase as usize;
++        let sampled = SEQUENCE.with(|sequence| {
++            let mut values = sequence.get();
++            let value = values[index];
++            values[index] = value.wrapping_add(1);
++            sequence.set(values);
++            // Mix successive operations so periodic SQL patterns share the samples.
++            (value ^ (value >> 7)).wrapping_mul(0x9e3779b97f4a7c15) >> (64 - rate.trailing_zeros()).min(63) == 0
++        });
++        Self {
++            metric: Some(&METRICS[index]),
++            start: (rate == 1 || sampled).then(Instant::now),
++        }
++    }
++
++    pub(crate) fn finish(self, success: bool) {
++        if let Some(metric) = self.metric {
++            let nanos = self.start.map(|start| start.elapsed().as_nanos() as u64);
++            metric.calls.fetch_add(1, Relaxed);
++            if success {
++                metric.success.fetch_add(1, Relaxed);
++            }
++            if let Some(nanos) = nanos {
++                metric.nanos.fetch_add(nanos, Relaxed);
++                let bucket = (u64::BITS - nanos.leading_zeros()) as usize;
++                metric.buckets[bucket.min(BUCKETS - 1)].fetch_add(1, Relaxed);
++            }
++        }
++    }
++}
++
++pub(crate) fn measure<T, E>(phase: Phase, run: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
++    let timing = Sample::start(phase);
++    let result = run();
++    timing.finish(result.is_ok());
++    result
++}
++
++pub(crate) fn busy(phase: Phase, error: &Error) {
++    if rate() != 0 && matches!(error.sqlite_error_code(),
++        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
++    {
++        METRICS[phase as usize].calls.fetch_add(1, Relaxed);
++    }
++}
++
++pub(crate) fn matching_begin(connection: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
++    measure(Phase::MatchingBegin, || {
++        connection.transaction_with_behavior(TransactionBehavior::Immediate)
++    }).inspect_err(|error| busy(Phase::MatchingBusy, error))
++}
++
++pub(crate) fn matching_commit(tx: Transaction<'_>) -> rusqlite::Result<()> {
++    measure(Phase::MatchingCommit, || tx.commit())
++        .inspect_err(|error| busy(Phase::MatchingBusy, error))
++}
++
++pub(crate) struct TimedGuard<'a> {
++    guard: Option<MutexGuard<'a, Connection>>,
++    hold: Option<Sample>,
++}
++
++impl Deref for TimedGuard<'_> {
++    type Target = Connection;
++
++    fn deref(&self) -> &Connection {
++        self.guard.as_deref().unwrap()
++    }
++}
++
++impl DerefMut for TimedGuard<'_> {
++    fn deref_mut(&mut self) -> &mut Connection {
++        self.guard.as_deref_mut().unwrap()
++    }
++}
++
++impl Drop for TimedGuard<'_> {
++    fn drop(&mut self) {
++        drop(self.guard.take());
++        if let Some(hold) = self.hold.take() {
++            hold.finish(true);
++        }
++    }
++}
++
++pub(crate) fn lock(
++    connection: &Mutex<Connection>,
++    wait: Phase,
++    hold: Phase,
++    recover_poison: bool,
++) -> TimedGuard<'_> {
++    let timing = Sample::start(wait);
++    let guard = if recover_poison {
++        connection.lock().unwrap_or_else(|error| error.into_inner())
++    } else {
++        connection.lock().expect("matching SQL lock")
++    };
++    timing.finish(true);
++    TimedGuard {
++        guard: Some(guard),
++        hold: Some(Sample::start(hold)),
++    }
++}

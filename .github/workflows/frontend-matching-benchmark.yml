@@ -98,7 +98,7 @@ on:
       trace_decision:
         description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql]
+        options: ['false', 'true', sql-digest-on, low-end-sql, sqlite-contention]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
@@ -189,6 +189,7 @@ jobs:
         env:
           CONTROL_REF: ${{ inputs.control_ref }}
           DATABASE: ${{ inputs.database }}
+          SQLITE_CONTENTION: ${{ inputs.trace_decision == 'sqlite-contention' }}
         run: |
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1 || true
           ref="${CONTROL_REF%+aa}"
@@ -203,6 +204,11 @@ jobs:
           git -C /tmp/control submodule update --init --recursive
           (cd /tmp/control && scripts/go-overlay.sh)
           same=1; for d in rust go go-overlay; do [ "$(git rev-parse HEAD:$d)" = "$(git -C /tmp/control rev-parse HEAD:$d)" ] || same=0; done
+          if [[ "$SQLITE_CONTENTION" == true ]]; then
+            test "$DATABASE" = sqlite-compare
+            test "$same" = 1  # The recorder is the only Rust source delta.
+            same=0
+          fi
           echo "same=$same" >> "$GITHUB_OUTPUT"
           mkdir -p /tmp/ctrlbin; git -C /tmp/control rev-parse HEAD > /tmp/ctrlbin/control-head.txt
           echo "control_head=$(cat /tmp/ctrlbin/control-head.txt)" >> "$GITHUB_OUTPUT"
@@ -288,6 +294,15 @@ jobs:
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+      - name: Apply evaluation-only SQLite recorder
+        if: ${{ inputs.trace_decision == 'sqlite-contention' }}
+        run: |
+          test '${{ inputs.database }}' = sqlite-compare
+          test '${{ needs.build-control.outputs.same }}' = 0
+          probe=evals/benchmark/sqlite-contention/probe.patch
+          sha256sum "$probe" | tee out/sqlite-contention-probe.sha256
+          git apply --check "$probe"
+          git apply "$probe"
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
@@ -391,6 +406,7 @@ jobs:
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
+            ${{ inputs.trace_decision == 'sqlite-contention' && '--sqlite-contention' || '' }} \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log

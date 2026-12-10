@@ -97,7 +97,7 @@ def compose_envs(root, out, limits, env, cpus=None, sqlite_pair=False):
     return envs
 
 
-def sqlite_environment(root, out, env, cpus, data, tag, run):
+def sqlite_environment(root, out, env, cpus, data, tag, run, sample=0):
     data.chmod(0o777)  # The pinned schema tool and Cadence image run as UID 1000.
     for store in ("cadence", "visibility"):
         name = "cadence.db" if store == "cadence" else "cadence_visibility.db"
@@ -143,6 +143,7 @@ persistence:
         f"  {role}:\n    image: ${{CADENCE_IMAGE_{role.upper()}:-cadence-rust:ci}}\n"
         "    environment:\n"
         f"      SERVICES: {role}\n"
+        f"      CADENCE_SQLITE_CONTENTION_SAMPLE: '{sample}'\n"
         "      CADENCE_AUTO_SETUP: 'false'\n"
         "      DYNAMIC_CONFIG_FILE_PATH: dynamicconfig/development.yaml\n"
         "      PRIMARY_FRONTEND_SERVICE: frontend\n"
