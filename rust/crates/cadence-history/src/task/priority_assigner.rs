@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use futures::FutureExt;
+use futures_util::FutureExt;
 
 use super::constants::NO_PRIORITY;
 use super::deps::*;
