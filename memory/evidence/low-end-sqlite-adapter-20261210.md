@@ -21,6 +21,25 @@ The first echo preflight rejected its control cell because the imported SQLite C
 
 The next preflight completed 20 SDK echo workflows per arm with zero errors, verified both image and binary identities, and recorded the ext4-backed SQLite setup on `/dev/nvme0n1p1`. Report generation exposed the two missing fields on the newer branch base. The candidate benchmark tooling now includes the historical SDK process CPU and concurrent stack memory samplers. Its reporter consumed both captured smoke cells when the two fields were supplied with placeholders for that schema check. The smoke download matched SHA-256 `cc1ae8ce45f9e45c67c5047dd28a025c3388fa37bee63d521f4255f584592016`. [Second preflight](https://github.com/auenkr/cadence-rust/actions/runs/48500730417) · [Smoke artifact](https://github.com/auenkr/cadence-rust/actions/runs/48500730417/artifacts/16384008644)
 
+## Activity-heavy workload
+
+Both alternating pairs passed with 1,500 successes per cell and zero errors. The stack used logical CPUs 0 and 1 of an Intel Xeon 6975P-C and disk-backed ext4 SQLite. At a 15 starts/s cap, the middle half sustained 14.93–15.01 completions/s. Candidate History CPU per 1,000 workflows fell 8.41% and 2.38% in the two pairs. Stack CPU fell 6.39% and 0.88%. The p95 changes were +0.24% and −0.66%. Peak sampled stack memory rose 2.4–2.6 MiB. [Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48509184469) · [Exact results](low-end-sqlite-adapter-20261210/activity/sql-backend-summary.json)
+
+| Pair | Arm | Full / middle wf/s | p95 / p99 ms | Stack / History CPU s per 1,000 | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Control | 14.959 / 14.928 | 451.9 / 488.7 | 43.36 / 21.68 | 316.74 |
+| 1 | Candidate | 14.977 / 15.001 | 453.0 / 489.7 | 40.59 / 19.86 | 319.37 |
+| 2 | Candidate | 14.964 / 15.013 | 450.6 / 483.7 | 41.09 / 20.18 | 317.96 |
+| 2 | Control | 14.950 / 15.000 | 453.6 / 489.1 | 41.45 / 20.67 | 315.58 |
+
+The downloaded 971,123-byte artifact matched SHA-256 `974f3d848d89ad0de440fc151f8a740ba67f10962080de19a6751ea9b11bc6e7`. All three optimized control service hashes and the SDK driver hash match the earlier capacity run. [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48509184469/artifacts/16390398337) · [Control hashes](low-end-sqlite-adapter-20261210/activity/control-binary.sha256) · [Candidate hashes](low-end-sqlite-adapter-20261210/activity/rust-binary.sha256)
+
+## History CPU profile
+
+The separate instrumented echo pair succeeded at c128 with 6,000 workflows per arm and zero errors. Both History executables had frame pointers enabled and were sampled at 199 Hz. Perf captured 8,427 control and 8,367 candidate samples. Inclusive folded weight for SQLite preparation and parsing fell from 5.22% to 1.91%. The serialized adapter's `SqliteTx::execute` fell from 14.54% to 12.44%, while SQLite's execution engine remained a larger share of History CPU. Measurement counted any stack containing one of `sqlite3LockAndPrepare`, `sqlite3RunParser`, `sqlite3Prepare`, or `sqlite3_prepare_v2/v3` once. The three adapter changes were tested together. [Hosted profile](https://github.com/auenkr/cadence-rust/actions/runs/48509178537) · [Exact frame weights and match patterns](low-end-sqlite-adapter-20261210/profile/history-weight.json)
+
+The profiled pair measured 6.664 versus 6.332 History CPU-seconds per 1,000 successful workflows. CPU profiling covers running code and gives no wall time attribution for SQLite lock or I/O waits. The downloaded 3,611,657-byte archive matched SHA-256 `0b3426f0fde677a93663b9e3eda52d89964b972bd25b369ad86727175d909ae5`. [Folded profiles and runtime evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977) · [Profiled control hashes](low-end-sqlite-adapter-20261210/profile/control-binary.sha256) · [Profiled candidate hashes](low-end-sqlite-adapter-20261210/profile/rust-binary.sha256)
+
 ## Fresh workspace validation
 
 `rust-ci.yml` succeeded on `22f7f8f2925ec272f42bf947fab728d1d8f7b548` with `clean_target=true` and the workspace selected. The runner set an uncached target under `$RUNNER_TEMP`, ran workspace Clippy with `-D warnings`, and then ran workspace tests. The test step reported 4,093 passes, zero failures and 45 ignored tests, including a pass for the new parameter-rebinding test. [Run](https://github.com/auenkr/cadence-rust/actions/runs/48486348496) · [Hosted step conclusions](low-end-sqlite-adapter-20261210/workspace-ci.json)

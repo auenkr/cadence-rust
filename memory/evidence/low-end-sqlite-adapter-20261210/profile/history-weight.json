@@ -1,0 +1,47 @@
+{
+  "patterns": {
+    "sqlite3_step": ";sqlite3_step(?:;|$)",
+    "SqliteTx::execute": "history_sql_sqlite::SqliteTx[^;]*>::execute(?:;|$)",
+    "SQLite parser and prepare": ";sqlite3(?:LockAndPrepare|RunParser|Prepare|_prepare_v[23])(?:;|$)",
+    "SQLite VDBE": ";sqlite3VdbeExec(?:;|$)",
+    "sync calls": ";(?:fdatasync|fsync|unixSync)(?:;|$)"
+  },
+  "arms": {
+    "control": {
+      "perf_samples": 8427,
+      "total_folded_weight": 108760171499,
+      "inclusive_weight": {
+        "sqlite3_step": 20636927611,
+        "SqliteTx::execute": 15818319840,
+        "SQLite parser and prepare": 5677602095,
+        "SQLite VDBE": 18317456143,
+        "sync calls": 149733899
+      },
+      "inclusive_percent": {
+        "sqlite3_step": 18.9747,
+        "SqliteTx::execute": 14.5442,
+        "SQLite parser and prepare": 5.2203,
+        "SQLite VDBE": 16.8421,
+        "sync calls": 0.1377
+      }
+    },
+    "rust": {
+      "perf_samples": 8367,
+      "total_folded_weight": 105098709182,
+      "inclusive_weight": {
+        "sqlite3_step": 21854408766,
+        "SqliteTx::execute": 13077110871,
+        "SQLite parser and prepare": 2009998126,
+        "SQLite VDBE": 18490474588,
+        "sync calls": 140438468
+      },
+      "inclusive_percent": {
+        "sqlite3_step": 20.7942,
+        "SqliteTx::execute": 12.4427,
+        "SQLite parser and prepare": 1.9125,
+        "SQLite VDBE": 17.5934,
+        "sync calls": 0.1336
+      }
+    }
+  }
+}
