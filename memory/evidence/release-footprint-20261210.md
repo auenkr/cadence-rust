@@ -164,3 +164,19 @@ for the rest of the run. The same stall appears on the independent
 and the packaging changes leave this test and the Rust dependency graph
 untouched. [Uncached DynamoDB-enabled workspace retry](https://github.com/auenkr/cadence-rust/actions/runs/48465293665)
 at `5056b683d807233fa40b39925c6a7b0a68d49764` started before the cancellation.
+
+The DynamoDB-enabled retry also passed formatting and Clippy. Its test
+log stopped at the same MongoDB test, which was still running when the
+retry was cancelled after 33 minutes. Neither of these workspace runs is
+a passing qualification.
+
+The [first targeted profiler check](https://github.com/auenkr/cadence-rust/actions/runs/48468156012)
+failed at `01d6d74b2315c172cd07ccffdb4e75b6485a4d74`: enabling the server's
+`heap-profile` explicitly also enables `jemalloc-default`, resulting in two
+global allocators. The profiling-only follow-up change in `445f5d87a`
+leaves each profiler's allocator declaration in charge when enabled.
+The default release still uses its existing allocator. The paired release
+measurements above apply to the exact packaging-only source
+`0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8`.
+[Targeted profiler recheck](https://github.com/auenkr/cadence-rust/actions/runs/48468991864)
+at `445f5d87a848fd9e9ad2ac616ac8bab958cb21b8`.
