@@ -14,7 +14,7 @@ Matching resolves History ownership on every call. The resolved gRPC path curren
 | Initial channel-cache matched release pairs | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886180](https://github.com/auenkr/cadence-rust/actions/runs/48535886180) | Superseded by exact formatted source |
 | Initial mixed Go History restart gate | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886244](https://github.com/auenkr/cadence-rust/actions/runs/48535886244) | Superseded by exact formatted source |
 | Channel-cache fresh Clippy and workspace tests | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) | Success, 4,093 tests passed, 45 ignored |
-| Channel-cache alternating isolated Matching release pairs | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) | Dispatched |
+| Channel-cache alternating isolated Matching release pairs | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) | Success, 48,000 workflows. CPU gain with mixed throughput and tails. |
 | Channel-cache Go History churn with Rust Frontend and Matching | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) | Success, 312 checks |
 
 The cache holds up to 64 peer addresses with least-recently-used eviction. Client clones share it, and changing the History TLS configuration starts a new cache. Resolve and retry still use live Ringpop ownership. Reuse keeps the existing Tonic connector, gRPC headers and codecs, message limits, per-call admission and attempt logic. Tonic reconnects a failed connection on a subsequent invocation without adding an application-level retry. TChannel selection and bootstrap routing continue through their existing branches. The native control fixture checks that three different RPC methods through one client and a clone use one actual accepted TCP connection.
@@ -81,4 +81,30 @@ gh workflow run frontend-matching-benchmark.yml --ref "$STOCK_PROFILE_REF" \
   -f profile=history-links -f trace_decision=history-wire -f mysql_args=none \
   -f shape=echo -f repetitions=2 -f concurrency=128 -f requests=6000 \
   -f warmup=200 -f sticky=false -f payload_bytes=1024 -f fresh_build=false
+```
+
+### Four alternating release pairs
+
+[Run 48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) succeeded at `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The paired evidence ZIP (artifact `16410289849`) matched the published SHA-256 `b46010a2a2f8ca71d8e901e30567742c06dbbb42601a69d5c6117a1bc31954f0`. Both release images were freshly built. The AMD EPYC 9V74 runner assigned two CPUs to the four service processes under the same 896 MiB, zero-swap limit and two other CPUs to the SDK and sampler. The closed-loop Go SDK used TChannel for 6,000 measured echo workflows plus 200 warmups per cell at concurrency 128, with 1,024-byte payloads and sticky execution disabled. The SDK driver SHA-256 was `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` throughout.
+
+All eight cells successfully ran 6,000 workflows with zero SDK failures. Every cell recreated the workflow and visibility databases as disk-backed SQLite. In all cells both stores reported WAL and schema 0.1 before and after the workload, and the runtime binaries advertised SQLite's full WAL synchronization default. No service cgroup indicated quota throttling or OOM. The release workload ran without packet or perf recorders. The source and image manifests, every live `/proc/1/exe` checksum, and each Docker process PID and role argument agree. Matching alone changed from the control's `bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa` to `f2267519fb3db0074c938a9d5b33af8ea105a4d44e4a4e2d1875de0f39480c84`. Frontend, History and Worker ran the pinned control binaries in both arms.
+
+| Pair | Full workflows/s, control → candidate | Middle-half workflows/s | Matching CPU-ms/workflow | Cluster CPU-ms/workflow | p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 90.19 → 85.79 | 85.79 → 90.08 | 2.082 → 1.625 | 12.543 → 11.534 | 3,590 → 4,055 |
+| 2 | 89.46 → 88.61 | 90.31 → 93.09 | 2.024 → 1.684 | 11.915 → 11.795 | 3,225 → 3,745 |
+| 3 | 69.15 → 92.00 | 70.76 → 86.51 | 2.051 → 1.565 | 12.406 → 11.152 | 6,490 → 3,401 |
+| 4 | 79.78 → 70.05 | 78.16 → 63.66 | 2.193 → 1.648 | 13.122 → 12.340 | 5,334 → 5,667 |
+
+The median paired changes were −22.83% in Matching CPU, −7.00% in cluster CPU, −2.92% in full throughput, +4.03% in middle-half throughput, +7.16% in p50, −2.53% in p95 and +9.60% in p99. Both CPU measures improved in all four pairs. Full throughput declined and p99 increased in three pairs. Middle-half throughput improved in three pairs, with enough variation between pairs to prevent a consistent workflow improvement. Archive the cache implementation at the tested source SHA and retain the positive CPU result. The recovery branch restores the stock Matching runtime and preserves the harness and evidence.
+
+```bash
+gh workflow run frontend-matching-benchmark.yml --ref "$CANDIDATE_REF" \
+  -f service=matching -f database=sqlite-frontend -f rust_services=all \
+  -f control_ref=8701b9c02fc0aeb1bf8dac5f258500318622bb93 -f fresh_build=true \
+  -f profile=0 -f trace_decision=false -f mysql_args=none -f shape=echo \
+  -f repetitions=4 -f concurrency=128 -f requests=6000 -f warmup=200 \
+  -f sticky=false -f payload_bytes=1024
+python3 memory/evidence/history-link-transport-summarize.py \
+  memory/evidence/history-link-transport-48536270990 control candidate
 ```

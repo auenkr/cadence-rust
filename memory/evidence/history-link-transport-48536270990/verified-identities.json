@@ -1,0 +1,80 @@
+{
+  "source": {
+    "head": "abd777def31280f1c0cbd13ba2b61f56e0e7742b",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "6317a5fa31e9e4d622dadd07a36f1d49363b720d",
+    "driver_tree": "09f5d4d493bb10f4f57895c66f523b01c67db6af",
+    "go_image": "sha256:20d66442a839bb3c505e776ca6b61c1dd5ea98e77902b68d78088c9d075115f7",
+    "rust_image": "sha256:88156c1e2560ab66727f011fcae717444da75b3f9eac959402da4f6b721e5131",
+    "control_image": "sha256:2e95fe2dbf019c346265de075931b90ad93e7cef66a6ccf29e214c6fa758cd27"
+  },
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 6000,
+    "warmup": 200,
+    "repetitions": 4,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": "cadence-rust-control:ci",
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "database": {
+      "sqlite": "bundled SQLite"
+    },
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "control": {
+        "frontend": "cadence-rust-control:ci",
+        "matching": "cadence-rust-control:ci",
+        "history": "cadence-rust-control:ci",
+        "worker": "cadence-rust-control:ci"
+      },
+      "candidate": {
+        "frontend": "cadence-rust-control:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust-control:ci",
+        "worker": "cadence-rust-control:ci"
+      }
+    },
+    "transport": "TChannel",
+    "low_end_cpu_sets": {
+      "stack": [
+        0,
+        1
+      ],
+      "sdk_and_sampler": [
+        2,
+        3
+      ]
+    },
+    "cpu_memory_limits": "Two shared CPUs, 896 MiB total, no swap"
+  },
+  "layout": {
+    "control": {
+      "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "matching": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+      "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+    },
+    "candidate": {
+      "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "matching": "f2267519fb3db0074c938a9d5b33af8ea105a4d44e4a4e2d1875de0f39480c84",
+      "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+      "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+    }
+  },
+  "wire": {}
+}
