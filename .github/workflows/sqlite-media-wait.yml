@@ -1,0 +1,63 @@
+name: SQLite media wait
+run-name: SQLite media wait ${{ github.sha }}
+on:
+  push:
+    branches: [t3/sqlite-media-wait-experiment]
+    paths: [.github/workflows/sqlite-media-wait.yml]
+  workflow_dispatch:
+    inputs:
+      binary_run:
+        description: Reuse an immutable binary artifact from a previous run
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sqlite-media-wait-${{ github.ref }}-${{ inputs.binary_run || 'build' }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.binary_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: docker/setup-buildx-action@v3.10.0
+      - name: Build immutable stock runtime and Go SDK driver
+        shell: bash
+        run: |
+          mkdir -p out bundle
+          git rev-parse HEAD HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > bundle/source-trees.txt
+          docker build -f go/Dockerfile --target cadence-auto-setup -t cadence-go:ci go > out/go-image-build.log 2>&1 ||
+            { tail -80 out/go-image-build.log; exit 1; }
+          docker buildx build -f rust/Dockerfile --no-cache --target binaries --output "type=local,dest=$RUNNER_TEMP/rustbin" . > out/rust-image-build.log 2>&1 ||
+            { tail -80 out/rust-image-build.log; exit 1; }
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context "builder=$RUNNER_TEMP/rustbin" -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 ||
+            { tail -80 out/rust-image-build.log; exit 1; }
+          docker image inspect cadence-rust:ci --format '{{.Id}}' > bundle/rust-image.txt
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker,cadence-cli,cadence-sql-tool} > bundle/image-binaries.sha256
+          cp "$RUNNER_TEMP/rustbin/rustc-vV.txt" bundle/
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$GITHUB_WORKSPACE/bundle/cadence-benchmark" ./benchmark)
+          go version > bundle/go-version.txt
+          (cd bundle && sha256sum cadence-benchmark > driver.sha256)
+          docker save cadence-rust:ci | zstd -T2 -3 -o bundle/runtime.tar.zst
+          (cd bundle && sha256sum runtime.tar.zst > runtime.sha256)
+      - uses: actions/upload-artifact@v5
+        with:
+          name: sqlite-media-runtime
+          path: bundle/
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: sqlite-media-build-evidence
+          path: out/
+          retention-days: 3
