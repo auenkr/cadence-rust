@@ -1056,3 +1056,13 @@ wire fallback preserve remote admission and status behavior at the
 metadata boundary while retaining the measured CPU reduction.
 [Completed experiment and profile](https://github.com/auenkr/cadence-rust/blob/33985424d/memory/evidence/frontend-history-colocation-20261210.md) ·
 [Verified ownership replay](https://github.com/auenkr/cadence-rust/actions/runs/48623868290/artifacts/16444157153)
+
+The SDK differential reproduced the gap on the archived release
+binary. With the 17,000-byte test header, the wire arm returned
+`DeadlineExceeded` and created no workflow row. The typed arm returned
+a run ID for the same input. The failed parity run therefore establishes
+a behavioral difference under the original guard. Its downloaded
+archive matched SHA-256
+`068bb7f7ad6043d3ed383e81f27e2f8cb9f9dc76ceca63748caf27a8abf32e45`.
+[Differential evidence](https://github.com/auenkr/cadence-rust/actions/runs/48628798519/artifacts/16447935186) ·
+[Guarded candidate validation](https://github.com/auenkr/cadence-rust/actions/runs/48628783055)
