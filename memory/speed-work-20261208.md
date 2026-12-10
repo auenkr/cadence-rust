@@ -1286,8 +1286,9 @@ The original Go History mixed gate passed 317 assertions and completed
 1,234 workflows while ownership moved from 6/10 shards to 16 and
 back to 6/10. The integration branch at `8eb5faed7` carries one
 Matching source file and exactly reproduces tested Rust tree
-`2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`. Fresh workspace validation
-for that tree is still in flight. The compact qualification branch
+`2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`. Fresh uncached workspace
+formatting, Clippy and 4,094 tests passed. The exact Rust tree landed
+on master at `544ec4b9d`. The compact qualification branch
 layers only the measured Matching source over the qualified compact
 History SQLite adapter. Its packaging and paired runs verify the
 artifact identities and measure size, restart, throughput, CPU and
@@ -1296,6 +1297,7 @@ tail effects on that deployment.
 [Go History ownership](https://github.com/auenkr/cadence-rust/actions/runs/48661553030) ·
 [Activities](https://github.com/auenkr/cadence-rust/actions/runs/48667344518) ·
 [Fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48669678502) ·
+[Full qualification and measurements](evidence/matching-history-peer-pool.md) ·
 [Compact package](https://github.com/auenkr/cadence-rust/actions/runs/48669912655) ·
 [Compact pairs](https://github.com/auenkr/cadence-rust/actions/runs/48670083508)
 

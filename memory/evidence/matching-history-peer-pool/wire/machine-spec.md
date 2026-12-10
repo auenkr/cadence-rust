@@ -1,0 +1,12 @@
+## Machine spec
+- CPU model: AMD EPYC 9V74 80-Core Processor
+- Cores/threads: 2 cores x 2 threads/core; sockets 1
+- nproc: 4
+- RAM: 15Gi
+- Disk (work dir): /dev/root       145G   76G   69G  53% /
+- Kernel: 7.0.0-1024-azure
+- OS: Ubuntu 26.04.1 LTS
+- Runner image: ubuntu26 20261207.23.1; runner name: GitHub Actions 1000012897
+- Database:
+- Container limits (mem/cpu per service):
+- rust_services: all

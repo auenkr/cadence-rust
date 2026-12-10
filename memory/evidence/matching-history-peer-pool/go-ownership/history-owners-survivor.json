@@ -1,0 +1,434 @@
+{
+  "0": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "1": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "2": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "3": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "4": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "5": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "6": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "7": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "8": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "9": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "10": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "11": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "12": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "13": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "14": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  },
+  "15": {
+    "numberOfShards": 16,
+    "shardIDs": [
+      15,
+      2,
+      5,
+      9,
+      12,
+      3,
+      6,
+      8,
+      11,
+      7,
+      10,
+      13,
+      14,
+      0,
+      1,
+      4
+    ],
+    "domainCache": {
+      "numOfItemsInCacheByID": 5,
+      "numOfItemsInCacheByName": 5
+    },
+    "shardControllerStatus": "started",
+    "address": "127.0.0.1:25567"
+  }
+}

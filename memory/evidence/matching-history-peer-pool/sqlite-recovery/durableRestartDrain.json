@@ -1,0 +1,117 @@
+{
+  "result": "passed",
+  "rootPartition": "probe-durable-restart-root",
+  "crossMemberTopology": true,
+  "queuedBeforeRestart": [
+    {
+      "partition": "probe-durable-restart-root",
+      "activityId": "durable-0",
+      "rows": 1,
+      "rangeBefore": 1,
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/1",
+      "activityId": "durable-1",
+      "rows": 1,
+      "rangeBefore": 1,
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/2",
+      "activityId": "durable-2",
+      "rows": 1,
+      "rangeBefore": 1,
+      "owner": "127.0.0.1:26967"
+    }
+  ],
+  "ownersBefore": [
+    {
+      "partition": "probe-durable-restart-root",
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/1",
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/2",
+      "owner": "127.0.0.1:26967"
+    }
+  ],
+  "ownersAfter": [
+    {
+      "partition": "probe-durable-restart-root",
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/1",
+      "owner": "127.0.0.1:25297"
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/2",
+      "owner": "127.0.0.1:26967"
+    }
+  ],
+  "victimPartitions": [
+    "probe-durable-restart-root",
+    "/__cadence_sys/probe-durable-restart-root/1"
+  ],
+  "restart": {
+    "hostIndex": 0,
+    "killedPid": 16146,
+    "restartedPid": 16287,
+    "killSignal": "SIGKILL"
+  },
+  "drainedAfterRestart": [
+    {
+      "partition": "probe-durable-restart-root",
+      "activityId": "durable-0",
+      "addressedOwner": "127.0.0.1:25297",
+      "addressedHostIndex": 0,
+      "restartedMember": true
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/1",
+      "activityId": "durable-1",
+      "addressedOwner": "127.0.0.1:25297",
+      "addressedHostIndex": 0,
+      "restartedMember": true
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/2",
+      "activityId": "durable-2",
+      "addressedOwner": "127.0.0.1:26967",
+      "addressedHostIndex": 1,
+      "restartedMember": false
+    }
+  ],
+  "rangeAfter": [
+    {
+      "partition": "probe-durable-restart-root",
+      "rangeBefore": 1,
+      "rangeAfter": 2,
+      "rowsAfter": 0
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/1",
+      "rangeBefore": 1,
+      "rangeAfter": 2,
+      "rowsAfter": 0
+    },
+    {
+      "partition": "/__cadence_sys/probe-durable-restart-root/2",
+      "rangeBefore": 1,
+      "rangeAfter": 1,
+      "rowsAfter": 0
+    }
+  ],
+  "sqliteBefore": {
+    "device": "64512",
+    "inode": "8807597"
+  },
+  "sqliteAfter": {
+    "device": "64512",
+    "inode": "8807597"
+  }
+}

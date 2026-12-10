@@ -1,0 +1,1146 @@
+[
+  {
+    "repetition": 1,
+    "arm": "control",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 57.07602096,
+    "full_workflows_per_second": 26.280738824649838,
+    "middle_half_workflows_per_second": 26.73810500704186,
+    "latency_ms": {
+      "p50": 4789.258089000001,
+      "p95": 6285.263238,
+      "p99": 6754.60947
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.235561333333333,
+      "matching": 16.281336666666665,
+      "history": 29.998787333333336,
+      "worker": 0.151668,
+      "sdk": 10.880824666666665
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 572,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 572,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 572,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 357,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 5.950385333333333,
+      "matching": 9.243139333333334,
+      "history": 12.962702,
+      "worker": 0.09458333333333334
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 89.28,
+        "iowait": 5.08,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 12.73,
+        "steal": 0.0,
+        "system": 43.33,
+        "user": 71.9
+      },
+      "cpu0": {
+        "idle": 6.0,
+        "iowait": 1.19,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 3.87,
+        "steal": 0.0,
+        "system": 17.23,
+        "user": 28.16
+      },
+      "cpu1": {
+        "idle": 5.49,
+        "iowait": 0.98,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 7.28,
+        "steal": 0.0,
+        "system": 16.51,
+        "user": 27.03
+      },
+      "cpu2": {
+        "idle": 38.36,
+        "iowait": 1.67,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.76,
+        "steal": 0.0,
+        "system": 4.92,
+        "user": 8.45
+      },
+      "cpu3": {
+        "idle": 39.43,
+        "iowait": 1.23,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8200000000000001,
+        "steal": 0.0,
+        "system": 4.66,
+        "user": 8.28
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 20747,
+        "some": 24124
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1658808,
+        "some": 3364647
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 46293,
+        "some": 88568
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 29,
+        "some": 29
+      },
+      "runner": {
+        "full": 1301640,
+        "some": 3164915
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31612928,
+      "matching": 34488320,
+      "history": 143929344,
+      "worker": 66502656
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 378798080,
+    "process_rss_high_water_bytes": {
+      "frontend": 69545984,
+      "matching": 66482176,
+      "history": 178941952,
+      "worker": 85893120
+    }
+  },
+  {
+    "repetition": 1,
+    "arm": "candidate",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 51.872999161,
+    "full_workflows_per_second": 28.91677798201717,
+    "middle_half_workflows_per_second": 28.588435791584907,
+    "latency_ms": {
+      "p50": 4385.180922,
+      "p95": 5953.463266,
+      "p99": 6452.239327
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.54626,
+      "matching": 10.119028,
+      "history": 27.866084666666666,
+      "worker": 0.13737666666666667,
+      "sdk": 11.114128666666666
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 520,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 519,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 519,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 317,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.192142666666666,
+      "matching": 3.7959933333333336,
+      "history": 11.452016666666667,
+      "worker": 0.07308733333333334
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 83.46000000000001,
+        "iowait": 5.08,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 10.28,
+        "steal": 0.0,
+        "system": 35.71,
+        "user": 67.08
+      },
+      "cpu0": {
+        "idle": 6.68,
+        "iowait": 1.27,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 2.56,
+        "steal": 0.0,
+        "system": 13.4,
+        "user": 27.26
+      },
+      "cpu1": {
+        "idle": 5.89,
+        "iowait": 1.07,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 6.1000000000000005,
+        "steal": 0.0,
+        "system": 12.89,
+        "user": 26.23
+      },
+      "cpu2": {
+        "idle": 35.14,
+        "iowait": 1.6,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.79,
+        "steal": 0.0,
+        "system": 4.82,
+        "user": 6.83
+      },
+      "cpu3": {
+        "idle": 35.730000000000004,
+        "iowait": 1.16,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8300000000000001,
+        "steal": 0.0,
+        "system": 4.6000000000000005,
+        "user": 6.7700000000000005
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 22159,
+        "some": 27240
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1757843,
+        "some": 3362928
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 42454,
+        "some": 72038
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 0,
+        "some": 0
+      },
+      "runner": {
+        "full": 1357493,
+        "some": 3122365
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31690752,
+      "matching": 35389440,
+      "history": 153714688,
+      "worker": 66977792
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 385724416,
+    "process_rss_high_water_bytes": {
+      "frontend": 68669440,
+      "matching": 66953216,
+      "history": 187867136,
+      "worker": 86818816
+    }
+  },
+  {
+    "repetition": 2,
+    "arm": "candidate",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 52.39274061,
+    "full_workflows_per_second": 28.629920529747988,
+    "middle_half_workflows_per_second": 28.359458792523068,
+    "latency_ms": {
+      "p50": 4518.963826,
+      "p95": 6120.860751,
+      "p99": 6682.874089
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.649075333333336,
+      "matching": 10.377421333333332,
+      "history": 28.064353999999998,
+      "worker": 0.1485726666666667,
+      "sdk": 11.164041999999998
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 524,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 525,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 524,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 346,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.1685506666666665,
+      "matching": 3.8356866666666667,
+      "history": 11.614652,
+      "worker": 0.08724733333333333
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 84.42,
+        "iowait": 5.2,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 10.46,
+        "steal": 0.0,
+        "system": 35.86,
+        "user": 67.97
+      },
+      "cpu0": {
+        "idle": 6.66,
+        "iowait": 1.31,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 2.63,
+        "steal": 0.0,
+        "system": 13.6,
+        "user": 27.66
+      },
+      "cpu1": {
+        "idle": 6.09,
+        "iowait": 1.06,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 6.13,
+        "steal": 0.0,
+        "system": 12.99,
+        "user": 26.59
+      },
+      "cpu2": {
+        "idle": 35.58,
+        "iowait": 1.6300000000000001,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.81,
+        "steal": 0.0,
+        "system": 4.63,
+        "user": 6.890000000000001
+      },
+      "cpu3": {
+        "idle": 36.1,
+        "iowait": 1.19,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.89,
+        "steal": 0.0,
+        "system": 4.64,
+        "user": 6.82
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 20460,
+        "some": 23433
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1786185,
+        "some": 3405756
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 44340,
+        "some": 79189
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 37,
+        "some": 41
+      },
+      "runner": {
+        "full": 1384286,
+        "some": 3172101
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31772672,
+      "matching": 37863424,
+      "history": 149807104,
+      "worker": 66756608
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 381403136,
+    "process_rss_high_water_bytes": {
+      "frontend": 70062080,
+      "matching": 68526080,
+      "history": 184922112,
+      "worker": 85471232
+    }
+  },
+  {
+    "repetition": 2,
+    "arm": "control",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 58.221484916,
+    "full_workflows_per_second": 25.763685041083193,
+    "middle_half_workflows_per_second": 26.88188992764983,
+    "latency_ms": {
+      "p50": 4893.007696,
+      "p95": 6709.848043,
+      "p99": 7457.185144
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.481429333333335,
+      "matching": 16.867164,
+      "history": 30.52431533333333,
+      "worker": 0.15246466666666667,
+      "sdk": 11.155442666666664
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 583,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 583,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 583,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 371,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.018903333333333,
+      "matching": 9.972478666666667,
+      "history": 13.158107333333334,
+      "worker": 0.09752733333333333
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 94.21000000000001,
+        "iowait": 5.12,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 12.950000000000001,
+        "steal": 0.0,
+        "system": 44.59,
+        "user": 69.78
+      },
+      "cpu0": {
+        "idle": 6.22,
+        "iowait": 1.1400000000000001,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 3.94,
+        "steal": 0.0,
+        "system": 17.89,
+        "user": 28.34
+      },
+      "cpu1": {
+        "idle": 5.63,
+        "iowait": 0.96,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 7.32,
+        "steal": 0.0,
+        "system": 17.22,
+        "user": 27.400000000000002
+      },
+      "cpu2": {
+        "idle": 40.89,
+        "iowait": 1.71,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8300000000000001,
+        "steal": 0.0,
+        "system": 4.75,
+        "user": 7.0200000000000005
+      },
+      "cpu3": {
+        "idle": 41.480000000000004,
+        "iowait": 1.31,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.86,
+        "steal": 0.0,
+        "system": 4.73,
+        "user": 7.03
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 20290,
+        "some": 22777
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1628276,
+        "some": 3378211
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 39234,
+        "some": 74649
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 10,
+        "some": 11
+      },
+      "runner": {
+        "full": 1285383,
+        "some": 3186711
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31645696,
+      "matching": 35385344,
+      "history": 148848640,
+      "worker": 66772992
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 388689920,
+    "process_rss_high_water_bytes": {
+      "frontend": 69423104,
+      "matching": 67227648,
+      "history": 184475648,
+      "worker": 85954560
+    }
+  },
+  {
+    "repetition": 3,
+    "arm": "control",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 56.970360414,
+    "full_workflows_per_second": 26.32948061236747,
+    "middle_half_workflows_per_second": 27.307361523063335,
+    "latency_ms": {
+      "p50": 4746.077435,
+      "p95": 6831.983931,
+      "p99": 7598.207378
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.411252666666666,
+      "matching": 16.440527333333335,
+      "history": 30.27662266666667,
+      "worker": 0.14805066666666666,
+      "sdk": 11.063518666666669
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 571,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 571,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 571,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 357,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.016254666666667,
+      "matching": 9.642132,
+      "history": 13.17048,
+      "worker": 0.0887
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 90.95,
+        "iowait": 5.0600000000000005,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 12.83,
+        "steal": 0.0,
+        "system": 44.160000000000004,
+        "user": 68.74
+      },
+      "cpu0": {
+        "idle": 5.53,
+        "iowait": 1.16,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 3.88,
+        "steal": 0.0,
+        "system": 17.77,
+        "user": 28.060000000000002
+      },
+      "cpu1": {
+        "idle": 5.01,
+        "iowait": 0.96,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 7.3100000000000005,
+        "steal": 0.0,
+        "system": 16.84,
+        "user": 26.94
+      },
+      "cpu2": {
+        "idle": 39.910000000000004,
+        "iowait": 1.6500000000000001,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.81,
+        "steal": 0.0,
+        "system": 4.87,
+        "user": 6.8500000000000005
+      },
+      "cpu3": {
+        "idle": 40.49,
+        "iowait": 1.29,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8200000000000001,
+        "steal": 0.0,
+        "system": 4.68,
+        "user": 6.88
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 18401,
+        "some": 20602
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1629221,
+        "some": 3335196
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 42183,
+        "some": 76457
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 0,
+        "some": 0
+      },
+      "runner": {
+        "full": 1277337,
+        "some": 3142188
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31887360,
+      "matching": 36278272,
+      "history": 145997824,
+      "worker": 66596864
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 378015744,
+    "process_rss_high_water_bytes": {
+      "frontend": 69427200,
+      "matching": 67313664,
+      "history": 181334016,
+      "worker": 85614592
+    }
+  },
+  {
+    "repetition": 3,
+    "arm": "candidate",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 52.156805856,
+    "full_workflows_per_second": 28.759429865037326,
+    "middle_half_workflows_per_second": 28.539357037877068,
+    "latency_ms": {
+      "p50": 4500.624296,
+      "p95": 6113.560524,
+      "p99": 6693.489714
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.590192666666667,
+      "matching": 10.080368666666667,
+      "history": 27.95039,
+      "worker": 0.13673133333333334,
+      "sdk": 11.116172666666666
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 522,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 522,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 522,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 339,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.130193333333334,
+      "matching": 3.6689346666666665,
+      "history": 11.504749333333333,
+      "worker": 0.079692
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 84.19,
+        "iowait": 5.16,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 10.24,
+        "steal": 0.0,
+        "system": 35.62,
+        "user": 67.57000000000001
+      },
+      "cpu0": {
+        "idle": 6.76,
+        "iowait": 1.31,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 2.57,
+        "steal": 0.0,
+        "system": 13.31,
+        "user": 27.61
+      },
+      "cpu1": {
+        "idle": 6.07,
+        "iowait": 1.1,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 6.12,
+        "steal": 0.0,
+        "system": 12.91,
+        "user": 26.310000000000002
+      },
+      "cpu2": {
+        "idle": 35.37,
+        "iowait": 1.56,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.77,
+        "steal": 0.0,
+        "system": 4.78,
+        "user": 6.8500000000000005
+      },
+      "cpu3": {
+        "idle": 36.0,
+        "iowait": 1.19,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.77,
+        "steal": 0.0,
+        "system": 4.62,
+        "user": 6.79
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 19444,
+        "some": 22047
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1801398,
+        "some": 3366365
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 48194,
+        "some": 76399
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 26,
+        "some": 25
+      },
+      "runner": {
+        "full": 1389491,
+        "some": 3116772
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31956992,
+      "matching": 36782080,
+      "history": 149053440,
+      "worker": 66695168
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 380264448,
+    "process_rss_high_water_bytes": {
+      "frontend": 68632576,
+      "matching": 68825088,
+      "history": 185823232,
+      "worker": 86278144
+    }
+  },
+  {
+    "repetition": 4,
+    "arm": "candidate",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 52.306752742,
+    "full_workflows_per_second": 28.676985692433675,
+    "middle_half_workflows_per_second": 28.61752630093268,
+    "latency_ms": {
+      "p50": 4424.694955999999,
+      "p95": 6360.461423000001,
+      "p99": 6980.474615
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.752000666666667,
+      "matching": 10.112075333333333,
+      "history": 28.231703333333332,
+      "worker": 0.14421466666666666,
+      "sdk": 11.251921333333332
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 524,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 523,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 524,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 341,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.224829333333333,
+      "matching": 3.6890073333333335,
+      "history": 11.536364,
+      "worker": 0.07718933333333333
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 83.89,
+        "iowait": 5.13,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 10.39,
+        "steal": 0.0,
+        "system": 35.46,
+        "user": 68.7
+      },
+      "cpu0": {
+        "idle": 6.5200000000000005,
+        "iowait": 1.3,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 2.57,
+        "steal": 0.0,
+        "system": 13.55,
+        "user": 27.77
+      },
+      "cpu1": {
+        "idle": 5.92,
+        "iowait": 1.05,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 6.15,
+        "steal": 0.0,
+        "system": 12.84,
+        "user": 26.79
+      },
+      "cpu2": {
+        "idle": 35.53,
+        "iowait": 1.57,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.85,
+        "steal": 0.0,
+        "system": 4.5200000000000005,
+        "user": 7.09
+      },
+      "cpu3": {
+        "idle": 35.93,
+        "iowait": 1.2,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8200000000000001,
+        "steal": 0.0,
+        "system": 4.55,
+        "user": 7.04
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 19280,
+        "some": 22459
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1765107,
+        "some": 3370011
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 39080,
+        "some": 67835
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 81,
+        "some": 80
+      },
+      "runner": {
+        "full": 1369320,
+        "some": 3126204
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31604736,
+      "matching": 35897344,
+      "history": 150536192,
+      "worker": 63508480
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 382328832,
+    "process_rss_high_water_bytes": {
+      "frontend": 69632000,
+      "matching": 67502080,
+      "history": 185753600,
+      "worker": 82530304
+    }
+  },
+  {
+    "repetition": 4,
+    "arm": "control",
+    "database": "sqlite",
+    "concurrency": 128,
+    "successful": 1500,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 58.014048332,
+    "full_workflows_per_second": 25.85580636289804,
+    "middle_half_workflows_per_second": 26.371553244504717,
+    "latency_ms": {
+      "p50": 4921.160275,
+      "p95": 6524.953349,
+      "p99": 7087.646149
+    },
+    "cpu_s_per_1000": {
+      "frontend": 18.350089333333333,
+      "matching": 16.414809333333334,
+      "history": 30.286860666666666,
+      "worker": 0.15273333333333333,
+      "sdk": 11.03901
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 580,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 580,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 581,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 364,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "system_cpu_ms_per_workflow": {
+      "frontend": 6.018176666666666,
+      "matching": 9.429368,
+      "history": 12.994545333333333,
+      "worker": 0.09050866666666667
+    },
+    "runner_cpu_seconds": {
+      "cpu": {
+        "idle": 94.76,
+        "iowait": 5.15,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 12.5,
+        "steal": 0.0,
+        "system": 44.1,
+        "user": 69.3
+      },
+      "cpu0": {
+        "idle": 6.54,
+        "iowait": 1.19,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 3.7,
+        "steal": 0.0,
+        "system": 17.52,
+        "user": 28.32
+      },
+      "cpu1": {
+        "idle": 6.01,
+        "iowait": 0.9400000000000001,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 7.17,
+        "steal": 0.0,
+        "system": 16.8,
+        "user": 27.28
+      },
+      "cpu2": {
+        "idle": 40.86,
+        "iowait": 1.71,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.81,
+        "steal": 0.0,
+        "system": 4.7700000000000005,
+        "user": 6.91
+      },
+      "cpu3": {
+        "idle": 41.36,
+        "iowait": 1.31,
+        "irq": 0.0,
+        "nice": 0.0,
+        "softirq": 0.8200000000000001,
+        "steal": 0.0,
+        "system": 5.01,
+        "user": 6.8
+      }
+    },
+    "io_pressure_usec": {
+      "buildx_buildkit_builder-1135caa7-61bd-4eae-80b5-b72c8ba342210": {
+        "full": 0,
+        "some": 0
+      },
+      "cadence-fm-benchmark-frontend-1": {
+        "full": 18071,
+        "some": 20765
+      },
+      "cadence-fm-benchmark-history-1": {
+        "full": 1643869,
+        "some": 3350596
+      },
+      "cadence-fm-benchmark-matching-1": {
+        "full": 53957,
+        "some": 92525
+      },
+      "cadence-fm-benchmark-worker-1": {
+        "full": 0,
+        "some": 0
+      },
+      "runner": {
+        "full": 1296364,
+        "some": 3171735
+      }
+    },
+    "peak_cgroup_anon_bytes": {
+      "frontend": 31805440,
+      "matching": 35897344,
+      "history": 146698240,
+      "worker": 66994176
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 380284928,
+    "process_rss_high_water_bytes": {
+      "frontend": 68599808,
+      "matching": 67784704,
+      "history": 182812672,
+      "worker": 86646784
+    }
+  }
+]

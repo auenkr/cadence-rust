@@ -1,0 +1,97 @@
+{
+  "successful": 2500,
+  "observations": {
+    "matching": {
+      "client_tcp_segments": 15837,
+      "client_tcp_payload_bytes": 2335352,
+      "RecordDecisionTaskStarted": 5000,
+      "server_tcp_segments": 10547,
+      "server_tcp_payload_bytes": 1398765,
+      "RecordActivityTaskStarted": 177,
+      "tcp_connections_opened": 0,
+      "tcp_connections_with_requests": 4
+    },
+    "frontend": {
+      "client_tcp_segments": 39498,
+      "client_tcp_payload_bytes": 16021001,
+      "StartWorkflowExecution": 2500,
+      "ambiguous_request_headers": 1400,
+      "server_tcp_segments": 27653,
+      "server_tcp_payload_bytes": 2236744,
+      "PollMutableState": 2645,
+      "RespondDecisionTaskCompleted": 5000,
+      "RespondActivityTaskCompleted": 2500,
+      "tcp_connections_opened": 0,
+      "tcp_connections_with_requests": 1
+    }
+  },
+  "per_completion": {
+    "matching": {
+      "client_tcp_segments": 6.3348,
+      "client_tcp_payload_bytes": 934.1408,
+      "RecordDecisionTaskStarted": 2.0,
+      "server_tcp_segments": 4.2188,
+      "server_tcp_payload_bytes": 559.506,
+      "RecordActivityTaskStarted": 0.0708,
+      "tcp_connections_opened": 0.0,
+      "tcp_connections_with_requests": 0.0016
+    },
+    "frontend": {
+      "client_tcp_segments": 15.7992,
+      "client_tcp_payload_bytes": 6408.4004,
+      "StartWorkflowExecution": 1.0,
+      "ambiguous_request_headers": 0.56,
+      "server_tcp_segments": 11.0612,
+      "server_tcp_payload_bytes": 894.6976,
+      "PollMutableState": 1.058,
+      "RespondDecisionTaskCompleted": 2.0,
+      "RespondActivityTaskCompleted": 1.0,
+      "tcp_connections_opened": 0.0,
+      "tcp_connections_with_requests": 0.0004
+    }
+  },
+  "links": {
+    "frontend": {
+      "requests_per_second": 541.757372416725,
+      "task_starts_per_second": 0.0,
+      "busiest_16_request_counts": [
+        12645
+      ],
+      "request_count_distribution": {
+        "12645": 1
+      },
+      "peak_observed_unanswered_streams_per_connection": 917,
+      "timed_headers_without_observed_response": 832,
+      "request_to_first_response_headers_ms": {
+        "samples": 10413,
+        "p50": 4.870891571044922,
+        "p95": 1743.657112121582,
+        "p99": 2279.137134552002
+      }
+    },
+    "matching": {
+      "requests_per_second": 221.80133784115347,
+      "task_starts_per_second": 221.80133784115347,
+      "busiest_16_request_counts": [
+        3264,
+        1740,
+        156,
+        17
+      ],
+      "request_count_distribution": {
+        "3264": 1,
+        "1740": 1,
+        "156": 1,
+        "17": 1
+      },
+      "peak_observed_unanswered_streams_per_connection": 1,
+      "timed_headers_without_observed_response": 0,
+      "request_to_first_response_headers_ms": {
+        "samples": 5177,
+        "p50": 3.5991668701171875,
+        "p95": 13.807058334350586,
+        "p99": 35.99905967712402
+      }
+    }
+  }
+}

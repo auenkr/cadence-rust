@@ -1,0 +1,10 @@
+{
+  "goBinary": {
+    "path": "/home/runner/work/cadence-rust/cadence-rust/out/gate/run/cadence-server",
+    "sha256": "5dadc428e25ca98a3c6bf8888581aaa24d74f832a344443dabc27fd7756f93b8"
+  },
+  "rustProductionBinary": {
+    "path": "/tmp/cargo-target-final-48660738917/debug/cadence-matching",
+    "sha256": "02170ecfbd9b3d74a858daf8aca0c6b8e7a8bf37d9a8a5e8d27925e144f69295"
+  }
+}
