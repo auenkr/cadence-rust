@@ -31,7 +31,7 @@ Only 0.30–0.38% of stack CPU was directly attributed to scheduler frames under
 | Baseline SQL-site counts and Tokio/Linux handoffs, alternating byte-identical arms | `789c94381721c928dc07a853b519d8da04cf7e8f` | [48566440511](https://github.com/auenkr/cadence-rust/actions/runs/48566440511) | Success |
 | Unprofiled durable echo and ten-activity workload, exact control binaries for all peers | `d9c2d058bcab7890dc2a8ac4245290db5f22138e` | [48567706330](https://github.com/auenkr/cadence-rust/actions/runs/48567706330) | Pending |
 | Initial unprofiled comparison before limiting the candidate image to History | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274250](https://github.com/auenkr/cadence-rust/actions/runs/48567274250) | Cancelled before measurement |
-| Same-binary direct vs. executor SQL call-site counts, Tokio handoffs, and Linux context switches | `e783a1a4fcd6c3c175083249408465b8db247bbd` | [48567511513](https://github.com/auenkr/cadence-rust/actions/runs/48567511513) | Pending |
+| Same-binary direct vs. executor SQL call-site counts, Tokio handoffs, and Linux context switches | `e783a1a4fcd6c3c175083249408465b8db247bbd` | [48567511513](https://github.com/auenkr/cadence-rust/actions/runs/48567511513) | Success |
 | Fresh target Clippy, then workspace tests | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274329](https://github.com/auenkr/cadence-rust/actions/runs/48567274329) | Success |
 | Same-file all-Rust SQLite SIGKILL recovery | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274037](https://github.com/auenkr/cadence-rust/actions/runs/48567274037) | Success |
 | Existing v0.5.0 SQLite files reopen | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274268](https://github.com/auenkr/cadence-rust/actions/runs/48567274268) | Success |
@@ -61,6 +61,19 @@ The AMD EPYC 9V45 diagnostic runner completed 19,200 SDK echoes across eight cel
 | All instrumented History SQL closures | 25.18–25.24 | 28.42–29.29 |
 
 The mutable-state calls correspond to 1.40 loads per success at concurrency 1 and 1.77–1.86 at concurrency 128. These loads account for about half of the measured SQLite closures at concurrency 128. Individual SQLite queries within the workflow write transactions add statements but do not initiate separate Tokio blocking calls. The instrumented arms saw 8.42 Tokio worker-core transfers per success at concurrency 1 and 10.34–10.50 at concurrency 128. The cgroup counted 100.61–101.02 Linux context switches per success at concurrency 1 and 112.27–113.28 at concurrency 128 across both arms. At concurrency 128, enabling the recorder changed full rate by −0.97% and −3.14% relative to the adjacent byte-identical arm. Each rate normalizes the interval used by its own collector. [Baseline SQL source](https://github.com/auenkr/cadence-rust/blob/789c94381721c928dc07a853b519d8da04cf7e8f/rust/crates/cadence-persistence/src/sql_workflow_store.rs#L726)
+
+## Same-binary executor handoff measurement
+
+The direct and executor arms ran on one AMD EPYC 9V74 runner using the same instrumented History binary SHA-256 `764f5dde9c304d0fe8706b23694b5580a7584808dc2e75d72b616dcd8b18b697` and stock FULL WAL. Both arms recorded scheduler events and closure locations. All 20,000 echoes completed with zero SDK errors. The archive matched SHA-256 `24eae35c6acdeafc277fbda2bdb7ed94583b099bbac2b3366a3cf2de12cbe3ea`. [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48567511513/artifacts/16421801709) · [Retained summary and context-switch counters](history-sqlite-executor-20261210/diagnostic/)
+
+| Pair and arm | Core offers/success | Core transfers/success | Linux switches/success | History CPU-ms/success | Stack CPU-ms/success | Full / middle wf/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 direct | 14.78 | 10.05 | 121.78 | 7.345 | 12.957 | 59.75 / 54.42 |
+| 1 executor | 12.95 | 8.59 | 126.95 | 8.147 | 13.991 | 57.35 / 60.65 |
+| 2 executor | 12.78 | 8.52 | 117.99 | 7.328 | 13.124 | 58.28 / 54.45 |
+| 2 direct | 15.08 | 10.29 | 126.49 | 7.774 | 13.359 | 62.68 / 60.66 |
+
+The executor removed 1.46 and 1.77 Tokio worker-core transfers per successful echo, or 14.5% and 17.2%. Linux context switches increased 4.2% in pair 1 and decreased 6.7% in pair 2. History CPU per success moved +10.9% and −5.7%. The same 8 read phases still ran for each mutable-state load, and the direct and executor arms recorded 1.62–1.64 and 1.65–1.73 loads per success, respectively. The change in Tokio transfers is smaller than the 13–14 selected SQL closures per echo in these cells. Some baseline calls run outside a Tokio worker core, and the remaining calls can reclaim their offered core. The new handoff also wakes a dedicated thread and wakes the awaiting task on completion. These measurements establish fewer Tokio transfers under the probe, while the uninstrumented comparison measures the resulting throughput and tail behavior.
 
 For the unprofiled comparison dispatch `frontend-matching-benchmark.yml` with the candidate ref, `service=history`, `database=sqlite-compare`, `rust_services=all`, `mysql_args=none`, `shape=echo`, `requests=6000`, `warmup=200`, `concurrency=128`, `repetitions=4`, `trace_decision=sqlite-executor-ab`, `profile=0`, and `fresh_build=true`. The control input is `7145ea38b799f15e95ba13acb9a31379068cedd0+run:48541881023`. Its Rust, Go, and Go-overlay objects match the base. Use the same SHA without the run suffix to rebuild after retention expires. The control image supplies Frontend, Matching and Worker in both arms. Each live service binary is checked by role. The same runner and binaries then do three alternating pairs of ten-activity workflows at 15 starts/s, 1,500 requests and 80 warmups per arm.
 
