@@ -6718,7 +6718,10 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
         50,
         event.workflow_execution_completed_event_attributes.as_ref(),
     );
-    f.ostruct(60, event.workflow_execution_failed_event_attributes.as_ref());
+    f.ostruct(
+        60,
+        event.workflow_execution_failed_event_attributes.as_ref(),
+    );
     f.ostruct(80, event.decision_task_scheduled_event_attributes.as_ref());
     f.ostruct(90, event.decision_task_started_event_attributes.as_ref());
     f.ostruct(100, event.decision_task_completed_event_attributes.as_ref());
@@ -6731,14 +6734,16 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
     f.ostruct(190, event.timer_fired_event_attributes.as_ref());
     f.ostruct(
         200,
-        event.activity_task_cancel_requested_event_attributes
+        event
+            .activity_task_cancel_requested_event_attributes
             .as_ref(),
     );
     f.ostruct(220, event.activity_task_canceled_event_attributes.as_ref());
     f.ostruct(230, event.timer_canceled_event_attributes.as_ref());
     f.ostruct(
         210,
-        event.request_cancel_activity_task_failed_event_attributes
+        event
+            .request_cancel_activity_task_failed_event_attributes
             .as_ref(),
     );
     f.ostruct(240, event.cancel_timer_failed_event_attributes.as_ref());
@@ -6748,7 +6753,10 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
     );
     f.ostruct(470, event.semaphore_acquired_event_attributes.as_ref());
     f.ostruct(480, event.semaphore_released_event_attributes.as_ref());
-    f.ostruct(490, event.semaphore_acquire_failed_event_attributes.as_ref());
+    f.ostruct(
+        490,
+        event.semaphore_acquire_failed_event_attributes.as_ref(),
+    );
     f.ostruct(500, event.semaphore_token_lost_event_attributes.as_ref());
     f.ostruct(250, event.marker_recorded_event_attributes.as_ref());
     f.ostruct(
@@ -6757,11 +6765,14 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
     );
     f.ostruct(
         270,
-        event.workflow_execution_terminated_event_attributes.as_ref(),
+        event
+            .workflow_execution_terminated_event_attributes
+            .as_ref(),
     );
     f.ostruct(
         280,
-        event.workflow_execution_cancel_requested_event_attributes
+        event
+            .workflow_execution_cancel_requested_event_attributes
             .as_ref(),
     );
     f.ostruct(
@@ -6770,77 +6781,92 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
     );
     f.ostruct(
         300,
-        event.request_cancel_external_workflow_execution_initiated_event_attributes
+        event
+            .request_cancel_external_workflow_execution_initiated_event_attributes
             .as_ref(),
     );
     f.ostruct(
         310,
-        event.request_cancel_external_workflow_execution_failed_event_attributes
+        event
+            .request_cancel_external_workflow_execution_failed_event_attributes
             .as_ref(),
     );
     f.ostruct(
         320,
-        event.external_workflow_execution_cancel_requested_event_attributes
+        event
+            .external_workflow_execution_cancel_requested_event_attributes
             .as_ref(),
     );
     f.ostruct(
         330,
-        event.workflow_execution_continued_as_new_event_attributes
+        event
+            .workflow_execution_continued_as_new_event_attributes
             .as_ref(),
     );
     f.ostruct(
         340,
-        event.start_child_workflow_execution_initiated_event_attributes
+        event
+            .start_child_workflow_execution_initiated_event_attributes
             .as_ref(),
     );
     f.ostruct(
         350,
-        event.start_child_workflow_execution_failed_event_attributes
+        event
+            .start_child_workflow_execution_failed_event_attributes
             .as_ref(),
     );
     f.ostruct(
         360,
-        event.child_workflow_execution_started_event_attributes
+        event
+            .child_workflow_execution_started_event_attributes
             .as_ref(),
     );
     f.ostruct(
         370,
-        event.child_workflow_execution_completed_event_attributes
+        event
+            .child_workflow_execution_completed_event_attributes
             .as_ref(),
     );
     f.ostruct(
         380,
-        event.child_workflow_execution_failed_event_attributes
+        event
+            .child_workflow_execution_failed_event_attributes
             .as_ref(),
     );
     f.ostruct(
         390,
-        event.child_workflow_execution_canceled_event_attributes
+        event
+            .child_workflow_execution_canceled_event_attributes
             .as_ref(),
     );
     f.ostruct(
         410,
-        event.child_workflow_execution_terminated_event_attributes
+        event
+            .child_workflow_execution_terminated_event_attributes
             .as_ref(),
     );
     f.ostruct(
         420,
-        event.signal_external_workflow_execution_initiated_event_attributes
+        event
+            .signal_external_workflow_execution_initiated_event_attributes
             .as_ref(),
     );
     f.ostruct(
         430,
-        event.signal_external_workflow_execution_failed_event_attributes
+        event
+            .signal_external_workflow_execution_failed_event_attributes
             .as_ref(),
     );
     f.ostruct(
         440,
-        event.external_workflow_execution_signaled_event_attributes
+        event
+            .external_workflow_execution_signaled_event_attributes
             .as_ref(),
     );
     f.ostruct(
         450,
-        event.upsert_workflow_search_attributes_event_attributes
+        event
+            .upsert_workflow_search_attributes_event_attributes
             .as_ref(),
     );
     f.ostruct(
@@ -6851,7 +6877,8 @@ fn history_event_fields(event: &HistoryEvent, f: &mut impl HistoryEventFields) {
     f.ostruct(170, event.activity_task_timed_out_event_attributes.as_ref());
     f.ostruct(
         400,
-        event.child_workflow_execution_timed_out_event_attributes
+        event
+            .child_workflow_execution_timed_out_event_attributes
             .as_ref(),
     );
 }
