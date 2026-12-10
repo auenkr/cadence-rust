@@ -325,13 +325,13 @@ impl CachedQueueReaderBase {
     }
 
     pub async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError> {
-        self.get_task_with_log_format(req, false).await
+        self.get_task_with_log_format(req, None).await
     }
 
     pub(super) async fn get_task_with_log_format(
         &self,
         req: &GetTaskRequest,
-        defer: bool,
+        defer_log_format: Option<bool>,
     ) -> Result<GetTaskResponse, DepError> {
         if self.is_disabled() {
             return self.base.get_task(req).await;
@@ -353,6 +353,7 @@ impl CachedQueueReaderBase {
             }
         };
         let exclusive_max_task_key = req.progress.range.exclusive_max_task_key;
+        let defer = defer_log_format.unwrap_or(false);
 
         let format_state = |state: &CachedQueueReaderState| {
             format!("inclusiveMinTaskKey={inclusive_min_task_key:?} cacheState={state:?}")
@@ -406,7 +407,7 @@ impl CachedQueueReaderBase {
         }
         if defer && log_state.is_none() {
             crate::pump_trace!("transfer_cache_format_elided");
-        } else if !defer {
+        } else if defer_log_format == Some(false) {
             crate::pump_trace!("transfer_cache_format_eager");
         }
 

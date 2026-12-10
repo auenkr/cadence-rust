@@ -923,7 +923,10 @@ mod matching_metadata_tests {
             r.metadata().get("grpc-timeout").is_some(),
             "yarpc requires a TTL"
         );
-        assert_eq!(r.metadata().get("grpc-timeout"), Some(matching_timeout_header()));
+        assert_eq!(
+            r.metadata().get("grpc-timeout"),
+            Some(matching_timeout_header())
+        );
     }
 }
 

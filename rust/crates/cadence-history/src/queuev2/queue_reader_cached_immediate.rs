@@ -104,7 +104,7 @@ impl CachedImmediateQueueReader {
 impl QueueReader for CachedImmediateQueueReader {
     async fn get_task(&self, req: &GetTaskRequest) -> Result<GetTaskResponse, DepError> {
         self.b
-            .get_task_with_log_format(req, super::transfer_offer_prep_enabled())
+            .get_task_with_log_format(req, Some(super::transfer_offer_prep_enabled()))
             .await
     }
 
