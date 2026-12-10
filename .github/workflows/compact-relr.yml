@@ -30,7 +30,6 @@ jobs:
       archive_sha: ${{ steps.measure.outputs.archive_sha }}
     env:
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
-      ARCHIVE: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
     steps:
       - uses: actions/checkout@v5
         with:
@@ -60,6 +59,8 @@ jobs:
           docker image inspect --format '{{.Id}}' cadence-compact-relr:ci > out/image.txt
       - name: Verify ELF, hard links and launch names, and measure installed and archive bytes
         id: measure
+        env:
+          ARCHIVE: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
         run: |
           docker run --rm --entrypoint sh cadence-compact-relr:ci -ec '
             cd /usr/local/bin
@@ -115,7 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: cadence-compact-relr-linux-amd64
-          path: ${{ env.ARCHIVE }}
+          path: ${{ runner.temp }}/cadence-compact-relr-linux-amd64.tar.xz
           retention-days: 3
       - name: Qualify the exact image with the existing TChannel SDK on MySQL
         env:
