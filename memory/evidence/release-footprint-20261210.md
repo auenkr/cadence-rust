@@ -152,3 +152,19 @@ sections do not occupy mapped process memory.
 · [Stripped sizes and hashes](release-footprint-20261210/paired/stripped/sizes.json)
 · [Packaged Rust SHA-256](release-footprint-20261210/paired/stripped/release-binary.sha256)
 · [Go SDK, benchmark and RSS data](release-footprint-20261210/paired/)
+
+## Integration validation
+
+Fresh workspace runs on the packaging and capacity branches stalled at the
+MongoDB lazy-connect unit test. The fixture now drops its client normally
+after checking database validation and client construction. The explicit
+driver shutdown path in production retains its existing behavior.
+[Focused fresh CI](https://github.com/auenkr/cadence-rust/actions/runs/48466423082)
+passed formatting, Clippy, and 526 persistence tests at
+`1fd4c808b3f6117996f16f0db0117470f7e09f6a`.
+
+The packaging change and test fix are staged with the `evals/` move.
+[Combined fresh workspace and DynamoDB Local CI](https://github.com/auenkr/cadence-rust/actions/runs/48467264550)
+is running at `182e66636807179096b6484c9889f017883ce9e5`. The
+[ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
+is independent and compares equally stripped full-feature release builds.
