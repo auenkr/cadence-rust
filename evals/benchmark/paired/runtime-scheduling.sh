@@ -250,62 +250,67 @@ if [[ "$shape" == mixed ]]; then
     exit 0
 fi
 
-number=0
-concurrency=128
-modes=(split isolated shared shared isolated split)
-if (( tune )); then
-    modes=(shared shared-one shared-one shared)
-fi
-requests=6000
-warmup=200
-if [[ "$shape" == activities ]]; then
-    requests=1500
-    warmup=100
-fi
-if [[ "$shape" == smoke ]]; then
-    shape=echo
-    requests=60
-    warmup=10
-    concurrency=4
-    tune=1
-    modes=(split isolated shared)
-fi
-for mode in "${modes[@]}"; do
-    number=$((number + 1))
-    cell=$out/$number-$mode
-    work=$data/$number
-    mkdir -p "$cell"
-    create_schema
-    start_cluster "$mode" initial
-    register > "$cell/domain.log" 2>&1
-    check_databases > "$cell/db-before.txt"
-    prefix=$cell/measurement
-    taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
-        -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
-        -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
-        -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
-    sdk_pid=$!
-    taskset -c "$driver_cpus" python3 "$root/evals/benchmark/paired/runtime-scheduling.py" \
-        "$container" "$server_cpus" "$driver_cpus" "$sdk_pid" "$cell" > "$cell/resources.log" 2>&1 &
-    sampler=$!
-    wait -n -p finished "$sdk_pid" "$sampler"
-    if [[ "$finished" == "$sdk_pid" ]]; then
-        wait "$sampler"
-    else
-        wait "$sdk_pid"
+measure_cells() {
+    number=0
+    concurrency=128
+    modes=(split isolated shared shared isolated split)
+    if (( tune )); then
+        modes=(shared shared-one shared-one shared)
     fi
-    sdk_pid=
-    sampler=
-    jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
-    check_databases > "$cell/db-after.txt"
-    cmp "$cell/db-before.txt" "$cell/db-after.txt"
-    test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' "$container")" = "true false 0"
-    docker rm -f "$container"
-done
+    requests=6000
+    warmup=200
+    if [[ "$shape" == activities ]]; then
+        requests=1500
+        warmup=100
+    fi
+    if [[ "$shape" == smoke ]]; then
+        shape=echo
+        requests=60
+        warmup=10
+        concurrency=4
+        tune=1
+        modes=(split isolated shared)
+    fi
+    for mode in "${modes[@]}"; do
+        number=$((number + 1))
+        cell=$out/$number-$mode
+        work=$data/$number
+        mkdir -p "$cell"
+        create_schema
+        start_cluster "$mode" initial
+        register > "$cell/domain.log" 2>&1
+        check_databases > "$cell/db-before.txt"
+        prefix=$cell/measurement
+        taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 -domain "$domain" -payload-bytes 1024 \
+            -shape "$shape" -label "$mode" -requests "$requests" -warmup "$warmup" -concurrency "$concurrency" \
+            -measurement-start-file "$prefix.start" -measurement-end-file "$prefix.end" \
+            -collector-ready-file "$prefix.ready" -output "$cell/sdk.json" > "$cell/sdk.log" 2>&1 &
+        sdk_pid=$!
+        taskset -c "$driver_cpus" python3 "$root/evals/benchmark/paired/runtime-scheduling.py" \
+            "$container" "$server_cpus" "$driver_cpus" "$sdk_pid" "$cell" > "$cell/resources.log" 2>&1 &
+        sampler=$!
+        wait -n -p finished "$sdk_pid" "$sampler"
+        if [[ "$finished" == "$sdk_pid" ]]; then
+            wait "$sampler"
+        else
+            wait "$sdk_pid"
+        fi
+        sdk_pid=
+        sampler=
+        jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
+        check_databases > "$cell/db-after.txt"
+        cmp "$cell/db-before.txt" "$cell/db-after.txt"
+        test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' "$container")" = "true false 0"
+        docker rm -f "$container"
+    done
 
-python3 "$root/evals/benchmark/paired/runtime-scheduling.py" "$out" | tee "$out/report.md"
+    python3 "$root/evals/benchmark/paired/runtime-scheduling.py" "$out" | tee "$out/report.md"
 
-if [[ "$shape" != echo ]] || (( tune )); then exit 0; fi
+}
+
+if [[ "$shape" != recovery ]]; then measure_cells; fi
+if [[ "$shape" != echo && "$shape" != recovery ]] || (( tune )); then exit 0; fi
+
 recover() {
     local mode=$1 restart=$2
     cell=$out/recovery-$mode-$restart

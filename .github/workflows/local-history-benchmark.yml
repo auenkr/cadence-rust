@@ -5,7 +5,7 @@ on:
       shape:
         description: Workload cells to run on the immutable binary set
         type: choice
-        options: [check, smoke, build, all, echo, activities, tune-echo, tune-activities, mixed]
+        options: [check, smoke, build, all, echo, activities, tune-echo, tune-activities, recovery, mixed]
         default: all
       build_profile:
         description: Use workspace release optimizations or the thin-LTO diagnostic fallback
@@ -186,7 +186,7 @@ jobs:
           findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
           test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != tmpfs
           test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != ramfs
-          if [ "${{ matrix.shape }}" = echo ]; then
+          if [[ "${{ matrix.shape }}" =~ ^(echo|recovery)$ ]]; then
             git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
             git -C "$RUNNER_TEMP/samples" checkout -q "$(cat out/samples-head.txt)"
           fi
@@ -196,7 +196,7 @@ jobs:
           DOCKER
           docker image inspect cadence-runtime-scheduling-ci --format '{{.Id}}' > out/image.txt
       - name: Preflight software performance counters
-        if: matrix.shape != 'mixed'
+        if: matrix.shape != 'mixed' && matrix.shape != 'recovery'
         run: |
           if sudo -n perf stat -e task-clock,context-switches,cpu-migrations -- true > out/perf-preflight.log 2>&1; then
             echo "RUNTIME_SCHEDULING_PERF=1" >> "$GITHUB_ENV"
