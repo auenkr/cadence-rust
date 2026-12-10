@@ -117,11 +117,13 @@ impl VisibilityWriter for SqlVisibilityWriter {
 }
 
 /// Go `nosqlVisibilityStore` write half over the Cassandra visibility keyspace.
+#[cfg(feature = "cassandra")]
 #[derive(Clone)]
 pub struct CassandraVisibilityWriter {
     store: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
 }
 
+#[cfg(feature = "cassandra")]
 impl CassandraVisibilityWriter {
     pub fn new(
         store: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
@@ -131,7 +133,9 @@ impl CassandraVisibilityWriter {
 }
 
 /// Go `openExecutionTTLBuffer` / `defaultCloseTTLSeconds` (seconds).
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 const OPEN_EXECUTION_TTL_BUFFER: i64 = 86_400;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 const DEFAULT_CLOSE_TTL_SECONDS: i64 = 86_400;
 
 #[cfg(feature = "mongodb")]
@@ -353,6 +357,7 @@ impl VisibilityWriter for DynamoVisibilityWriter {
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn cassandra_row(
     row: &VisibilityWriteRow,
 ) -> cadence_persistence::history_visibility_cassandra::CassandraVisibilityRow {
@@ -380,10 +385,12 @@ fn cassandra_row(
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb"))]
 fn join_err(e: tokio::task::JoinError) -> PersistenceError {
     PersistenceError::Internal(e.to_string())
 }
 
+#[cfg(feature = "cassandra")]
 #[async_trait::async_trait]
 impl VisibilityWriter for CassandraVisibilityWriter {
     async fn record_started_async(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {

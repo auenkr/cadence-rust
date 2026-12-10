@@ -15,9 +15,11 @@
 //! `task_writer.go`, `task_granter.go` and `task_gc.go` is not ported here;
 //! admission that depends on it stays gated (see memory notes).
 
+#[cfg(feature = "cassandra")]
 use crate::cassandra::CqlSession;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+#[cfg(feature = "cassandra")]
 use scylla::{
     response::PagingState,
     statement::{
@@ -27,7 +29,10 @@ use scylla::{
     value::{CqlValue, Row},
     DeserializeValue,
 };
-use std::{fmt, ops::ControlFlow, sync::Arc};
+#[cfg(feature = "cassandra")]
+use std::ops::ControlFlow;
+use std::{fmt, sync::Arc};
+#[cfg(feature = "cassandra")]
 use uuid::Uuid;
 
 /// Control row `type` clustering value.
@@ -341,6 +346,7 @@ pub fn plan_claim(
     }
 }
 
+#[cfg(feature = "cassandra")]
 #[derive(Debug, Clone, DeserializeValue)]
 struct TaskUdt {
     workflow_id: Option<String>,
@@ -349,10 +355,12 @@ struct TaskUdt {
 }
 
 /// Go Cassandra `semaphore_tasks` store.
+#[cfg(feature = "cassandra")]
 pub struct CassandraSemaphoreTaskStore {
     session: Arc<CqlSession>,
 }
 
+#[cfg(feature = "cassandra")]
 impl fmt::Debug for CassandraSemaphoreTaskStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CassandraSemaphoreTaskStore")
@@ -360,10 +368,12 @@ impl fmt::Debug for CassandraSemaphoreTaskStore {
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn internal(e: impl fmt::Display) -> SemaphoreTaskError {
     SemaphoreTaskError::Internal(e.to_string())
 }
 
+#[cfg(feature = "cassandra")]
 fn domain_uuid(value: &str) -> Result<Uuid, SemaphoreTaskError> {
     Uuid::parse_str(value)
         .map_err(|e| SemaphoreTaskError::Invalid(format!("invalid domainID {value:?}: {e}")))
@@ -371,6 +381,7 @@ fn domain_uuid(value: &str) -> Result<Uuid, SemaphoreTaskError> {
 
 /// Reads a conditional-write result: `[applied]` or `[applied, ..., range_id, ...]`.
 /// Returns Ok when applied, else a fence error carrying the conflicting range id.
+#[cfg(feature = "cassandra")]
 fn check_applied(
     op: &str,
     result: scylla::response::query_result::QueryResult,
@@ -403,6 +414,7 @@ fn check_applied(
     )))
 }
 
+#[cfg(feature = "cassandra")]
 impl CassandraSemaphoreTaskStore {
     pub fn new(session: Arc<CqlSession>) -> Self {
         Self { session }
@@ -468,6 +480,7 @@ impl CassandraSemaphoreTaskStore {
     }
 }
 
+#[cfg(feature = "cassandra")]
 #[async_trait]
 impl SemaphoreTaskStore for CassandraSemaphoreTaskStore {
     async fn claim_bucket(
@@ -728,6 +741,7 @@ impl SemaphoreTaskStore for CassandraSemaphoreTaskStore {
     }
 }
 
+#[cfg(feature = "cassandra")]
 type TaskRow = (
     Uuid,
     String,
@@ -740,14 +754,17 @@ type TaskRow = (
     Option<DateTime<Utc>>,
     DateTime<Utc>,
 );
+#[cfg(feature = "cassandra")]
 type FenceRow = (i64, Uuid, String, i32, i32, i64, i64);
 
 /// Heterogeneous batch values: N task rows followed by the fence update.
+#[cfg(feature = "cassandra")]
 enum TaskRowValues {
     Task(Box<TaskRow>),
     Fence(Box<FenceRow>),
 }
 
+#[cfg(feature = "cassandra")]
 impl scylla::serialize::row::SerializeRow for TaskRowValues {
     fn serialize(
         &self,
@@ -897,6 +914,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cassandra")]
     #[tokio::test]
     #[ignore = "requires the Cassandra mixed gate and Go schema"]
     async fn cassandra_waiters_persist_across_bucket_takeover() {
@@ -1139,7 +1157,7 @@ mod tests {
         db.create_tasks(&[SemaphoreTask {
             task_id: 8,
             workflow_id: "w".into(),
-            run_id: Uuid::nil().to_string(),
+            run_id: uuid::Uuid::nil().to_string(),
             hold_id: 1,
             acquire_deadline: None,
             created_time: None,

@@ -330,6 +330,7 @@ impl DomainMetadataSource for MatchingDomainMetadataStore {
     }
 }
 
+#[cfg(feature = "cassandra")]
 impl DomainMetadataSource
     for cadence_persistence::matching_domain_metadata::CassandraDomainMetadataStore
 {
@@ -414,6 +415,7 @@ impl DomainMetadataSource
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn cassandra_metadata_source_error(
     error: MatchingDomainMetadataError,
     identity: &str,

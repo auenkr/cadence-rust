@@ -124,11 +124,15 @@ pub struct HistoryMongoStores {
 /// History persistence over a Cassandra default store (Go `nosql` factory outputs).
 #[derive(Clone)]
 pub struct HistoryCassandraStores {
+    #[cfg(not(feature = "cassandra"))]
+    _disabled: std::convert::Infallible,
+    #[cfg(feature = "cassandra")]
     pub task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore,
     pub executions: Arc<dyn cadence_persistence::history_contract::GoExecutionStore>,
     pub history_v2: Arc<dyn cadence_persistence::history_contract::GoHistoryV2Store>,
     pub semaphores: Arc<dyn cadence_persistence::SemaphorePersistence>,
     /// Visibility keyspace writer (separate visibility store when configured).
+    #[cfg(feature = "cassandra")]
     pub visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
 }
 
@@ -160,6 +164,7 @@ fn validate_sql_shards(sql: &crate::config::SqlConfig) -> anyhow::Result<()> {
 }
 
 /// Open Matching's configured default store.
+#[cfg(feature = "cassandra")]
 fn cassandra_config(
     nosql: &crate::config::NosqlConfig,
 ) -> anyhow::Result<cadence_persistence::cassandra::CassandraSessionConfig> {
@@ -292,19 +297,24 @@ pub async fn open_configured_semaphore_stores(
         if nosql.plugin_name != "cassandra" {
             anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);
         }
-        let config = cassandra_config(nosql)?;
-        let session = Arc::new(config.connect().await?);
-        let store = Arc::new(
-            cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session.clone()),
-        );
-        let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
-            cadence_persistence::semaphore_tasks::CassandraSemaphoreTaskStore::new(session),
-        );
-        return Ok(ConfiguredSemaphoreStores {
-            legacy: store.clone(),
-            native: store,
-            waiters: Some(Arc::new(waiters)),
-        });
+        #[cfg(feature = "cassandra")]
+        {
+            let config = cassandra_config(nosql)?;
+            let session = Arc::new(config.connect().await?);
+            let store = Arc::new(
+                cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session.clone()),
+            );
+            let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
+                cadence_persistence::semaphore_tasks::CassandraSemaphoreTaskStore::new(session),
+            );
+            return Ok(ConfiguredSemaphoreStores {
+                legacy: store.clone(),
+                native: store,
+                waiters: Some(Arc::new(waiters)),
+            });
+        }
+        #[cfg(not(feature = "cassandra"))]
+        anyhow::bail!("Cassandra persistence is unavailable in this build");
     }
     if datastore.sql.is_some() {
         let store = Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence);
@@ -338,6 +348,7 @@ fn separate_visibility_sql<'a>(
 
 /// Cassandra config of a distinct `visibilityStore` datastore (Go builds the
 /// visibility store from that datastore's own hosts/keyspace).
+#[cfg(feature = "cassandra")]
 fn separate_visibility_nosql<'a>(
     persistence: &'a crate::config::PersistenceConfig,
     default_nosql: &crate::config::NosqlConfig,
@@ -497,6 +508,8 @@ fn open_default_store(
     read_closed_executions_v2: bool,
 ) -> anyhow::Result<ConfiguredMatchingStores> {
     let (name, datastore) = configured_default_datastore(persistence)?;
+    #[cfg(not(feature = "cassandra"))]
+    let _ = (all_consistency_delete, read_closed_executions_v2);
     if let Some(config) = persistence.dynamodb_default_config()? {
         anyhow::ensure!(
             datastore.sql.is_none() && datastore.sharded_nosql.is_none(),
@@ -525,95 +538,100 @@ fn open_default_store(
         if nosql.plugin_name != "cassandra" {
             anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);
         }
-        let config = cassandra_config(nosql)?;
-        let driver =
-            Arc::new(cadence_persistence::cassandra::CassandraBlockingSession::connect(&config)?);
-        let visibility_driver = match separate_visibility_nosql(persistence, nosql) {
-            Some(v) => Arc::new(
-                cadence_persistence::cassandra::CassandraBlockingSession::connect(
-                    &cassandra_config(v)?,
-                )?,
-            ),
-            None => driver.clone(),
-        };
-        let history_visibility_driver = visibility_driver.clone();
-        let visibility: Arc<dyn cadence_persistence::visibility_reader::VisibilityStore> = Arc::new(
-            cadence_persistence::visibility_cassandra::CassandraVisibilityStore::new(
-                visibility_driver,
-                // Go factory evaluates system.enableReadFromClosedExecutionV2 once, at construction.
-                read_closed_executions_v2,
-            ),
-        );
-        let domain_all_consistency_delete = all_consistency_delete.clone();
-        let queue_all_consistency_delete = all_consistency_delete.clone();
-        let task_store = Arc::new(
-            cadence_persistence::matching_cassandra::CassandraMatchingTaskStore::with_all_consistency_delete(
-                driver.clone(),
-                all_consistency_delete,
-            ),
-        );
-        let domain_metadata =
-            cadence_persistence::matching_domain_metadata::CassandraDomainMetadataStore::new(
-                driver.clone(),
-                active_cluster_name,
+        #[cfg(feature = "cassandra")]
+        {
+            let config = cassandra_config(nosql)?;
+            let driver =
+                Arc::new(cadence_persistence::cassandra::CassandraBlockingSession::connect(&config)?);
+            let visibility_driver = match separate_visibility_nosql(persistence, nosql) {
+                Some(v) => Arc::new(
+                    cadence_persistence::cassandra::CassandraBlockingSession::connect(
+                        &cassandra_config(v)?,
+                    )?,
+                ),
+                None => driver.clone(),
+            };
+            let history_visibility_driver = visibility_driver.clone();
+            let visibility: Arc<dyn cadence_persistence::visibility_reader::VisibilityStore> = Arc::new(
+                cadence_persistence::visibility_cassandra::CassandraVisibilityStore::new(
+                    visibility_driver,
+                    // Go factory evaluates system.enableReadFromClosedExecutionV2 once, at construction.
+                    read_closed_executions_v2,
+                ),
             );
-        let domain_persistence: Arc<
-            dyn cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence,
-        > = Arc::new(
-            cadence_persistence::matching_domain_metadata::CassandraFrontendDomainPersistence::new(
-                domain_metadata.clone(),
-            )
-            .with_all_consistency_delete(domain_all_consistency_delete),
-        );
-        return Ok(ConfiguredMatchingStores {
-            history_sql_backend: None,
-            history_visibility_sql_backend: None,
-            history_shard_store: Some(Arc::new(
-                cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
-            )),
-            history_cassandra: Some(HistoryCassandraStores {
-                task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore::new(
+            let domain_all_consistency_delete = all_consistency_delete.clone();
+            let queue_all_consistency_delete = all_consistency_delete.clone();
+            let task_store = Arc::new(
+                cadence_persistence::matching_cassandra::CassandraMatchingTaskStore::with_all_consistency_delete(
                     driver.clone(),
+                    all_consistency_delete,
                 ),
-                semaphores: Arc::new(
-                    cadence_persistence::cassandra::CassandraSemaphorePersistence::from_blocking_session(&driver),
-                ),
-                executions: Arc::new(
-                    cadence_persistence::history_execution_cassandra::CassandraExecutionStore::new(driver.clone())
-                        .with_shard_id(0)
-                        .with_target_cluster(active_cluster_name),
-                ),
-                history_v2: Arc::new(
-                    cadence_persistence::history_v2_cassandra::CassandraHistoryV2Store::new(driver.clone()),
-                ),
-                visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore::new(
-                    history_visibility_driver,
-                ),
-            }),
-            history_node_store: Some(Arc::new(
-                cadence_persistence::history_cassandra::CassandraHistoryNodeStore::new(driver.clone()),
-            )),
-            visibility_store: Some(visibility),
-            mongodb_visibility: None,
-            history_mongodb: None,
-                history_dynamodb: None,
-            domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
-            native_task_store: task_store.clone(),
-            task_store,
-            domain_metadata_source: Some(Arc::new(domain_metadata)),
-            domain_persistence: Some(domain_persistence),
-            domain_metadata_persistence: Some(Arc::new(
-                cadence_persistence::matching_domain_cassandra::CassandraDomainMetadataPersistence::new(
-                    driver,
-                    serialization_encoding,
+            );
+            let domain_metadata =
+                cadence_persistence::matching_domain_metadata::CassandraDomainMetadataStore::new(
+                    driver.clone(),
                     active_cluster_name,
+                );
+            let domain_persistence: Arc<
+                dyn cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence,
+            > = Arc::new(
+                cadence_persistence::matching_domain_metadata::CassandraFrontendDomainPersistence::new(
+                    domain_metadata.clone(),
                 )
-                .with_queue_settings(
-                    nosql.domain_replication_queue_fencing,
-                    queue_all_consistency_delete,
-                )?,
-            )),
-        });
+                .with_all_consistency_delete(domain_all_consistency_delete),
+            );
+            return Ok(ConfiguredMatchingStores {
+                history_sql_backend: None,
+                history_visibility_sql_backend: None,
+                history_shard_store: Some(Arc::new(
+                    cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
+                )),
+                history_cassandra: Some(HistoryCassandraStores {
+                    task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore::new(
+                        driver.clone(),
+                    ),
+                    semaphores: Arc::new(
+                        cadence_persistence::cassandra::CassandraSemaphorePersistence::from_blocking_session(&driver),
+                    ),
+                    executions: Arc::new(
+                        cadence_persistence::history_execution_cassandra::CassandraExecutionStore::new(driver.clone())
+                            .with_shard_id(0)
+                            .with_target_cluster(active_cluster_name),
+                    ),
+                    history_v2: Arc::new(
+                        cadence_persistence::history_v2_cassandra::CassandraHistoryV2Store::new(driver.clone()),
+                    ),
+                    visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore::new(
+                        history_visibility_driver,
+                    ),
+                }),
+                history_node_store: Some(Arc::new(
+                    cadence_persistence::history_cassandra::CassandraHistoryNodeStore::new(driver.clone()),
+                )),
+                visibility_store: Some(visibility),
+                mongodb_visibility: None,
+                history_mongodb: None,
+                    history_dynamodb: None,
+                domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
+                native_task_store: task_store.clone(),
+                task_store,
+                domain_metadata_source: Some(Arc::new(domain_metadata)),
+                domain_persistence: Some(domain_persistence),
+                domain_metadata_persistence: Some(Arc::new(
+                    cadence_persistence::matching_domain_cassandra::CassandraDomainMetadataPersistence::new(
+                        driver,
+                        serialization_encoding,
+                        active_cluster_name,
+                    )
+                    .with_queue_settings(
+                        nosql.domain_replication_queue_fencing,
+                        queue_all_consistency_delete,
+                    )?,
+                )),
+            });
+        }
+        #[cfg(not(feature = "cassandra"))]
+        anyhow::bail!("Cassandra persistence is unavailable in this build");
     }
     let sql = datastore.sql.as_ref().ok_or_else(|| {
         anyhow::anyhow!("Matching defaultStore {name:?} has no supported SQL configuration")
@@ -1034,6 +1052,7 @@ mod tests {
     use crate::config::{DatastoreConfig, SqlConfig};
     use std::collections::HashMap;
 
+    #[cfg(feature = "cassandra")]
     fn nosql_from_yaml(body: &str) -> crate::config::NosqlConfig {
         let yaml = format!("persistence:\n  datastores:\n    c:\n      nosql:\n        pluginName: cassandra\n        hosts: \"h1,h2\"\n        keyspace: cadence\n{body}");
         crate::config::Config::from_yaml(&yaml)
@@ -1045,6 +1064,7 @@ mod tests {
             .unwrap()
     }
 
+    #[cfg(feature = "cassandra")]
     #[test]
     fn cassandra_config_maps_go_options() {
         let nosql = nosql_from_yaml("        user: u\n        password: p\n        port: 9142\n        datacenter: dc1\n        consistency: quorum\n        serialConsistency: serial\n        maxConns: 5\n        timeout: 3s\n        connectTimeout: 1s\n        tls:\n          enabled: true\n          caFile: /ca.pem\n          caFiles: [/a.pem]\n          certFile: /c.pem\n          keyFile: /k.pem\n          enableHostVerification: true\n          serverName: cass.internal\n");
@@ -1061,6 +1081,7 @@ mod tests {
         assert_eq!(tls.server_name.as_deref(), Some("cass.internal"));
     }
 
+    #[cfg(feature = "cassandra")]
     #[test]
     fn cassandra_config_ignores_disabled_tls_and_rejects_unsupported_proto() {
         let nosql =

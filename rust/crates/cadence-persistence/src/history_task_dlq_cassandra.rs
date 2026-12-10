@@ -1,34 +1,50 @@
 //! Cassandra's per-domain History task DLQ (Go history_task_dlq{,_ack_level}).
+#[cfg(feature = "cassandra")]
 use std::ops::ControlFlow;
+#[cfg(feature = "cassandra")]
 use std::sync::Arc;
 
+#[cfg(feature = "cassandra")]
 use scylla::response::{PagingState, PagingStateResponse};
+#[cfg(feature = "cassandra")]
 use scylla::serialize::row::SerializeRow;
+#[cfg(feature = "cassandra")]
 use scylla::statement::Statement;
+#[cfg(feature = "cassandra")]
 use scylla::value::{CqlTimestamp, CqlValue};
 
+#[cfg(feature = "cassandra")]
 use crate::cassandra::CassandraBlockingSession;
-use crate::history_contract::{DataBlob, PersistenceError};
+use crate::history_contract::DataBlob;
+#[cfg(feature = "cassandra")]
+use crate::history_contract::PersistenceError;
+#[cfg(feature = "cassandra")]
 use crate::history_execution_cassandra::internal;
 
+#[cfg(feature = "cassandra")]
 const INSERT_TASK: &str = "INSERT INTO history_task_dlq (
     shard_id, domain_id, cluster_attribute_scope, cluster_attribute_name,
     task_category, visibility_ts, task_id, workflow_id, run_id, version,
     task_payload, task_payload_encoding, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+#[cfg(feature = "cassandra")]
 const SELECT_TASKS: &str = "SELECT visibility_ts, task_id, task_payload, task_payload_encoding
     FROM history_task_dlq WHERE shard_id = ? AND domain_id = ?
     AND cluster_attribute_scope = ? AND cluster_attribute_name = ? AND task_category = ?
     AND (visibility_ts, task_id) >= (?, ?) AND (visibility_ts, task_id) < (?, ?)";
+#[cfg(feature = "cassandra")]
 const DELETE_TASKS: &str = "DELETE FROM history_task_dlq WHERE shard_id = ? AND domain_id = ?
     AND cluster_attribute_scope = ? AND cluster_attribute_name = ? AND task_category = ?
     AND (visibility_ts, task_id) < (?, ?)";
+#[cfg(feature = "cassandra")]
 const SELECT_ACKS: &str = "SELECT domain_id, cluster_attribute_scope, cluster_attribute_name,
     task_category, ack_level_visibility_ts, ack_level_task_id
     FROM history_task_dlq_ack_level WHERE shard_id = ?";
+#[cfg(feature = "cassandra")]
 const UPSERT_ACK: &str = "INSERT INTO history_task_dlq_ack_level (
     shard_id, domain_id, cluster_attribute_scope, cluster_attribute_name, task_category,
     ack_level_visibility_ts, ack_level_task_id, last_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
+#[cfg(feature = "cassandra")]
 type Result<T> = std::result::Result<T, PersistenceError>;
 
 /// Go's zero time is sent by gocql as an empty timestamp, distinct from epoch.
@@ -45,6 +61,7 @@ impl DlqKey {
         task_id: 0,
     };
 
+    #[cfg(feature = "cassandra")]
     fn timestamp(self) -> CqlValue {
         match self.scheduled_nanos {
             Some(nanos) => CqlValue::Timestamp(CqlTimestamp(nanos.div_euclid(1_000_000))),
@@ -52,6 +69,7 @@ impl DlqKey {
         }
     }
 
+    #[cfg(feature = "cassandra")]
     fn from_timestamp(timestamp: CqlValue, task_id: i64) -> Result<Self> {
         let scheduled_nanos = match timestamp {
             CqlValue::Empty => None,
@@ -102,11 +120,13 @@ pub struct DlqAck {
     pub key: DlqKey,
 }
 
+#[cfg(feature = "cassandra")]
 #[derive(Clone)]
 pub struct CassandraHistoryTaskDlqStore {
     driver: Arc<CassandraBlockingSession>,
 }
 
+#[cfg(feature = "cassandra")]
 impl CassandraHistoryTaskDlqStore {
     pub fn new(driver: Arc<CassandraBlockingSession>) -> Self {
         Self { driver }
@@ -282,10 +302,12 @@ impl CassandraHistoryTaskDlqStore {
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn now() -> CqlTimestamp {
     CqlTimestamp(chrono::Utc::now().timestamp_millis())
 }
 
+#[cfg(feature = "cassandra")]
 fn paging_state(token: &[u8]) -> PagingState {
     if token.is_empty() {
         PagingState::start()
@@ -294,6 +316,7 @@ fn paging_state(token: &[u8]) -> PagingState {
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn next_page(response: PagingStateResponse) -> Vec<u8> {
     match response.into_paging_control_flow() {
         ControlFlow::Continue(state) => state

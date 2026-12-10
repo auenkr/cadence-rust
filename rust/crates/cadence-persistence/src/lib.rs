@@ -6,7 +6,9 @@
 
 pub mod async_workflow_queue;
 pub mod caller_type;
+#[cfg(feature = "cassandra")]
 pub mod cassandra;
+#[cfg(feature = "cassandra")]
 pub mod cassandra_errors;
 pub mod cloudsql_mysql;
 pub mod config_store;
@@ -20,12 +22,17 @@ pub mod dynamic_config_keys;
 pub mod dynamodb;
 pub mod executions;
 pub mod history_branch;
+#[cfg(feature = "cassandra")]
 pub mod history_cassandra;
 pub mod history_contract;
+#[cfg(feature = "cassandra")]
 pub mod history_execution_cassandra;
+#[cfg(feature = "cassandra")]
 pub mod history_execution_cassandra_tasks;
+#[cfg(feature = "cassandra")]
 pub mod history_execution_cassandra_write;
 pub mod history_reader;
+#[cfg(feature = "cassandra")]
 pub mod history_shard_cassandra;
 pub mod history_shard_sql;
 pub mod history_sql;
@@ -33,7 +40,9 @@ pub mod history_sql_queries;
 pub mod history_state_maps_sql;
 pub mod history_state_non_maps_sql;
 pub mod history_task_dlq_cassandra;
+#[cfg(feature = "cassandra")]
 pub mod history_v2_cassandra;
+#[cfg(feature = "cassandra")]
 pub mod history_visibility_cassandra;
 pub mod isolation_group_store;
 pub mod rate_limited;
@@ -45,6 +54,7 @@ pub mod semaphores_native;
 pub mod sql_execution_store;
 pub mod version_history;
 pub mod visibility;
+#[cfg(feature = "cassandra")]
 pub mod visibility_cassandra;
 pub mod visibility_reader;
 
@@ -64,7 +74,9 @@ pub use semaphores::{
 };
 
 pub mod matching_blob;
+#[cfg(feature = "cassandra")]
 pub mod matching_cassandra;
+#[cfg(feature = "cassandra")]
 pub mod matching_cassandra_exec;
 pub mod matching_mysql;
 pub mod matching_native_queue;
@@ -94,6 +106,7 @@ pub mod sqlblobs;
 
 pub mod matching_gc;
 
+#[cfg(feature = "cassandra")]
 pub mod matching_domain_cassandra;
 pub mod matching_domain_metadata;
 pub mod matching_domain_mysql;

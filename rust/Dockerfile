@@ -102,10 +102,10 @@ RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
     if [ "$COMPACT_FEATURES" = sqlite-only ]; then \
         cargo tree --locked -p cadence-server --no-default-features --features "$COMPACT_FEATURES" \
             --edges normal --prefix none > /tmp/compact-tree.txt && \
-        if grep -E '^(rdkafka|rdkafka-sys|rskafka) v' /tmp/compact-tree.txt; then \
-            echo 'Kafka dependency retained in SQLite-only deployment' >&2; exit 1; \
+        if grep -E '^(rdkafka|rdkafka-sys|rskafka|scylla|scylla-cql|scylla-cql-core) v' /tmp/compact-tree.txt; then \
+            echo 'Kafka or Cassandra dependency retained in SQLite-only deployment' >&2; exit 1; \
         fi || exit 1; \
-        echo 'No Kafka clients in the SQLite-only deployment dependency tree'; \
+        echo 'No Kafka or Cassandra clients in the SQLite-only deployment dependency tree'; \
     fi; \
     cargo build --locked --release -p cadence-server --no-default-features --features "$COMPACT_FEATURES"
 

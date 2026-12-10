@@ -2,30 +2,40 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use cadence_persistence::history_contract::{DataBlob, PersistenceError};
-use cadence_persistence::history_task_dlq_cassandra::{
-    CassandraHistoryTaskDlqStore, DlqKey, DlqPartition, DlqTask, DlqTaskWrite,
-};
+#[cfg(feature = "cassandra")]
+use cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
+use cadence_persistence::history_task_dlq_cassandra::{DlqKey, DlqPartition, DlqTask, DlqTaskWrite};
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EXCEEDED};
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use cadence_persistence::sqlblobs::{self, Encoding};
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use crate::config_collection::Prop;
 use crate::shard_context::{DlqAckLevelKey, ShardedDlqAckLevelCache};
-use crate::task::deps::{
-    HistoryTaskCategory, HistoryTaskKey, PersistenceTask, Result, TaskError, Time,
-};
+use crate::task::deps::Result;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
+use crate::task::deps::{HistoryTaskCategory, HistoryTaskKey, PersistenceTask, TaskError, Time};
 use crate::task::deps_exec::{CreateHistoryDLQAckLevelRequest, CreateHistoryDLQTaskRequest};
 use crate::task::standby_task_util::TaskDLQWriter;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use crate::taskdlq::processor::{
     HistoryDLQAckLevel, HistoryDLQDeleteTasksRequest, HistoryDLQGetAckLevelsRequest,
     HistoryDLQGetTasksRequest, HistoryDLQGetTasksResponse, HistoryDLQUpdateAckLevelRequest,
     HistoryTaskDLQManager,
 };
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use crate::wiring::assembly::queue_exec::TaskInfoAdapter;
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use crate::wiring::assembly::shard_factory::{to_pc_task, PcTask};
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use crate::wiring::persistence::queues::SqlHistoryTask;
 
 // Go's year-one zero time precedes every representable Unix nanosecond.
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 const ZERO_TIME: Time = Time(i64::MIN);
 
 /// Cache successful ack initialization for the lifetime of the shard's queues.
@@ -70,13 +80,16 @@ impl TaskDLQWriter for ShardedTaskDlqWriter {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 pub struct CassandraHistoryTaskDlqManager {
     store: HistoryTaskDlqStore,
     limiter: Option<Arc<PersistenceLimiter>>,
     encoding: Prop<String>,
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 enum HistoryTaskDlqStore {
+    #[cfg(feature = "cassandra")]
     Cassandra(CassandraHistoryTaskDlqStore),
     #[cfg(feature = "mongodb")]
     Mongo(cadence_persistence::mongodb::MongoHistoryTaskDlqStore),
@@ -84,6 +97,7 @@ enum HistoryTaskDlqStore {
     Dynamo(cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore),
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 impl HistoryTaskDlqStore {
     async fn insert_task(
         &self,
@@ -91,6 +105,7 @@ impl HistoryTaskDlqStore {
         row: DlqTaskWrite<'_>,
     ) -> std::result::Result<(), PersistenceError> {
         match self {
+            #[cfg(feature = "cassandra")]
             Self::Cassandra(store) => store.insert_task(p, row).await,
             #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.insert_task(p, row).await,
@@ -108,6 +123,7 @@ impl HistoryTaskDlqStore {
         token: &[u8],
     ) -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
         match self {
+            #[cfg(feature = "cassandra")]
             Self::Cassandra(store) => store.read_tasks(p, min, max, size, token).await,
             #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.read_tasks(p, min, max, size, token).await,
@@ -122,6 +138,7 @@ impl HistoryTaskDlqStore {
         max: DlqKey,
     ) -> std::result::Result<(), PersistenceError> {
         match self {
+            #[cfg(feature = "cassandra")]
             Self::Cassandra(store) => store.delete_tasks(p, max).await,
             #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.delete_tasks(p, max).await,
@@ -141,6 +158,7 @@ impl HistoryTaskDlqStore {
         PersistenceError,
     > {
         match self {
+            #[cfg(feature = "cassandra")]
             Self::Cassandra(store) => store.read_acks(shard, domain, scope, name).await,
             #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.read_acks(shard, domain, scope, name).await,
@@ -156,6 +174,7 @@ impl HistoryTaskDlqStore {
         if_not_exists: bool,
     ) -> std::result::Result<(), PersistenceError> {
         match self {
+            #[cfg(feature = "cassandra")]
             Self::Cassandra(store) => store.write_ack(p, key, if_not_exists).await,
             #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.write_ack(p, key, if_not_exists).await,
@@ -165,7 +184,9 @@ impl HistoryTaskDlqStore {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 impl CassandraHistoryTaskDlqManager {
+    #[cfg(feature = "cassandra")]
     pub fn new(
         store: CassandraHistoryTaskDlqStore,
         limiter: Option<Arc<PersistenceLimiter>>,
@@ -216,10 +237,12 @@ impl CassandraHistoryTaskDlqManager {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 fn internal(error: impl std::fmt::Display) -> TaskError {
     TaskError::InternalService(error.to_string())
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 fn store_error(error: PersistenceError) -> TaskError {
     match error {
         PersistenceError::ServiceBusy(message) => TaskError::ServiceBusy(message),
@@ -227,6 +250,7 @@ fn store_error(error: PersistenceError) -> TaskError {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 impl From<HistoryTaskKey> for DlqKey {
     fn from(key: HistoryTaskKey) -> Self {
         Self {
@@ -236,6 +260,7 @@ impl From<HistoryTaskKey> for DlqKey {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 fn partition<'a>(
     shard_id: i32,
     domain_id: &'a str,
@@ -257,6 +282,7 @@ fn partition<'a>(
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 fn encode_task(task: &dyn PersistenceTask, encoding: Encoding) -> Result<DataBlob> {
     use crate::task::deps::ptask_type::*;
 
@@ -338,6 +364,7 @@ fn encode_task(task: &dyn PersistenceTask, encoding: Encoding) -> Result<DataBlo
     })
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 fn decode_task(category: HistoryTaskCategory, task: DlqTask) -> Result<Arc<dyn PersistenceTask>> {
     let value = Encoding::parse(&task.payload.encoding)
         .and_then(|encoding| encoding.decode(&task.payload.data))
@@ -375,6 +402,7 @@ fn decode_task(category: HistoryTaskCategory, task: DlqTask) -> Result<Arc<dyn P
     Ok(adapter)
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 #[async_trait]
 impl TaskDLQWriter for CassandraHistoryTaskDlqManager {
     async fn create_history_dlq_task(&self, req: CreateHistoryDLQTaskRequest) -> Result<()> {
@@ -430,6 +458,7 @@ impl TaskDLQWriter for CassandraHistoryTaskDlqManager {
     }
 }
 
+#[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 #[async_trait]
 impl HistoryTaskDLQManager for CassandraHistoryTaskDlqManager {
     async fn get_history_dlq_ack_levels(
@@ -537,7 +566,7 @@ impl HistoryTaskDLQManager for CassandraHistoryTaskDlqManager {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "cassandra", feature = "mongodb", feature = "dynamodb")))]
 mod tests {
     use super::*;
     use crate::task::deps::{CloseExecutionTask, UserTimerTask, WorkflowIdentifier};
@@ -599,6 +628,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "cassandra")]
     #[tokio::test]
     #[ignore = "Requires the pinned Go Cassandra schema and Go oracle seed"]
     async fn cassandra_go_round_trip() {

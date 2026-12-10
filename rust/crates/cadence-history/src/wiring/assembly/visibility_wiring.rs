@@ -50,7 +50,9 @@ pub async fn build_visibility_writer(
                     vec!["pinot"]
                 }
             }
-            other => anyhow::bail!("unsupported advanced visibility store {other:?} for Rust History"),
+            other => {
+                anyhow::bail!("unsupported advanced visibility store {other:?} for Rust History")
+            }
         };
         for mode in modes {
             let app = if mode == "pinot" {

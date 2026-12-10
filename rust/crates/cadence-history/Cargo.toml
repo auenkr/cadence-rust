@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["mongodb", "kafka"]
+default = ["mongodb", "cassandra", "kafka"]
+cassandra = ["cadence-matching/cassandra"]
 kafka = ["dep:rskafka"]
 mongodb = ["cadence-persistence/mongodb", "cadence-service-core/mongodb", "cadence-matching/mongodb"]
 dynamodb = ["cadence-matching/dynamodb", "cadence-persistence/dynamodb"]

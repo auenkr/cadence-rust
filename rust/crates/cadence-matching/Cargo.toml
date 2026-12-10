@@ -9,7 +9,8 @@ name = "cadence-matching"
 path = "src/main.rs"
 
 [features]
-default = ["mongodb"]
+default = ["mongodb", "cassandra"]
+cassandra = ["cadence-persistence/cassandra"]
 mongodb = ["cadence-persistence/mongodb", "cadence-service-core/mongodb"]
 dynamodb = ["cadence-persistence/dynamodb"]
 sqlite-only-startup = ["cadence-service-core/sqlite-only-startup"]

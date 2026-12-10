@@ -419,6 +419,7 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
 
 /// Convert Cassandra's nested domain/config/replication UDTs through the same
 /// Go DomainInfo field interpretation used by SQL domain metadata.
+#[cfg(feature = "cassandra")]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_go_cassandra_domain_metadata(
     info: crate::cassandra::CassandraDomainUdt,
@@ -529,6 +530,7 @@ pub(crate) fn decode_go_cassandra_domain_metadata(
 }
 
 /// Read-only Matching view over Go's Cassandra `domains_by_name_v2` tables.
+#[cfg(feature = "cassandra")]
 #[derive(Clone)]
 pub struct CassandraDomainMetadataStore {
     driver: std::sync::Arc<crate::cassandra::CassandraBlockingSession>,
@@ -539,12 +541,14 @@ pub struct CassandraDomainMetadataStore {
 /// plugin writes the UUID lookup and name-index rows separately, with a
 /// conditional batch that advances the shared notification version. This
 /// adapter retains those row shapes and compare-and-set boundaries.
+#[cfg(feature = "cassandra")]
 #[derive(Clone)]
 pub struct CassandraFrontendDomainPersistence {
     metadata: CassandraDomainMetadataStore,
     all_consistency_delete: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
+#[cfg(feature = "cassandra")]
 impl CassandraFrontendDomainPersistence {
     #[must_use]
     pub fn new(metadata: CassandraDomainMetadataStore) -> Self {
@@ -686,6 +690,7 @@ impl CassandraFrontendDomainPersistence {
     }
 }
 
+#[cfg(feature = "cassandra")]
 impl GoSqlDomainPersistence for CassandraFrontendDomainPersistence {
     fn create_domain(
         &self,
@@ -865,6 +870,7 @@ impl GoSqlDomainPersistence for CassandraFrontendDomainPersistence {
     }
 }
 
+#[cfg(feature = "cassandra")]
 fn cassandra_list_domains_paging(
     page_size: i32,
     next_page_token: Option<&[u8]>,
@@ -882,6 +888,7 @@ fn cassandra_list_domains_paging(
     Ok(((page_size > 0).then_some(page_size), paging_state))
 }
 
+#[cfg(feature = "cassandra")]
 impl CassandraDomainMetadataStore {
     pub fn new(
         driver: std::sync::Arc<crate::cassandra::CassandraBlockingSession>,
@@ -2660,6 +2667,7 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "cassandra")]
     #[test]
     fn cassandra_domain_udts_follow_go_domain_metadata_conversion() {
         let domain = decode_go_cassandra_domain_metadata(

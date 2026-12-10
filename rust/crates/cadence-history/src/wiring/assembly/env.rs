@@ -310,6 +310,12 @@ impl HistoryEnv {
                 )
             }
         } else if let Some(c) = stores.history_cassandra.clone() {
+            #[cfg(not(feature = "cassandra"))]
+            {
+                let _ = c;
+                anyhow::bail!("Cassandra persistence is unavailable in this build");
+            }
+            #[cfg(feature = "cassandra")]
             (
                 c.executions,
                 c.history_v2,
@@ -422,11 +428,13 @@ impl HistoryEnv {
         use crate::taskdlq::processor::HistoryTaskDLQManager;
         use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
         use crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager;
+        #[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
         use crate::wiring::persistence::task_dlq::CassandraHistoryTaskDlqManager;
         use cadence_persistence::async_workflow_queue::{
             AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
         };
 
+        #[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
             Arc<dyn TaskDLQWriter>,
@@ -469,13 +477,20 @@ impl HistoryEnv {
                     }
                 })
                 .or_else(|| {
-                    stores.history_cassandra.as_ref().map(|cassandra| {
-                        CassandraHistoryTaskDlqManager::new(
-                            cassandra.task_dlq.clone(),
-                            persistence_limiter.clone(),
-                            encoding,
-                        )
-                    })
+                    #[cfg(feature = "cassandra")]
+                    {
+                        stores.history_cassandra.as_ref().map(|cassandra| {
+                            CassandraHistoryTaskDlqManager::new(
+                                cassandra.task_dlq.clone(),
+                                persistence_limiter.clone(),
+                                encoding,
+                            )
+                        })
+                    }
+                    #[cfg(not(feature = "cassandra"))]
+                    {
+                        None
+                    }
                 })
                 .ok_or_else(|| anyhow::anyhow!("History task DLQ store is missing"))?;
             let manager = Arc::new(manager);
@@ -486,6 +501,11 @@ impl HistoryEnv {
                 Arc::new(SqlTaskDlqWriter),
             )
         };
+        #[cfg(not(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb")))]
+        let (task_dlq_manager, task_dlq_writer): (
+            Arc<dyn HistoryTaskDLQManager>,
+            Arc<dyn TaskDLQWriter>,
+        ) = (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter));
         let persistence = HistoryPersistence {
             task_dlq_manager,
             task_dlq_writer,
