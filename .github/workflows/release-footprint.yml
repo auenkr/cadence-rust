@@ -1,0 +1,40 @@
+name: Release footprint
+on:
+  push:
+    branches: [t3/reduce-binary-size]
+    paths: ['.github/workflows/release-footprint.yml', 'tests/gates/measure-release-footprint.py', 'rust/Dockerfile']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-footprint-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  BASELINE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+  BASELINE_SOURCE: a66533a4959aaade2a209ef8a8789b04c36be6a8
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Measure verified published Linux amd64 binaries and image layers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends skopeo
+          skopeo copy --preserve-digests "docker://$BASELINE_IMAGE" "dir:$RUNNER_TEMP/published"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/published/manifest.json" | cut -d' ' -f1)" = "${BASELINE_IMAGE##*@}"
+          config=$(jq -r '.config.digest | sub("^sha256:"; "")' "$RUNNER_TEMP/published/manifest.json")
+          jq -e --arg revision "$BASELINE_SOURCE" '
+            .architecture == "amd64" and .os == "linux" and
+            .config.Labels["org.opencontainers.image.revision"] == $revision
+          ' "$RUNNER_TEMP/published/$config"
+          printf '### Published Linux amd64 v0.5.1\n\n' >> "$GITHUB_STEP_SUMMARY"
+          python3 tests/gates/measure-release-footprint.py "$RUNNER_TEMP/published" out/published \
+            --expected memory/evidence/v051-release-candidate/package/release-binary.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-footprint
+          path: out/
+          retention-days: 3
