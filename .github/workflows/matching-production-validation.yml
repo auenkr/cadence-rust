@@ -5,7 +5,7 @@ on:
       lane:
         description: Supported deployment scenario
         type: choice
-        options: [postgres, thrift, shard-distributor, configstore, mysql-probes, adaptive, adaptive-single-diagnostic, adaptive-go-control]
+        options: [postgres, sqlite, thrift, shard-distributor, configstore, mysql-probes, adaptive, adaptive-single-diagnostic, adaptive-go-control]
         default: postgres
       adaptive_retry_only:
         description: Run a fresh-process workflow-task-retry SDK probe before the full adaptive suite
@@ -20,13 +20,12 @@ on:
         type: boolean
         default: false
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: matching-production-validation-${{ github.run_id }}
+  group: matching-production-validation-${{ github.ref }}-${{ inputs.lane }}
   cancel-in-progress: true
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 85
     env:
       CARGO_TARGET_DIR: /tmp/cargo-target-final-${{ github.run_id }}
       LANE: ${{ inputs.lane }}
@@ -66,6 +65,9 @@ jobs:
       - name: PostgreSQL probe client
         if: inputs.lane == 'postgres'
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: SQLite probe client
+        if: inputs.lane == 'sqlite'
+        run: sudo apt-get update -qq && sudo apt-get install -y sqlite3
       - name: Enable optional PostgreSQL process diagnostic
         if: inputs.lane == 'postgres' && inputs.matching_gdb_diagnostic
         run: |
@@ -107,6 +109,19 @@ jobs:
             exit "$result"
           fi
           common=(--matching-restart --matching-failure-recovery --matching-idle-check-seconds 3)
+          if [[ "$LANE" == sqlite ]]; then
+            command=(python3 evals/e2e/matching/run-go-service-baseline.py --rust-services matching
+              --rust-production-binary "$CARGO_TARGET_DIR/debug/cadence-matching"
+              --artifacts-dir out/gate/run --evidence-dir out/gate/evidence
+              "${common[@]}" --probe-durable-restart)
+            printf '%q ' "${command[@]}" > out/command.txt
+            "${command[@]}" > out/gate.log 2>&1
+            result=$?
+            if [ "$result" -eq 0 ]; then grep -Fx 'GATE SUMMARY failed: []' out/gate.log || result=1; fi
+            echo "$result" > out/gate.exit
+            tail -60 out/gate.log | cut -c1-300
+            exit "$result"
+          fi
           if [[ "$LANE" == "adaptive-single-diagnostic" ]]; then
             # Diagnostic topology: one Rust Matching process, with the same
             # adaptive SDK/load/routing assertions and process restart as adaptive.
