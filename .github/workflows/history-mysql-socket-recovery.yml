@@ -23,11 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-history-socket-${{ github.run_id }}-${{ github.run_attempt }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-history-socket-${{ github.run_id }}-${{ github.run_attempt }}
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_DEV_DEBUG: 0
       CADENCE_MYSQL_IMAGE: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
-      CADENCE_GATE_MYSQL_SOCKET_DIR: ${{ runner.temp }}/history-mysql-socket
+      CADENCE_GATE_MYSQL_SOCKET_DIR: ${{ github.workspace }}/history-mysql-socket
       CADENCE_GATE_SCRIPT: run-history-mysql-socket.py
       RUST_LOG: warn,cadence_history::launcher=info
     steps:
