@@ -90,7 +90,7 @@ on:
       database:
         description: Persistence for the paired benchmark (mysql = unchanged default)
         type: choice
-        options: [mysql, postgres, cassandra, sql-compare, sqlite-compare]
+        options: [mysql, postgres, cassandra, sql-compare, sqlite-compare, sqlite-frontend]
         default: mysql
       trace_decision:
         description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
@@ -283,6 +283,7 @@ jobs:
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-worker >> out/rust-binary.sha256
       - name: Download control Rust binaries
         if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
@@ -306,6 +307,8 @@ jobs:
           docker run --entrypoint cat cadence-rust-control:ci /etc/cadence/cadence-server.sha256 > out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history >> out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-server-real >> out/control-binary.sha256
+          docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-worker >> out/control-binary.sha256
+          docker image inspect cadence-rust-control:ci --format '{{.Id}} {{.Size}}' > out/control-image.txt
       - name: Build CLI and SDK benchmark driver
         working-directory: evals/e2e/frontend-gate
         run: |
@@ -339,6 +342,8 @@ jobs:
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
+          PERF_FREQ: ${{ inputs.database == 'sqlite-frontend' && '199' || '999' }}
+          PERF_EVENT: ${{ inputs.database == 'sqlite-frontend' && 'cpu-clock' || '' }}
           BENCH_HEAP_PROFILE: ${{ inputs.heap_profile }}
           FLAMEGRAPH_DIR: /tmp/FlameGraph
           REQUESTS: ${{ inputs.requests || 1000 }}

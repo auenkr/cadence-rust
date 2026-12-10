@@ -140,7 +140,7 @@ persistence:
     template.write_text(before + persistence + boundary + after)
     compose = out / "sqlite-compose.yaml"
     compose.write_text("services:\n" + "".join(
-        f"  {role}:\n    image: cadence-rust:ci\n"
+        f"  {role}:\n    image: ${{CADENCE_IMAGE_{role.upper()}}}\n"
         "    environment:\n"
         f"      SERVICES: {role}\n"
         "      CADENCE_AUTO_SETUP: 'false'\n"
@@ -168,9 +168,14 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False):
             raise RuntimeError(f"{tag}: unexpected SQLite journal or schema for {name}")
         (out / f"{tag}-{name}.json").write_text(json.dumps({"journal_mode": journal, "schema": schema}) + "\n")
     cgroups = {}
-    expected_image = (out.parent / "rust-image.txt").read_text().split()[0]
-    expected_hashes = {line.split()[0] for line in (out.parent / "rust-binary.sha256").read_text().splitlines()}
     for role in SERVICES:
+        control = identities[role]["image"] == "cadence-rust-control:ci"
+        image_file = "control-image.txt" if control else "rust-image.txt"
+        hash_file = "control-binary.sha256" if control else "rust-binary.sha256"
+        expected_image = (out.parent / image_file).read_text().split()[0]
+        binary = f"/usr/local/bin/{BINARIES[role]}"
+        expected_hash = next(line.split()[0] for line in (out.parent / hash_file).read_text().splitlines()
+                             if line.split()[-1] == binary)
         state = inspect(identities[role]["container_id"])
         if state["Image"] != expected_image:
             raise RuntimeError(f"{tag} {role} wrong Rust image ID")
@@ -179,8 +184,8 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False):
             identity = f"runtime-{tag}-{role}"
             run(["docker", "exec", state["Id"], "sh", "-ec",
                  'grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"; sha256sum "$1"', "check",
-                 f"/usr/local/bin/{BINARIES[role]}"], identity)
-            if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
+                 binary], identity)
+            if (out / f"{identity}.log").read_text().split()[0] != expected_hash:
                 raise RuntimeError(f"{tag} {role} wrong Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
@@ -275,7 +280,7 @@ def check_runtime(out, backend, db, identities, tag, run, cpus=None):
     return next(m["Name"] for m in db["Mounts"] if m["Destination"] == path and m["Type"] == "volume")
 
 
-def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES)):
+def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES), *, sqlite_only=False):
     def read(file):
         return json.loads((out / file).read_text())
 
@@ -299,23 +304,27 @@ def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES)):
                 lo, hi = success // 4, 3 * success // 4
                 resources = read(f"resources-{tag}.json")
                 throttling = read(f"cgroup-extra-{tag}.json")["delta"]
-                cpu, quota = {}, {}
-                services = SERVICES if backend == "sqlite" else (*SERVICES, backend)
+                cpu, quota, peak_anon = {}, {}, {}
+                sqlite = sqlite_only or backend == "sqlite"
+                services = SERVICES if sqlite else (*SERVICES, backend)
                 for service in services:
                     name = (identities[service]["Name"].lstrip("/") if service == backend
                             else identities[service]["container_name"])
                     component = "database" if service == backend else service
                     container = resources["containers"][name]
                     cpu[component] = container["cpu_seconds"] * 1000 / success
+                    peak_anon[component] = container["peak_cgroup_anon_bytes"]
                     quota[component] = {key: throttling[name][key] for key in
                                         ("nr_periods", "nr_throttled", "throttled_usec")}
                 cpu["sdk"] = result["sdk_cpu_seconds"] * 1000 / success
                 cells.append({
-                    "repetition": rep + 1, "database": backend, "concurrency": conc, "successful": success,
+                    "repetition": rep + 1, "arm": backend, "database": "sqlite" if sqlite else backend,
+                    "concurrency": conc, "successful": success,
                     "failed": result["failed"], "errors": result["errors"], "elapsed_seconds": result["elapsed_seconds"],
                     "full_workflows_per_second": result["successful_workflows_per_second"],
                     "middle_half_workflows_per_second": (hi - lo) / (completions[hi] - completions[lo]),
                     "latency_ms": result["latency_ms"], "cpu_s_per_1000": cpu, "cpu_quota_counters": quota,
+                    "peak_cgroup_anon_bytes": peak_anon,
                     "peak_total_sampled_cgroup_memory_bytes": resources["peak_total_sampled_cgroup_memory_bytes"],
                 })
     (out / "sql-backend-summary.json").write_text(json.dumps(cells, indent=2) + "\n")
