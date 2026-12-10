@@ -1,0 +1,2 @@
+/tmp/cadence-sqlite/cadence.db 66305:9541193
+/tmp/cadence-sqlite/cadence_visibility.db 66305:9541194

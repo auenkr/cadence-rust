@@ -1,0 +1,6 @@
+recovery-history-before.txt: 1
+  5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+  7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+recovery-history-after.txt: 2
+   5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+   7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
