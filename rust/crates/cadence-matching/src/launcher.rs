@@ -537,7 +537,7 @@ pub async fn run(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, false, None).await
+    run_with_lifecycle(bin_name, only, false, None, Cli::parse_as(bin_name)).await
 }
 
 /// Run the shared launcher with Go Frontend's readiness and request-drain
@@ -546,7 +546,7 @@ pub async fn run_frontend(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, None).await
+    run_with_lifecycle(bin_name, only, true, None, Cli::parse_as(bin_name)).await
 }
 
 /// Inputs the Frontend gets when it builds its production WorkflowService.
@@ -569,7 +569,16 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, Some(factory)).await
+    run_frontend_with_cli(bin_name, only, factory, Cli::parse_as(bin_name)).await
+}
+
+pub async fn run_frontend_with_cli(
+    bin_name: &'static str,
+    only: Option<&'static [service::ServiceName]>,
+    factory: FrontendHookFactory,
+    cli: Cli,
+) -> anyhow::Result<()> {
+    run_with_lifecycle(bin_name, only, true, Some(factory), cli).await
 }
 
 async fn abort_and_join_frontend_tchannel(
@@ -626,9 +635,9 @@ async fn run_with_lifecycle(
     only: Option<&'static [service::ServiceName]>,
     frontend_lifecycle: bool,
     mut frontend_hook: Option<FrontendHookFactory>,
+    cli: Cli,
 ) -> anyhow::Result<()> {
     crate::grpc_tls::install_tls_crypto_provider();
-    let cli = Cli::parse_as(bin_name);
     let (config, env, zone, root) = (cli.config, cli.env, cli.zone, cli.root);
     match cli.command {
         Command::Start {

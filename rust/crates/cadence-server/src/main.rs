@@ -98,10 +98,83 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
         system_allocator::start_periodic_trim();
     }
 
+    if std::env::var_os("CADENCE_COLOCATED_HISTORY").as_deref() == Some("1".as_ref()) {
+        return run_colocated_history().await;
+    }
     cadence_matching::launcher::run_frontend_with_hook(
         "cadence-server",
         None,
         Box::new(cadence_frontend::workflow_backend::build_workflow_api),
     )
     .await
+}
+
+
+async fn run_colocated_history() -> anyhow::Result<()> {
+    use cadence_service_core::cli::{Cli, Command};
+
+    let mut frontend_cli = Cli::parse_as("cadence-server");
+    let Command::Start { services, auto_setup, .. } = &mut frontend_cli.command else {
+        anyhow::bail!("CADENCE_COLOCATED_HISTORY requires the start command");
+    };
+    anyhow::ensure!(
+        services.len() == 3
+            && ["frontend", "matching", "history"]
+                .iter()
+                .all(|role| services.iter().any(|service| service == role)),
+        "CADENCE_COLOCATED_HISTORY requires --services=frontend,matching,history"
+    );
+    anyhow::ensure!(!*auto_setup, "install schema before starting co-located History");
+    services.retain(|service| service != "history");
+
+    let mut history_cli = Cli::parse_as("cadence-server");
+    let Command::Start { services, .. } = &mut history_cli.command else {
+        unreachable!("the start command was validated above");
+    };
+    services.retain(|service| service == "history");
+
+    let (ready, started) = tokio::sync::oneshot::channel();
+    let (stop, stop_rx) = tokio::sync::watch::channel(false);
+    let history = cadence_history::launcher::run_colocated(
+        history_cli,
+        cadence_history::launcher::ColocatedHistory { ready, stop: stop_rx },
+    );
+    tokio::pin!(history);
+    tokio::select! {
+        exit = &mut history => return exit.and_then(|_| Err(anyhow::anyhow!("co-located History exited during startup"))),
+        startup = started => {
+            if startup.is_err() {
+                return history.await;
+            }
+        }
+        signal = startup_signal() => {
+            signal?;
+            let _ = stop.send(true);
+            return history.await;
+        }
+    }
+
+    let frontend = cadence_matching::launcher::run_frontend_with_cli(
+        "cadence-server",
+        None,
+        Box::new(cadence_frontend::workflow_backend::build_workflow_api),
+        frontend_cli,
+    );
+    tokio::select! {
+        exit = &mut history => exit.and_then(|_| Err(anyhow::anyhow!("co-located History stopped before Frontend and Matching"))),
+        result = frontend => {
+            let _ = stop.send(true);
+            let cleanup = history.await;
+            result.and(cleanup)
+        }
+    }
+}
+
+async fn startup_signal() -> anyhow::Result<()> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        _ = terminate.recv() => {}
+    }
+    Ok(())
 }

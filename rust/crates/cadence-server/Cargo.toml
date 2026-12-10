@@ -23,6 +23,7 @@ tikv-jemalloc-ctl = { version = "0.6", features = ["stats"], optional = true }
 cadence-frontend = { path = "../cadence-frontend" }
 cadence-service-core = { path = "../cadence-service-core" }
 cadence-matching = { path = "../cadence-matching" }
+cadence-history = { path = "../cadence-history" }
 async-trait = "0.1"
 cadence-api = { path = "../cadence-api" }
 cadence-common = { path = "../cadence-common" }
