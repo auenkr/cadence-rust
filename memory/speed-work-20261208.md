@@ -774,5 +774,40 @@ in the stack. Matching HTTP/2 handling is a substantial area to
 investigate. The inclusive weight includes work performed under HTTP/2
 and cannot be interpreted as CPU recoverable by removing transport.
 Profiled and unprofiled runs used different runners, so the cross-run
-rates cannot establish profiler overhead. The source-level admission
-change still awaits its alternating release comparisons.
+rates cannot establish profiler overhead.
+
+The Matching admission comparisons completed at candidate
+`f1194c5315a4df1682d3d6633170afce2d18d1ff` against `dc630f576`. The
+Matching-only substitution tested 48,000 echo workflows and 6,000
+ten-activity workflows, all successful. Each workload had its own
+AMD EPYC 9V74 runner with two logical CPUs assigned to Cadence. The
+table lists medians of candidate/control changes within alternating
+pairs. Middle-half rates use the elapsed time between the 25th- and
+75th-percentile successful completion timestamps.
+
+| Workload | Full / middle throughput | Matching CPU per completion | p99 | Sampled stack peak | Verified artifact |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Echo, four pairs | −4.70% / −6.11% | +1.29% | +8.47% | −0.56% | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48531234647/artifacts/16407554215) |
+| Ten activities, two pairs at 15 starts/s | −0.04% / +7.51% | +0.71% | +19.63% | −0.35% | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48531234425/artifacts/16406189097) |
+
+Echo middle-half throughput fell in every pair. Activity p99 rose in
+both pairs. The candidate stays off master despite passing workspace
+and restart qualification. Both reports used SDK SHA-256
+`82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`,
+control Matching SHA-256
+`bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa`,
+and candidate Matching SHA-256
+`d0cf42057097a1239ca30c46efddb4a256578d873cbce738145670ab7af99385`.
+Both downloaded ZIPs matched their GitHub Actions artifact digests.
+
+The History SQLite timer cursor is also retired. The composite seek
+used 96.5% fewer VM steps per timer read in the activity diagnostic.
+On the compact durable SQLite package, paired middle-half throughput
+fell 13.71% for echo and 25.04% for activities. History CPU per
+success rose 2.43% and 4.93%, respectively. All 54,400 workflows
+succeeded. The full-feature run stopped before measurement, so these
+performance results apply to the compact build. Fresh Clippy, 4,094
+workspace tests, same-file SIGKILL recovery, v0.5.0 reopen, and mixed
+Go peer SDK runs passed. The benchmark ZIP matched the hosted digest.
+[Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48545340522/artifacts/16406639649) ·
+[Reproduction and exact hashes](https://github.com/auenkr/cadence-rust/blob/e3f63f0a8/memory/evidence/history-sqlite-hotpath-20261210.md)
