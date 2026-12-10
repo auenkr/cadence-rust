@@ -218,9 +218,44 @@ jobs:
             /tmp/ctrlbin/bin.tgz
             /tmp/ctrlbin/control-head.txt
           retention-days: 1
+  sqlite-fixture-build:
+    if: inputs.database == 'matching-sqlite-split' && !inputs.sdk_openloop && github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v3.10.0
+      - name: Build and archive one release fixture for both layouts
+        run: |
+          mkdir -p out /tmp/sqlite-fixture
+          patch=evals/benchmark/matching-sqlite-split/runtime.patch
+          sha256sum "$patch" > /tmp/sqlite-fixture/sqlite-fixture-runtime.sha256
+          git rev-parse HEAD > /tmp/sqlite-fixture/sqlite-fixture-head.txt
+          git apply --check "$patch"
+          git apply "$patch"
+          status=0
+          docker buildx build -f rust/Dockerfile --target binaries --no-cache --output type=local,dest=/tmp/rustbin . > out/sqlite-fixture-build.log 2>&1 || status=$?
+          echo "$status" > out/sqlite-fixture-build.exit
+          tail -80 out/sqlite-fixture-build.log
+          test "$status" = 0
+          tar -C /tmp/rustbin -czf /tmp/sqlite-fixture/bin.tgz .
+          (cd /tmp/sqlite-fixture && sha256sum bin.tgz > sqlite-fixture-archive.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matching-sqlite-fixture-binaries
+          path: /tmp/sqlite-fixture/
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matching-sqlite-fixture-build-log
+          path: out/sqlite-fixture-build.*
+          retention-days: 3
   paired-benchmark:
-    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
-    needs: [build-control]
+    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success') }}
+    needs: [build-control, sqlite-fixture-build]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -262,17 +297,17 @@ jobs:
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
-      - name: Apply the evaluation-only SQLite routing and connection probes
+      - name: Download the single SQLite fixture build
         if: inputs.database == 'matching-sqlite-split'
-        run: |
-          patch=evals/benchmark/matching-sqlite-split/runtime.patch
-          sha256sum "$patch" > out/sqlite-fixture-runtime.sha256
-          git apply --check "$patch"
-          git apply "$patch"
+        uses: actions/download-artifact@v4
+        with:
+          name: matching-sqlite-fixture-binaries
+          path: /tmp/sqlite-fixture
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
+          SQLITE_FIXTURE: ${{ inputs.database == 'matching-sqlite-split' }}
         run: |
           # Benchmarks keep fat LTO / codegen-units=1. The dependency layer (cargo-chef) and the build are
           # restored from the GHA layer cache unless a fresh build was requested.
@@ -283,8 +318,18 @@ jobs:
           fi
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
-          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
-            "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+          if [[ "$SQLITE_FIXTURE" == true ]]; then
+            grep -Fx "$GITHUB_SHA" /tmp/sqlite-fixture/sqlite-fixture-head.txt
+            sha256sum -c /tmp/sqlite-fixture/sqlite-fixture-runtime.sha256
+            (cd /tmp/sqlite-fixture && sha256sum -c sqlite-fixture-archive.sha256)
+            cp /tmp/sqlite-fixture/*.sha256 /tmp/sqlite-fixture/sqlite-fixture-head.txt out/
+            mkdir -p /tmp/rustbin
+            tar -xzf /tmp/sqlite-fixture/bin.tgz -C /tmp/rustbin
+            echo "Reusing the one release fixture build for both SQLite layouts" > out/rust-image-build.log
+          else
+            docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
+              "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+          fi
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
