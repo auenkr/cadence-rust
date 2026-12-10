@@ -1,0 +1,8 @@
+Domain release-smoke successfully registered.
+Status: REGISTERED
+PID                 COMMAND
+20654               cadence-history --root /etc/cadence --env docker --config config start --services=history
+21173               cadence-server-real --root /etc/cadence --env docker --config config start --services=matching
+21174               cadence-server-real --root /etc/cadence --env docker --config config start --services=frontend
+21175               cadence-worker --root /etc/cadence --env docker --config config start --services=worker
+true
