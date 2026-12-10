@@ -1,8 +1,5 @@
-//! Diagnostic allocator and snapshots, compiled only for explicitly profiled builds.
+//! Diagnostic jemalloc snapshots, compiled only for explicitly profiled builds.
 use std::{ffi::CString, time::Duration};
-
-#[global_allocator]
-static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 pub fn start() {
     let Some(directory) = std::env::var_os("CADENCE_HEAP_PROFILE_DIR") else {

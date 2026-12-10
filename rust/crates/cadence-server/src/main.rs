@@ -1,4 +1,4 @@
-#[cfg(feature = "heap-profile")]
+#[cfg(all(feature = "heap-profile", not(feature = "system-allocator")))]
 mod heap_profile;
 
 #[cfg(feature = "system-heap-profile")]
@@ -62,7 +62,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
-    #[cfg(feature = "heap-profile")]
+    #[cfg(all(feature = "heap-profile", not(feature = "system-allocator")))]
     heap_profile::start();
     #[cfg(feature = "system-heap-profile")]
     system_heap_profile::start();

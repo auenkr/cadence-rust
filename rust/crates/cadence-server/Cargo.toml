@@ -13,7 +13,7 @@ default = []
 dynamodb = ["cadence-matching/dynamodb"]
 jemalloc-default = ["dep:tikv-jemallocator"]
 system-allocator = []
-system-heap-profile = ["dep:backtrace"]
+system-heap-profile = ["dep:backtrace", "system-allocator"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jemalloc-ctl"]
 
 [dependencies]

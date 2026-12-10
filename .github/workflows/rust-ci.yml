@@ -743,7 +743,7 @@ jobs:
         working-directory: rust
         run: |
           cargo clippy -p cadence-server --bin cadence-server --features heap-profile -- -D warnings
-          cargo clippy -p cadence-server --bin cadence-server --features system-heap-profile -- -D warnings
+          cargo clippy -p cadence-server --bin cadence-server --features heap-profile,system-heap-profile -- -D warnings
           cargo test -p cadence-server --bin cadence-server --features system-heap-profile
       - name: Clippy
         working-directory: rust
