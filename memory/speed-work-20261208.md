@@ -920,3 +920,20 @@ CPU and workflow tails against a same-process control that keeps gRPC.
 With the current measured CPU gap, durable storage work remains the
 first priority.
 [Wire and CPU profiles](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md)
+
+The SDK capacity benchmark finished with the existing Go and Rust
+server source trees unchanged. On one AMD EPYC 9V74 runner, all 7,200
+closed-loop MySQL echoes at c32 completed. The single frozen-driver
+cell per implementation measured 34.28 workflows/s for Go and 54.37
+for Rust with two logical CPUs assigned to each stack. Driver variants
+were single runs and showed no consistent client CPU saving. At a
+fixed 22 starts/s, two shards completed all 1,760 workflows across
+Go and Rust with shared and separate task queues, no SDK errors or
+generator drops, and p99 generator lag below 1.1 ms. One successful Go
+workflow completed during drain. The new driver's closed-loop CPU cost
+projects 8.13–8.19 client CPU equivalents for 3,899/s. The launch
+recipe allocates ten client CPUs across five shards, separate from the
+two service CPUs. The experiment qualifies the harness at the observed
+rate, and its capacity at the target remains unmeasured.
+[Verified compatibility artifact](https://github.com/auenkr/cadence-rust/actions/runs/48594731723/artifacts/16433448981) ·
+[Evidence and launch recipe](https://github.com/auenkr/cadence-rust/blob/10bcf05af/memory/evidence/sdk-client-capacity-20261210.md)
