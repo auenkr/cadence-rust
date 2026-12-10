@@ -40,6 +40,24 @@ The four pairs ran 50,000 batches per cell on one logical CPU on an AMD EPYC 9V7
 
 The benchmark executable SHA256 is `aad827254439abbd2d59cdc2167bdcde52cb05e16231b68c718e5d3269c3b49f`. The artifact digest is `31fe5d566e360e0480323b3efe060e423150666f8c9c01d2ea2f2e665aab263b`. The elapsed wall-clock samples agree with the thread CPU measurements to within 2.1% across cells. A workflow with six appends of the echo-sized batch would save 1.8–2.2 µs under these measurements, about 0.04% of a 5.02 CPU-ms History budget. The six append count comes from the MySQL echo trace, so this is an order-of-magnitude comparison across experiments. [Append frequency](history-mysql-sql-20261209.md)
 
+## Hosted History attribution
+
+The existing SQLite adapter experiment captured 8,427 perf samples in the stock control cell with 6,000 successful SDK echo workflows. Use its stock arm only for this attribution. Its control `f60a9e220aa2bd621dbd62e98df57c8abe15e9bd` has identical `rust`, `go`, and `go-overlay` trees to `8073cb811`. History SHA256 was `230a7d645573e28dfcadf65272b2ad999f0f70285c2c7558c2ff899ced9a7325`, and the SDK driver SHA256 was `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`. The Intel Xeon 6975P-C runner used stack CPUs 0 and 1 and SDK CPUs 2 and 3. History used 6.664 CPU-ms per completion during this recorder-on cell. [Profile run](https://github.com/auenkr/cadence-rust/actions/runs/48509178537) · [Folded stack artifact](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977)
+
+Count each line of `paired-benchmark/profile-00-control-c128.folded` once per bucket when a matching frame is present and sum the trailing perf weights. The denominator is 108,760,171,499. Buckets overlap. Runtime inlined into other frames can escape a named bucket.
+
+| Frames present in stack | Inclusive weight | Share |
+| --- | ---: | ---: |
+| `cadence_thrift::history_blob::encode` | 375,876,192 | 0.346% |
+| `HistoryEvent as cadence_thrift::value::ToThrift` | 213,325,399 | 0.196% |
+| `history_blob::decode` or `HistoryEvent as FromThrift` | 0 | 0.000% |
+| `cadence_history::execution::mutable_state_bridge::` | 55,646,759 | 0.051% |
+| Execution, activity, child, timer and version-history converters | 249,612,299 | 0.230% |
+| Any of `history_blob::`, `value::{read,write}_{struct,value}`, `sqlblobs::`, `mutable_state_bridge::`, or version-history conversion | 2,162,457,404 | 1.988% |
+| `sqlite3_step` | 20,636,927,611 | 18.975% |
+
+Assigning the entire named encode bucket to the optimization would account for about 0.023 CPU-ms per completion in that profile. The broader named codec union, including SQL task codecs, represents about 0.132 CPU-ms per completion. These are weighted estimates for the visible stacks in the recorder-on experiment. They provide scale for interpreting the smaller batch savings and bound what the sampled named work could explain.
+
 ## Persistence compatibility
 
 Both SQLite gates resumed the exact SDK run and advanced from one to two completed decisions. The workflow and visibility database file identities survived each restart. The crash gate killed four candidate processes and recovered run `148d24dc-4c10-4e6b-95dc-df2965516404`. The upgrade gate reopened the v0.5.0 database and recovered run `b70af858-2821-4668-b803-bfa5f42abed3`. The same Go SDK v1.4.0-rc.3 signal-counter driver ran in both gates. [SIGKILL artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510961375/artifacts/16387176598) · [Upgrade artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510960846/artifacts/16387107161)
