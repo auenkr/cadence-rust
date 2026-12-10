@@ -10,9 +10,11 @@ path = "src/main.rs"
 
 [features]
 default = []
-dynamodb = ["cadence-matching/dynamodb"]
+dynamodb = ["cadence-matching/dynamodb", "cadence-history?/dynamodb", "cadence-worker?/dynamodb"]
 jemalloc-default = ["dep:tikv-jemallocator"]
 system-allocator = []
+combined-history = ["dep:cadence-history", "jemalloc-default", "cadence-history/jemalloc-default"]
+compact-roles = ["combined-history", "dep:cadence-worker"]
 system-heap-profile = ["dep:backtrace", "system-allocator"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jemalloc-ctl"]
 
@@ -21,7 +23,9 @@ backtrace = { version = "0.3", optional = true }
 tikv-jemallocator = { version = "0.6", features = ["background_threads"], optional = true }
 tikv-jemalloc-ctl = { version = "0.6", features = ["stats"], optional = true }
 cadence-frontend = { path = "../cadence-frontend" }
+cadence-history = { path = "../cadence-history", optional = true }
 cadence-service-core = { path = "../cadence-service-core" }
+cadence-worker = { path = "../cadence-worker", optional = true }
 cadence-matching = { path = "../cadence-matching" }
 async-trait = "0.1"
 cadence-api = { path = "../cadence-api" }
