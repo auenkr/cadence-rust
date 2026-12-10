@@ -350,10 +350,14 @@ def main():
                     containers.append(name)
                     image_id = subprocess.check_output(["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
                     identities[service] = {"container_id": container, "container_name": name, "image": actual, "image_id": image_id}
+                    if compact_pair:
+                        identities[service]["process"] = sql_backend_pair.read_running_process(container)
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 if not sqlite_data:
                     database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                     identities[db_service] = sql_backend_pair.inspect(database)
+                    if compact_pair:
+                        identities[db_service]["process"] = sql_backend_pair.read_running_process(database)
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
                 if sqlite_data:
                     sql_backend_pair.check_sqlite(OUT, identities, tag, sqlite_data, cpus, run,
@@ -385,6 +389,11 @@ def main():
                         "--start-event", start_marker, "--end-event", end_marker, "--ready-event", ready_marker,
                         "--event-timeout", "1800", "--interval", "0.05", "--output", str(resources), "--extra-output", str(OUT / f"cgroup-extra-{rep:02d}-{arm}-c{conc}.json"), "--containers", *containers]
                     sdk_command = [str(ROOT / "out/cadence-benchmark")]
+                    if compact_pair:
+                        for role, identity in identities.items():
+                            name = (identity["Name"].lstrip("/") if role == db_service
+                                    else identity["container_name"])
+                            collector_command.extend(("--process-pid", name, str(identity["process"]["pid"])))
                     if sql_pair:
                         sdk_time = OUT / f"driver-{rep:02d}-{arm}-c{conc}.time"
                         sdk_command = ["/usr/bin/time", "-f", "%U %S %M", "-o", str(sdk_time)] + sdk_command

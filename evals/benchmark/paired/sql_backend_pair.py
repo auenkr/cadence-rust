@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 from contextlib import closing
 
-from collect_resources import parse_cgroups
+from collect_resources import parse_cgroups, process_status
 
 BINARIES = {
     "frontend": "cadence-server-real",
@@ -16,7 +16,7 @@ BINARIES = {
 }
 SERVICES = tuple(BINARIES)
 STUDY_MYSQL = "mysql@sha256:62fb722c78b24245ddff1796a0fcee4a49cc5b87e0aaaf20c92d1da9e0a2497b"
-STUDY_MYSQL_ID = "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"
+PROCESS_NAMES = {"cadence-server-", "cadence-server-real", "cadence-server", "cadence-history", "cadence-worker", "mysqld"}
 IMAGES = {"mysql": "mysql:8.0", "postgres": "postgres:13"}
 POOL = ('maxConns: 20', 'maxIdleConns: 20', 'maxConnLifetime: "1h"')
 LOW_END_MEMORY_MIB = {"frontend": 192, "matching": 192, "history": 384, "worker": 128}
@@ -44,18 +44,30 @@ def set_low_end_compose(out, backend, cpus):
     return path
 
 
-def check_low_end_cgroup(container, name, backend, cpus):
-    pid = container["State"]["Pid"]
+def read_running_process(container):
+    rows = subprocess.check_output(["docker", "top", container, "-eo", "pid,comm"], text=True).splitlines()
+    pids = [int(pid) for pid, command in (row.split() for row in rows[1:]) if command in PROCESS_NAMES]
+    if len(pids) != 1:
+        raise RuntimeError(f"expected one Cadence or database process in {container}: {rows}")
+    return process_status(pids[0])
+
+
+def check_low_end_cgroup(container, name, backend, cpus, process=None):
+    pid = process["pid"] if process else container["State"]["Pid"]
     groups = parse_cgroups(Path(f"/proc/{pid}/cgroup").read_text().splitlines())
     cgroup = Path("/sys/fs/cgroup") / groups[""]
     cpuset = (cgroup / "cpuset.cpus.effective").read_text().strip()
-    cpu_list = set()
-    for entry in cpuset.split(","):
-        start, sep, end = entry.partition("-")
-        cpu_list.update(range(int(start), int(end if sep else start) + 1))
+    def cpu_list(spec):
+        cpus = set()
+        for entry in spec.split(","):
+            start, sep, end = entry.partition("-")
+            cpus.update(range(int(start), int(end if sep else start) + 1))
+        return cpus
     quota, period = map(int, (cgroup / "cpu.max").read_text().split())
     events = dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())
-    if (cpu_list != set(cpus[0]) or quota / period != (1.5 if name == backend else 2.0)
+    if (cpu_list(cpuset) != set(cpus[0])
+            or process and cpu_list(process["cpus_allowed"]) != set(cpus[0])
+            or quota / period != (1.5 if name == backend else 2.0)
             or int((cgroup / "memory.max").read_text()) != low_end_limits(backend)[name] * 1024**2
             or int((cgroup / "memory.swap.max").read_text()) != 0
             or container["HostConfig"]["PidsLimit"] != 2048
@@ -186,7 +198,13 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
         state = inspect(identities[role]["container_id"])
         if state["Image"] != expected_image:
             raise RuntimeError(f"{tag} {role} wrong Rust image ID")
-        cgroups[role] = check_low_end_cgroup(state, role, "sqlite", cpus)
+        process = identities[role].get("process")
+        cgroups[role] = check_low_end_cgroup(state, role, "sqlite", cpus, process)
+        if process:
+            digest = running_hash(process)
+            if digest not in expected_hashes:
+                raise RuntimeError(f"{tag} {role} wrong running Rust executable")
+            cgroups[role]["binary_sha256"] = digest
         if before:
             identity = f"runtime-{tag}-{role}"
             run(["docker", "exec", state["Id"], "sh", "-ec",
@@ -195,6 +213,12 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
             if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
                 raise RuntimeError(f"{tag} {role} wrong Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
+
+
+def running_hash(process):
+    return subprocess.check_output(
+        ["sudo", "-n", "sha256sum", f"/proc/{process['pid']}/exe"], text=True
+    ).split()[0]
 
 
 def sql_command(backend, container, database, query):
@@ -246,20 +270,27 @@ def check_runtime(out, backend, db, identities, tag, run, cpus=None, stock_mysql
     for service in (*SERVICES, backend):
         data = db if service == backend else inspect(identities[service]["container_id"])
         if cpus:
-            cgroups[service] = check_low_end_cgroup(data, service, backend, cpus)
+            process = identities[service].get("process")
+            cgroups[service] = check_low_end_cgroup(data, service, backend, cpus, process)
         else:
             for key, app_value, db_value in quotas:
                 if data["HostConfig"][key] != (db_value if service == backend else app_value):
                     raise RuntimeError(f"{tag} {service} has unexpected {key}")
         if service == backend:
             if (data["Config"]["Image"] != (STUDY_MYSQL if stock_mysql else IMAGES[backend])
-                    or stock_mysql and data["Image"] != STUDY_MYSQL_ID):
+                    or stock_mysql and data.get("ImageManifestDescriptor", {}).get("digest") !=
+                    STUDY_MYSQL.partition("@")[2]):
                 raise RuntimeError(f"{tag} wrong database image")
             continue
         if data["Image"] != expected_image:
             raise RuntimeError(f"{tag} {service} wrong Rust image ID")
         name = f"runtime-{tag}-{service}"
         binary = BINARIES[service]
+        if stock_mysql:
+            digest = running_hash(identities[service]["process"])
+            if digest != expected_bins[binary]:
+                raise RuntimeError(f"{tag} {service} wrong running Rust executable")
+            cgroups[service]["binary_sha256"] = digest
         run(["docker", "exec", data["Id"], "sha256sum", f"/usr/local/bin/{binary}"], name)
         if (out / f"{name}.log").read_text().split()[0] != expected_bins[binary]:
             raise RuntimeError(f"{tag} {service} wrong Rust binary")
