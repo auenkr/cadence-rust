@@ -238,6 +238,30 @@ jobs:
           mkdir -p out
           python3 -m unittest discover -s evals/benchmark/paired -p 'test_*.py' > out/python-tests.log 2>&1
           python3 -m py_compile evals/e2e/frontend-gate/benchmark/paired-run.py
+      - name: Verify the History wire observer
+        if: ${{ inputs.trace_decision == 'history-wire' }}
+        env:
+          PYTHONPATH: evals/benchmark/paired
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tcpdump tshark
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          from history_wire import capture_rows
+
+          with TemporaryDirectory(dir="/dev/shm") as directory:
+              capture = Path(directory) / "preflight.pcap"
+              capture.touch(mode=0o600)
+              subprocess.run([
+                  "sudo", "-n", "timeout", "--preserve-status", "--signal=INT", "2s",
+                  "tcpdump", "-i", "lo", "-Z", os.environ["USER"], "-p",
+                  "-w", str(capture), "udp and port 9",
+              ], check=True)
+              list(capture_rows(capture, [], ["frame.time_epoch"]))
+          PY
       - name: Build Go server image
         env:
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
@@ -329,9 +353,6 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
-      - name: Install History wire observer
-        if: ${{ inputs.trace_decision == 'history-wire' }}
-        run: sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tcpdump tshark
       - name: Verify both durable SQL schemas and all-Rust service sets
         if: ${{ inputs.database == 'sql-compare' || inputs.database == 'sqlite-compare' }}
         env:

@@ -9,6 +9,20 @@ import subprocess
 import time
 
 
+def capture_rows(capture, cpu_prefix, fields):
+    command = [*cpu_prefix, "tshark", "-r", "-", "-d", "tcp.port==7834,http2",
+               "-T", "fields", *(flag for field in fields for flag in ("-e", field))]
+    # The decoder can be confined even when the runner owns the capture.
+    # Open it outside the decoder and stream it without exposing its path.
+    with subprocess.Popen([*cpu_prefix, "cat", "--", str(capture)], stdout=subprocess.PIPE) as reader:
+        with subprocess.Popen(command, stdin=reader.stdout, stdout=subprocess.PIPE, text=True) as rows:
+            reader.stdout.close()
+            yield from rows.stdout
+            decoder_status = rows.wait()
+        if reader.wait() or decoder_status:
+            raise RuntimeError("tshark could not read and decode the History capture")
+
+
 class HistoryWire:
     def __init__(self, identities, prefix, cpu_prefix):
         self.prefix = prefix
@@ -75,30 +89,25 @@ class HistoryWire:
             measurements.append((starts_at, ends_at, finished, defaultdict(Counter), defaultdict(set)))
         fields = ["frame.time_epoch", "ip.src", "ip.dst", "tcp.stream", "tcp.flags.syn",
                   "tcp.dstport", "tcp.len", "http2.headers.path"]
-        command = [*self.cpu_prefix, "tshark", "-r", str(self.capture), "-d", "tcp.port==7834,http2",
-                   "-T", "fields", *(flag for field in fields for flag in ("-e", field))]
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as rows:
-            for row in rows.stdout:
-                epoch, src, dst, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
-                timestamp = float(epoch)
-                for start, end, _, counts, connections in measurements:
-                    if not start <= timestamp <= end:
-                        continue
-                    role = self.callers.get(src)
-                    if role is None:
-                        role = self.callers[dst]
-                        counts[role]["server_tcp_segments"] += 1
-                        counts[role]["server_tcp_payload_bytes"] += int(size)
-                        continue
-                    counts[role]["client_tcp_segments"] += 1
-                    counts[role]["client_tcp_payload_bytes"] += int(size)
-                    if syn == "1" and port == "7834":
-                        connections[role].add(stream)
-                    for method in methods.split(","):
-                        if method.startswith("/uber.cadence.history.v1.HistoryAPI/"):
-                            counts[role][method.rsplit("/", 1)[1]] += 1
-            if rows.wait():
-                raise RuntimeError("tshark failed to decode History traffic")
+        for row in capture_rows(self.capture, self.cpu_prefix, fields):
+            epoch, src, dst, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
+            timestamp = float(epoch)
+            for start, end, _, counts, connections in measurements:
+                if not start <= timestamp <= end:
+                    continue
+                role = self.callers.get(src)
+                if role is None:
+                    role = self.callers[dst]
+                    counts[role]["server_tcp_segments"] += 1
+                    counts[role]["server_tcp_payload_bytes"] += int(size)
+                    continue
+                counts[role]["client_tcp_segments"] += 1
+                counts[role]["client_tcp_payload_bytes"] += int(size)
+                if syn == "1" and port == "7834":
+                    connections[role].add(stream)
+                for method in methods.split(","):
+                    if method.startswith("/uber.cadence.history.v1.HistoryAPI/"):
+                        counts[role][method.rsplit("/", 1)[1]] += 1
         for (_, _, finished, counts, connections), (_, _, result) in zip(measurements, windows):
             tail = result.name.removeprefix("result-")
             for role in self.callers.values():
