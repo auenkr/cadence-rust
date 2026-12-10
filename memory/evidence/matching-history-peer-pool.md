@@ -27,3 +27,20 @@ The first SQLite production gate reached the SDK fixture and failed before the q
 [Matching CI](https://github.com/auenkr/cadence-rust/actions/runs/48657655956) passed workspace formatting, Matching Clippy and Matching tests at `62381b9672197edc5d7de0dcc1a7a3fdba7460e7`. The test artifact reports 1,137 passed, zero failed and 14 ignored. Both the four-socket reuse fixture and the two-peer typed-redirect/reconnect fixture passed. The [test archive](https://github.com/auenkr/cadence-rust/actions/runs/48657655956/artifacts/16461652387) matched its published ZIP SHA-256 `9aae2067257bc14fbbeef8d1ef656b8b3f76710f5f0136d86a6ebd7d429790a3`.
 
 The standard [mixed Go History gate](https://github.com/auenkr/cadence-rust/actions/runs/48657663636) passed at `62381b9672197edc5d7de0dcc1a7a3fdba7460e7`. The Go SDK completed 1,584 workflows during History churn and passed the Frontend restart handshake. Built and live Matching matched SHA-256 `bc8c8f612342fdbec671f3a293dff4804f7505b77d8e34df5d85a4745d7cd0ef`. The [mixed archive](https://github.com/auenkr/cadence-rust/actions/runs/48657663636/artifacts/16461877359) matched ZIP SHA-256 `771b99887cfffd97edd8609416139c9b4d53649eb98ac0e8dae5ca6409dc89a6`. [Reduced mixed evidence](matching-history-peer-pool/mixed/)
+
+The second SQLite gate found all three queued rows, killed their selected Rust owner, and drained the rows through the restarted cluster. It then hit a fixture assertion because SQLite's range query returned the count of task rows. Commit `3f99e0548` uses the task-list range query for that observation and checks the workflow database's device and inode across SIGKILL. [Range-observer failure](https://github.com/auenkr/cadence-rust/actions/runs/48658975488/artifacts/16462214169) · [Corrected replay](https://github.com/auenkr/cadence-rust/actions/runs/48660738917)
+
+## Replay
+
+Dispatch the mechanism cells from a branch containing the candidate Rust and benchmark trees. The control's archived ELF uses the same stock Rust, Go and overlay trees as the experiment base. If its archive has expired, use the full control SHA without the `+run:` suffix to rebuild it on the hosted runner.
+
+```bash
+gh workflow run frontend-matching-benchmark.yml --ref t3/grpc-peer-pool \
+  -f service=matching -f database=sqlite-frontend -f rust_services=all \
+  -f control_ref=8701b9c02fc0aeb1bf8dac5f258500318622bb93+run:48536270990 \
+  -f mysql_args=none -f profile=0 -f trace_decision=history-wire \
+  -f shape=echo -f repetitions=2 -f concurrency=128 -f requests=2500 -f warmup=200 \
+  -f sticky=false -f payload_bytes=1024
+```
+
+The perf artifact records per-cell identities, both WAL/schema snapshots, measured SDK result and latency samples, cgroup CPU and I/O pressure, and the wire summary for each capture. CPU milliseconds per workflow are cgroup CPU seconds times 1,000 divided by completed workflows. Middle-half throughput uses completion timestamps at the 25th and 75th percentiles. The wire report uses the same start and end markers as the SDK.
