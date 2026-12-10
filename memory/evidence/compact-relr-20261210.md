@@ -19,7 +19,7 @@ The installed ELF budget is **35,578,183 bytes**. Download size is measured inde
 | Run | Source SHA | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48486994314](https://github.com/auenkr/cadence-rust/actions/runs/48486994314) | `da97f8500a0b45c76318eed2692212b047e9e460` | Combined package, MySQL image SDK, native SQLite recovery | In progress |
-| [48486997455](https://github.com/auenkr/cadence-rust/actions/runs/48486997455) | `da97f8500a0b45c76318eed2692212b047e9e460` | Default workspace, fresh uncached target | In progress |
+| [48486997455](https://github.com/auenkr/cadence-rust/actions/runs/48486997455) | `da97f8500a0b45c76318eed2692212b047e9e460` | Default workspace, fresh uncached target | Success. Formatting, Clippy and 4,093 tests passed, 45 ignored. |
 | [48487412274](https://github.com/auenkr/cadence-rust/actions/runs/48487412274) | `ab6695376db7982a0f694e7c981903e9785694c2` | SQLite-only startup package, unsupported backend checks, native SQLite recovery | In progress |
 | [48487427321](https://github.com/auenkr/cadence-rust/actions/runs/48487427321) | `ab6695376db7982a0f694e7c981903e9785694c2` | SQLite-only branch default workspace, fresh uncached target | In progress |
 
