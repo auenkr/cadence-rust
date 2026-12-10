@@ -90,7 +90,7 @@ on:
       database:
         description: Persistence for the paired benchmark (mysql = unchanged default)
         type: choice
-        options: [mysql, postgres, cassandra, sql-compare]
+        options: [mysql, postgres, cassandra, sql-compare, sqlite-compare]
         default: mysql
       trace_decision:
         description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
@@ -325,12 +325,13 @@ jobs:
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
       - name: Verify both durable SQL schemas and all-Rust service sets
-        if: ${{ inputs.database == 'sql-compare' }}
+        if: ${{ inputs.database == 'sql-compare' || inputs.database == 'sqlite-compare' }}
         env:
           MYSQL_ARGS: ${{ inputs.mysql_args }}
+          SQL_BACKENDS: ${{ inputs.database }}
         run: |
           test "$MYSQL_ARGS" = none
-          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database sql-compare \
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             --output-dir out/sql-preflight
@@ -398,7 +399,7 @@ jobs:
             echo "- Kernel: $(uname -r)"
             echo "- OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
             echo "- Runner image: ${ImageOS:-?} ${ImageVersion:-?}; runner name: ${RUNNER_NAME:-?}"
-            echo "- Database: $(docker image inspect ${{ inputs.database == 'sql-compare' && 'mysql:8.0 postgres:13' || inputs.database == 'postgres' && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}} {{json .RepoDigests}}' 2>/dev/null)"
+            echo "- Database: $(docker image inspect ${{ inputs.database == 'sql-compare' && 'mysql:8.0 postgres:13' || (inputs.database == 'postgres' || inputs.database == 'sqlite-compare') && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}} {{json .RepoDigests}}' 2>/dev/null)"
             echo "- Container limits (mem/cpu per service):"
             for f in out/paired-benchmark/compose-*-rust.yaml; do [ -f "$f" ] && grep -E 'mem_limit|cpus:' "$f" | sort | uniq -c | sed 's/^/    /' && break; done
             echo "- rust_services: ${{ inputs.rust_services || 'frontend,matching' }}"

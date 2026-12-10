@@ -1,8 +1,10 @@
-"""Evidence for alternating all-Rust MySQL and PostgreSQL benchmark cells."""
+"""Evidence for alternating all-Rust SQL backend benchmark cells."""
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
+from contextlib import closing
 
 from collect_resources import parse_cgroups
 
@@ -26,7 +28,7 @@ def low_end_cpus():
 
 
 def low_end_limits(backend):
-    return {**LOW_END_MEMORY_MIB, backend: 1024}
+    return dict(LOW_END_MEMORY_MIB) if backend == "sqlite" else {**LOW_END_MEMORY_MIB, backend: 1024}
 
 
 def set_low_end_compose(out, backend, cpus):
@@ -61,7 +63,7 @@ def check_low_end_cgroup(container, name, backend, cpus):
     return {"pid": pid, "cpu_quota": quota / period, "cpuset": cpuset, "memory_events": events}
 
 
-def compose_envs(root, out, limits, env, cpus=None):
+def compose_envs(root, out, limits, env, cpus=None, sqlite_pair=False):
     template_path = "/etc/cadence/config_template.yaml"
     template = subprocess.check_output(
         ["docker", "run", "--rm", "--entrypoint", "cat", "cadence-rust:ci", template_path],
@@ -84,6 +86,8 @@ def compose_envs(root, out, limits, env, cpus=None):
         for svc in SERVICES))
     files = root / "evals/e2e/docker-drop-in"
     compose = {"mysql": "docker-compose.split.yml", "postgres": "docker-compose.split.postgres.yml"}
+    if sqlite_pair:
+        compose = {"postgres": compose["postgres"]}
     envs = {}
     for backend, filename in compose.items():
         overlays = [files / filename, limits, mount]
@@ -91,6 +95,94 @@ def compose_envs(root, out, limits, env, cpus=None):
             overlays.append(set_low_end_compose(out, backend, cpus))
         envs[backend] = {**env, "COMPOSE_FILE": os.pathsep.join(map(str, overlays))}
     return envs
+
+
+def sqlite_environment(root, out, env, cpus, data, tag, run):
+    data.chmod(0o777)  # The pinned schema tool and Cadence image run as UID 1000.
+    for store in ("cadence", "visibility"):
+        name = "cadence.db" if store == "cadence" else "cadence_visibility.db"
+        tool = [
+            "docker", "run", "--rm", "--memory", "128m", "--memory-swap", "128m",
+            "--cpus", "0.5", "--pids-limit", "64", "--network", "none",
+            "--volume", f"{data}:/cadence-data", "--workdir", "/cadence-data",
+            "--entrypoint", "cadence-sql-tool", "cadence-go:ci",
+            "-pl", "sqlite", "--db", name,
+        ]
+        run(tool + ["setup", "-v", "0.0"], f"sqlite-init-{tag}-{store}")
+        run(tool + ["update-schema", "-d", f"/etc/cadence/schema/sqlite/{store}/versioned"],
+            f"sqlite-schema-{tag}-{store}")
+    template_path = "/etc/cadence/config_template.yaml"
+    base = (root / "go/docker/config_template.yaml").read_text()
+    before, _, remainder = base.partition("\npersistence:\n")
+    _, boundary, after = remainder.partition("\nringpop:\n")
+    if not boundary:
+        raise RuntimeError("cannot locate SQLite persistence template section")
+    persistence = """
+persistence:
+    numHistoryShards: 4
+    defaultStore: default
+    visibilityStore: visibility
+    datastores:
+        default:
+            sql:
+                pluginName: sqlite
+                databaseName: /cadence-data/cadence.db
+                maxConns: 1
+                maxIdleConns: 1
+        visibility:
+            sql:
+                pluginName: sqlite
+                databaseName: /cadence-data/cadence_visibility.db
+                maxConns: 1
+                maxIdleConns: 1
+"""
+    template = out / "sqlite-config-template.yaml"
+    template.write_text(before + persistence + boundary + after)
+    compose = out / "sqlite-compose.yaml"
+    compose.write_text("services:\n" + "".join(
+        f"  {role}:\n    image: cadence-rust:ci\n"
+        "    environment:\n"
+        f"      SERVICES: {role}\n"
+        "      CADENCE_AUTO_SETUP: 'false'\n"
+        "      DYNAMIC_CONFIG_FILE_PATH: dynamicconfig/development.yaml\n"
+        "      PRIMARY_FRONTEND_SERVICE: frontend\n"
+        "      RINGPOP_SEEDS: frontend:7933,history:7934,matching:7935,worker:7939\n"
+        "    volumes:\n"
+        f"      - {data}:/cadence-data\n"
+        f"      - {template}:{template_path}:ro\n"
+        + ('    healthcheck: { test: ["CMD", "bash", "-c", "echo > /dev/tcp/$$(hostname -i)/7934"],'
+           ' interval: 5s, retries: 60 }\n' if role == "history" else
+           '    depends_on: { history: { condition: service_healthy } }\n')
+        + ('    ports: ["7933:7933", "7833:7833"]\n' if role == "frontend" else "")
+        for role in SERVICES))
+    limits = set_low_end_compose(out, "sqlite", cpus)
+    return {**env, "COMPOSE_FILE": os.pathsep.join(map(str, (compose, limits)))}
+
+
+def check_sqlite(out, identities, tag, data, cpus, run, before=False):
+    for name in ("cadence.db", "cadence_visibility.db"):
+        with closing(sqlite3.connect(f"file:{data / name}?mode=ro", uri=True)) as conn:
+            journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            schema = conn.execute("SELECT curr_version FROM schema_version").fetchone()[0]
+        if journal != "wal" or schema == "0.0":
+            raise RuntimeError(f"{tag}: unexpected SQLite journal or schema for {name}")
+        (out / f"{tag}-{name}.json").write_text(json.dumps({"journal_mode": journal, "schema": schema}) + "\n")
+    cgroups = {}
+    expected_image = (out.parent / "rust-image.txt").read_text().split()[0]
+    expected_hashes = {line.split()[0] for line in (out.parent / "rust-binary.sha256").read_text().splitlines()}
+    for role in SERVICES:
+        state = inspect(identities[role]["container_id"])
+        if state["Image"] != expected_image:
+            raise RuntimeError(f"{tag} {role} wrong Rust image ID")
+        cgroups[role] = check_low_end_cgroup(state, role, "sqlite", cpus)
+        if before:
+            identity = f"runtime-{tag}-{role}"
+            run(["docker", "exec", state["Id"], "sh", "-ec",
+                 'grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"; sha256sum "$1"', "check",
+                 f"/usr/local/bin/{BINARIES[role]}"], identity)
+            if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
+                raise RuntimeError(f"{tag} {role} wrong Rust binary")
+    (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
 
 def sql_command(backend, container, database, query):
@@ -183,13 +275,13 @@ def check_runtime(out, backend, db, identities, tag, run, cpus=None):
     return next(m["Name"] for m in db["Mounts"] if m["Destination"] == path and m["Type"] == "volume")
 
 
-def write_summary(out, repetitions, concurrency):
+def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES)):
     def read(file):
         return json.loads((out / file).read_text())
 
     cells = []
     for rep in range(repetitions):
-        order = list(IMAGES) if rep % 2 == 0 else list(reversed(IMAGES))
+        order = backends if rep % 2 == 0 else tuple(reversed(backends))
         for backend in order:
             identities = read(f"identities-{rep:02d}-{backend}.json")
             for conc in concurrency:
@@ -208,7 +300,8 @@ def write_summary(out, repetitions, concurrency):
                 resources = read(f"resources-{tag}.json")
                 throttling = read(f"cgroup-extra-{tag}.json")["delta"]
                 cpu, quota = {}, {}
-                for service in (*SERVICES, backend):
+                services = SERVICES if backend == "sqlite" else (*SERVICES, backend)
+                for service in services:
                     name = (identities[service]["Name"].lstrip("/") if service == backend
                             else identities[service]["container_name"])
                     component = "database" if service == backend else service

@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 
@@ -122,7 +123,7 @@ def main():
     parser.add_argument("--concurrency", default="1,16,64")
     parser.add_argument("--rust-services", default="frontend,matching",
                         help="comma list of services run from the Rust image in the rust arm")
-    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare"], default="mysql")
+    parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare", "sqlite-compare"], default="mysql")
     parser.add_argument("--low-end-sql", action="store_true",
                         help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
     parser.add_argument("--output-dir", type=Path, default=OUT)
@@ -132,10 +133,11 @@ def main():
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
     args = parser.parse_args()
     OUT = args.output_dir.resolve()
-    sql_pair = args.database == "sql-compare"
+    sqlite_pair = args.database == "sqlite-compare"
+    sql_pair = sqlite_pair or args.database == "sql-compare"
     if args.low_end_sql and not sql_pair:
-        parser.error("--low-end-sql requires --database sql-compare")
-    cpus = sql_backend_pair.low_end_cpus() if args.low_end_sql else None
+        parser.error("--low-end-sql requires a paired SQL backend comparison")
+    cpus = sql_backend_pair.low_end_cpus() if args.low_end_sql or sqlite_pair else None
     driver_prefix = ["taskset", "-c", ",".join(map(str, cpus[1]))] if cpus else []
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
@@ -201,7 +203,7 @@ def main():
         or os.environ.get("MYSQL_ARGS") != "none" or raw_extra
         or rust_services != set(sql_backend_pair.SERVICES)
     ):
-        parser.error("sql-compare requires all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
+        parser.error("paired SQL comparisons require all Rust services, mysql_args=none, stock dynamic config and no diagnostics or control image")
     # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
     # arms not listed use the image defaults. Plain text applies to every arm.
     arm_compose = {}
@@ -218,7 +220,8 @@ def main():
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
     base_env = dict(env)
-    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus) if sql_pair else {}
+    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus, sqlite_pair) if sql_pair else {}
+    sql_backends = ("postgres", "sqlite") if sqlite_pair else tuple(sql_envs)
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -229,7 +232,7 @@ def main():
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
     if sql_pair:
-        images = dict.fromkeys(sql_envs, "cadence-rust:ci")
+        images = dict.fromkeys(sql_backends, "cadence-rust:ci")
     elif three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
@@ -251,23 +254,26 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
-        "database": sql_backend_pair.IMAGES if sql_pair else
+        "database": {"postgres": sql_backend_pair.IMAGES["postgres"], "sqlite": "bundled SQLite"} if sqlite_pair else
+                    sql_backend_pair.IMAGES if sql_pair else
                     {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service],
         "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
         "low_end_cpu_sets": {"stack": cpus[0], "sdk_and_sampler": cpus[1]} if cpus else None,
         "cpu_memory_limits": (
-            "Two shared CPUs, 1920 MiB total, no swap; see resolved compose configs"
+            "Two shared CPUs, no swap; PostgreSQL caps total 1920 MiB and SQLite caps total 896 MiB"
+            if sqlite_pair else "Two shared CPUs, 1920 MiB total, no swap; see resolved compose configs"
             if cpus else "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
         ),
     }, indent=2) + "\n")
     cleanup_env = base_env
     volumes = set()
+    sqlite_root = TemporaryDirectory(prefix="cadence-bench-sqlite-") if sqlite_pair else None
     try:
         for rep in range(args.repetitions):
             if sql_pair:
-                order = list(sql_envs) if rep % 2 == 0 else list(reversed(sql_envs))
+                order = sql_backends if rep % 2 == 0 else tuple(reversed(sql_backends))
             elif three:
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
@@ -275,10 +281,17 @@ def main():
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
-                arm_env = dict(sql_envs[arm] if sql_pair else base_env)
-                cleanup_env = arm_env
+                sqlite_data = None
                 if sql_pair:
                     db_service = arm
+                if db_service == "sqlite":
+                    tag = f"{rep:02d}-sqlite"
+                    sqlite_data = Path(sqlite_root.name) / tag
+                    sqlite_data.mkdir()
+                    arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
+                else:
+                    arm_env = dict(sql_envs[arm] if sql_pair else base_env)
+                cleanup_env = arm_env
                 # Recreate the project and its database volume for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-{rep:02d}-{arm}", env=arm_env)
@@ -318,10 +331,13 @@ def main():
                     image_id = subprocess.check_output(["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
                     identities[service] = {"container_id": container, "container_name": name, "image": actual, "image_id": image_id}
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
-                database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
-                identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
+                if not sqlite_data:
+                    database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
+                    identities[db_service] = sql_backend_pair.inspect(database)
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
-                if sql_pair:
+                if sqlite_data:
+                    sql_backend_pair.check_sqlite(OUT, identities, tag, sqlite_data, cpus, run, before=True)
+                elif sql_pair:
                     tag = f"{rep:02d}-{arm}"
                     db_info = identities[db_service]
                     volume = sql_backend_pair.check_runtime(OUT, db_service, db_info, identities, tag, run, cpus)
@@ -380,7 +396,10 @@ def main():
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
-                        if cpus:
+                        if sqlite_data:
+                            sql_backend_pair.check_sqlite(
+                                OUT, identities, f"{rep:02d}-{arm}-c{conc}-after", sqlite_data, cpus, run)
+                        elif cpus:
                             sql_backend_pair.check_runtime(
                                 OUT, db_service, sql_backend_pair.inspect(database), identities,
                                 f"{rep:02d}-{arm}-c{conc}-after", run, cpus)
@@ -413,7 +432,7 @@ def main():
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if sql_pair:
-            sql_backend_pair.write_summary(OUT, args.repetitions, concurrency)
+            sql_backend_pair.write_summary(OUT, args.repetitions, concurrency, sql_backends)
         elif three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
         else:
@@ -424,6 +443,8 @@ def main():
         cleanup_status = run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
             "cleanup", env=cleanup_env, check=False)
         persist_events()
+        if sqlite_root:
+            sqlite_root.cleanup()
         if cleanup_status:
             raise RuntimeError("benchmark container cleanup failed")
 
