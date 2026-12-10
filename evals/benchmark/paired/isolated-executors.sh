@@ -4,6 +4,7 @@ root=$(git rev-parse --show-toplevel)
 out=$root/out
 binaries=$RUNNER_TEMP/local-history-bin/release
 container=cadence-runtime-scheduling
+peer=cadence-isolated-go-history
 data=$(mktemp -d "$RUNNER_TEMP/cadence-runtime-scheduling.XXXXXX")
 cell=$out
 sampler=
@@ -27,7 +28,7 @@ cleanup() {
         docker logs --tail 80 "$container" > "$cell/container.log" 2>&1 || true
         tail -n 40 "$cell"/*.log || true
     fi
-    docker rm -f "$container" >/dev/null 2>&1 || true
+    docker rm -f "$container" "$peer" >/dev/null 2>&1 || true
     rm -rf "$data"
 }
 trap cleanup EXIT
@@ -54,6 +55,9 @@ create_schema() {
     sed -i 's/^  bootstrapHosts:.*/  bootstrapHosts: ["127.0.0.1:7934"]/' "$work/config/development.yaml"
     # Keep both service links on their normal gRPC transport.
     printf '\nsystem.enableGRPCOutbound:\n  - value: true\n' >> "$work/config/dynamicconfig/development.yaml"
+    if [[ "$cohort" == mixed ]]; then
+        sed -i 's/^  numHistoryShards:.*/  numHistoryShards: 16/' "$work/config/development.yaml"
+    fi
     cp "$work/config/dynamicconfig/development.yaml" "$cell/dynamicconfig.yaml"
     cp "$work/config/development.yaml" "$work/config/development_sqlite.yaml" "$cell/"
     (
@@ -163,6 +167,94 @@ run_sdk() {
     timeout 900 taskset -c "$driver_cpus" "$out/sdk" -endpoint 127.0.0.1:7933 \
         -domain "$domain" -payload-bytes 1024 "$@"
 }
+
+run_mixed() {
+    cell=$out/mixed
+    work=$data/mixed
+    mkdir -p "$cell"
+    create_schema
+    start_cluster isolated initial
+    register > "$cell/domain.log" 2>&1
+    check_databases > "$cell/db-before.txt"
+    local requests=800 remote=127.0.0.1:17934 local_addr=127.0.0.1:7934
+    local first_container second_container
+    start_go_history() {
+        local phase=$1
+        docker run -d --name "$peer" --network host --cpuset-cpus "$server_cpus" \
+            --memory 512m --memory-swap 512m --pids-limit 2048 --user "$(id -u):$(id -g)" \
+            -e HISTORY_PORT=17934 -e HISTORY_PORT_GRPC=17834 -e HISTORY_PORT_PPROF=17937 \
+            -v "$binaries:/binaries:ro" -v "$work:/work" -w /work \
+            --entrypoint /binaries/cadence-go-server cadence-runtime-scheduling-ci \
+            --root /work --env development --zone sqlite start --services history \
+            > "$cell/$phase-go-history-container.txt"
+        for ((attempt = 0; attempt < 90; attempt++)); do
+            test "$(docker inspect --format '{{.State.Running}}' "$peer")" = true
+            if (echo > /dev/tcp/127.0.0.1/17834) 2>/dev/null; then break; fi
+            sleep 1
+        done
+        docker exec "$peer" sha256sum /proc/1/exe > "$cell/$phase-go-history.sha256"
+        test "$(cut -d ' ' -f1 "$cell/$phase-go-history.sha256")" = "$(cut -d ' ' -f1 "$out/go-history-built.sha256")"
+    }
+    wait_split() {
+        local phase=$1
+        for ((attempt = 0; attempt < 45; attempt++)); do
+            if cli admin history_host describe --had "$remote" --pf > "$cell/go-owner-$phase.json" 2>&1 &&
+                cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-$phase.json" 2>&1 &&
+                jq -es --arg remote "$remote" --arg local "$local_addr" '
+                    .[0].address == $remote and .[1].address == $local
+                    and (.[0].shardIDs | length) > 0 and (.[1].shardIDs | length) > 0
+                    and ([.[].shardIDs[]] | sort) == [range(16)]
+                ' "$cell/"{go,rust}"-owner-$phase.json" >/dev/null; then
+                return 0
+            fi
+            sleep 2
+        done
+        cat "$cell/"{go,rust}"-owner-$phase.json"
+        return 1
+    }
+    run_phase() {
+        local phase=$1
+        shift
+        run_sdk -shape echo -label "$phase" -requests "$requests" -warmup 0 -concurrency 16 \
+            -output "$cell/$phase-sdk.json" > "$cell/$phase-sdk.log" 2>&1
+        jq -e --argjson requests "$requests" '.successful == $requests and .failed == 0' "$cell/$phase-sdk.json"
+        "$binaries/isolated-executor-shards" "$cell/$phase-sdk-samples.json" "$@" > "$cell/$phase-coverage.json"
+        jq -e --argjson requests "$requests" '([.[]] | add) == $requests' "$cell/$phase-coverage.json"
+    }
+
+    start_go_history initial
+    first_container=$(cat "$cell/initial-go-history-container.txt")
+    wait_split initial
+    run_phase with-go-history "$cell/"{go,rust}-owner-initial.json
+    docker logs "$peer" > "$cell/initial-go-history.log" 2>&1
+    docker kill --signal KILL "$peer"
+    test "$(docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' "$peer")" = '137 false'
+    docker rm "$peer"
+    # Ringpop must remove the dead remote owner before the local-only arm.
+    for ((attempt = 0; attempt < 65; attempt++)); do
+        if cli admin history_host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
+            jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json" >/dev/null; then
+            break
+        fi
+        sleep 2
+    done
+    jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json"
+    run_phase local-after-go-kill "$cell/rust-owner-promoted.json"
+    start_go_history restarted
+    second_container=$(cat "$cell/restarted-go-history-container.txt")
+    test "$first_container" != "$second_container"
+    wait_split restarted
+    run_phase with-go-history-restarted "$cell/"{go,rust}-owner-restarted.json
+    check_databases > "$cell/db-after.txt"
+    cmp "$cell/db-before.txt" "$cell/db-after.txt"
+    docker logs "$peer" > "$cell/restarted-go-history.log" 2>&1
+    docker rm -f "$peer" "$container"
+}
+
+if [[ "$cohort" == mixed ]]; then
+    run_mixed
+    exit 0
+fi
 
 measure_cells() {
     local number=0 concurrency=128 requests warmup rate

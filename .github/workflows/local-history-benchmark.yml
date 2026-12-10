@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       cohort:
-        description: Placement, stock, storage and scheduler diagnostics, or lifecycle
+        description: Placement, stock, diagnostics, lifecycle, or mixed Go History
         type: choice
-        options: [placement, stock, diagnostic, recovery]
+        options: [placement, stock, diagnostic, recovery, mixed]
         default: placement
 
 permissions:
@@ -80,9 +80,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shape: ${{ fromJSON(inputs.cohort == 'recovery' && '["echo"]' || '["echo","activities"]') }}
+        shape: ${{ fromJSON((inputs.cohort == 'recovery' || inputs.cohort == 'mixed') && '["echo"]' || '["echo","activities"]') }}
         order: ${{ fromJSON(inputs.cohort == 'placement' && '["forward","reverse"]' || '["forward"]') }}
-        pace: ${{ fromJSON(inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || '["saturated","fixed"]') }}
+        pace: ${{ fromJSON(inputs.cohort == 'mixed' && '["mixed"]' || inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || '["saturated","fixed"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -144,6 +144,31 @@ jobs:
           if sudo -n perf stat -e task-clock,context-switches,cpu-migrations -- true > out/perf-preflight.log 2>&1; then
             echo "RUNTIME_SCHEDULING_PERF=1" >> "$GITHUB_ENV"
           fi
+      - uses: actions/setup-go@v6
+        if: inputs.cohort == 'mixed'
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build pinned Go History and shard coverage checker
+        if: inputs.cohort == 'mixed'
+        run: |
+          binaries="$RUNNER_TEMP/local-history-bin/release"
+          test "$(git -C go rev-parse HEAD)" = "$(cat out/go-head.txt)"
+          status=0
+          (cd go && go build -trimpath -p 2 -ldflags='-s -w' -o "$binaries/cadence-go-server" ./cmd/server) \
+            > out/go-history-build.log 2>&1 || status=$?
+          echo "$status" > out/go-history-build.exit
+          tail -30 out/go-history-build.log
+          test "$status" = 0
+          sha256sum "$binaries/cadence-go-server" > out/go-history-built.sha256
+          checker="$GITHUB_WORKSPACE/evals/benchmark/paired/isolated-executor-shards.go"
+          test -z "$(gofmt -l "$checker")"
+          status=0
+          (cd go && go build -trimpath -p 2 -o "$binaries/isolated-executor-shards" "$checker") \
+            > out/go-coverage-build.log 2>&1 || status=$?
+          echo "$status" > out/go-coverage-build.exit
+          tail -30 out/go-coverage-build.log
+          test "$status" = 0
       - name: Run matched cells
         env:
           SHAPE: ${{ matrix.shape }}
