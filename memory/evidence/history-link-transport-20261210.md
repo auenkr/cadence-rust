@@ -114,3 +114,24 @@ python3 memory/evidence/history-link-transport-summarize.py \
 The first retry [48550031018](https://github.com/auenkr/cadence-rust/actions/runs/48550031018) reproduced the same `tshark` path-permission error at `6df1954d6b78d829fcbb608aa4991a5ad35da3f8`, despite pre-creating the capture as the runner. Its first SDK cell completed 6,000 workflows at 159.53 workflows/s with zero errors. All four running binary hashes matched the first profile attempt. The main ZIP (artifact `16411881099`) matched its published SHA-256 `a111103e869027bedaaced325f7701039e24d52ba410ae1cb5972a50bc89315f`. These first cells ran on separate runners and provide no paired performance estimate.
 
 [Run 48559793501](https://github.com/auenkr/cadence-rust/actions/runs/48559793501) retries the same stock Rust tree and workload at `3fc777c3d8653c40eec33a2e7bcc17eb884d724e`. The observer streams the private capture to `tshark` on stdin after SDK measurement. It checks the reader and decoder separately. The hosted job passed its loopback capture and decoder preflight before the release build. Use this source SHA for `$STOCK_PROFILE_REF` when replaying the profile recipe.
+
+### Stock three-role attribution
+
+[Run 48559793501](https://github.com/auenkr/cadence-rust/actions/runs/48559793501) completed all 24,000 SDK workflows at `3fc777c3d8653c40eec33a2e7bcc17eb884d724e`. Artifact `16418330253` matched its published ZIP SHA-256 `824b2ff9ff6c8e04bab1f243fc59f30cbe280d4da1ecd6ee28ec10fa4e6c1ab8`. The Intel Xeon 6975P-C runner used two service CPUs, no quota throttling or OOM, and the same SDK driver hash as the release comparison. Both arms ran identical, symbolized binaries. The per-cell executable hashes were checked against the image manifest and running role arguments. Frontend and Matching used `dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d`, History used `4df1e46ac39dccaef4ab0182a4fd748debc44ae46e552de102d873ce14657703`, and Worker used `a25997ca6a0469be8ad3c3a1bbc8ac10a49bb29640d6b57296fdbea639d6a449`. Both SQLite stores reported WAL at schema 0.1 in every cell.
+
+Enabling the three CPU-clock recorders reduced median throughput by 5.49% and increased median measured cluster CPU per workflow by 5.49% across the two pairs. Those deltas measure the profiler's perturbation with the wire observer present in both arms. The full release comparison used neither recorder.
+
+| Role | Profiled cgroup CPU-ms/workflow | History-specific transport share | HTTP/2 client share | HTTP/2 server share | Socket share |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Frontend | 2.797–2.811 | 2.39–2.60% | 15.75–16.21% | 0.00% | 9.22–9.84% |
+| Matching | 1.673–1.680 | 2.37–2.96% | 13.58–14.28% | 25.05–25.16% | 15.68–15.84% |
+| History | 5.298–5.377 | 6.94–7.00% | 1.51–1.88% | 10.46–11.21% | 4.74–4.96% |
+
+Shares refer to sampled CPU-clock weights. The groups overlap and shared HTTP/2 includes traffic to other services. The observer recorded two Matching `RecordDecisionTaskStarted` request headers per completion, and Frontend sent one `StartWorkflowExecution`, two `RespondDecisionTaskCompleted`, one `RespondActivityTaskCompleted` and roughly one `PollMutableState`. These are decoded header counts within the measurement windows. Both Matching profiles show `tcp_v4_connect` frames. The run's `tcp_connections_opened` field is invalid because it compared the textual `tcp.flags.syn` field to the literal `1`, which missed SYNs emitted in display format. The private raw capture was deleted after reduction.
+
+The validated CPU measurements and original wire summary are preserved in the adjacent directory. [Run 48572268992](https://github.com/auenkr/cadence-rust/actions/runs/48572268992) retries the stock profile at `310236a2d74d88a152536d6a526448c1538a121e` with the same Rust tree. It uses the numeric TCP flag mask to count initial SYNs, deduplicates retransmitted SYNs by stream ID and requires that a real loopback SYN pass the hosted preflight. The counter repair is independent of the release decision.
+
+```bash
+python3 memory/evidence/history-link-transport-summarize.py \
+  memory/evidence/history-link-transport-48559793501 unprofiled profiled
+```

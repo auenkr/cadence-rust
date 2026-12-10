@@ -1,0 +1,172 @@
+{
+  "source": {
+    "head": "3fc777c3d8653c40eec33a2e7bcc17eb884d724e",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "cfe29815aab3dab05b81c2a77f2b0819e584e8b6",
+    "driver_tree": "09f5d4d493bb10f4f57895c66f523b01c67db6af",
+    "go_image": "sha256:fcfeccccf93d3a48e8eef3e24b83ed2fd1f3d94ab260930d1ffa6eacd97ae861",
+    "rust_image": "sha256:c23fc1ba4946cb49b0dc66181f5be26da085639f51d03d5512dfade3d5e0e6f1"
+  },
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 6000,
+    "warmup": 200,
+    "repetitions": 2,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [
+      "frontend",
+      "history",
+      "matching"
+    ],
+    "sql_digest": false,
+    "database": {
+      "sqlite": "bundled SQLite"
+    },
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "unprofiled": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      },
+      "profiled": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "low_end_cpu_sets": {
+      "stack": [
+        0,
+        1
+      ],
+      "sdk_and_sampler": [
+        2,
+        3
+      ]
+    },
+    "cpu_memory_limits": "Two shared CPUs, 896 MiB total, no swap"
+  },
+  "layout": {
+    "unprofiled": {
+      "frontend": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+      "matching": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+      "history": "4df1e46ac39dccaef4ab0182a4fd748debc44ae46e552de102d873ce14657703",
+      "worker": "a25997ca6a0469be8ad3c3a1bbc8ac10a49bb29640d6b57296fdbea639d6a449"
+    },
+    "profiled": {
+      "frontend": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+      "matching": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+      "history": "4df1e46ac39dccaef4ab0182a4fd748debc44ae46e552de102d873ce14657703",
+      "worker": "a25997ca6a0469be8ad3c3a1bbc8ac10a49bb29640d6b57296fdbea639d6a449"
+    }
+  },
+  "wire": {
+    "00-unprofiled-c128": {
+      "frontend": {
+        "client_tcp_segments": 94171,
+        "client_tcp_payload_bytes": 38419240,
+        "StartWorkflowExecution": 6000,
+        "server_tcp_segments": 64517,
+        "server_tcp_payload_bytes": 5317383,
+        "PollMutableState": 6218,
+        "RespondDecisionTaskCompleted": 12000,
+        "RespondActivityTaskCompleted": 6000,
+        "tcp_connections_opened": 0
+      },
+      "matching": {
+        "client_tcp_segments": 158112,
+        "client_tcp_payload_bytes": 8528402,
+        "server_tcp_segments": 121524,
+        "server_tcp_payload_bytes": 4549782,
+        "RecordDecisionTaskStarted": 12000,
+        "RecordActivityTaskStarted": 419,
+        "tcp_connections_opened": 0
+      }
+    },
+    "00-profiled-c128": {
+      "frontend": {
+        "client_tcp_segments": 94618,
+        "client_tcp_payload_bytes": 38436371,
+        "StartWorkflowExecution": 6000,
+        "server_tcp_segments": 65258,
+        "server_tcp_payload_bytes": 5353730,
+        "PollMutableState": 6320,
+        "RespondDecisionTaskCompleted": 12000,
+        "RespondActivityTaskCompleted": 6000,
+        "tcp_connections_opened": 0
+      },
+      "matching": {
+        "client_tcp_segments": 158362,
+        "client_tcp_payload_bytes": 8541650,
+        "server_tcp_segments": 121495,
+        "server_tcp_payload_bytes": 4566204,
+        "RecordDecisionTaskStarted": 12000,
+        "RecordActivityTaskStarted": 433,
+        "tcp_connections_opened": 0
+      }
+    },
+    "01-unprofiled-c128": {
+      "frontend": {
+        "client_tcp_segments": 94411,
+        "client_tcp_payload_bytes": 38427739,
+        "StartWorkflowExecution": 6000,
+        "server_tcp_segments": 64879,
+        "server_tcp_payload_bytes": 5346404,
+        "PollMutableState": 6272,
+        "RespondDecisionTaskCompleted": 12000,
+        "RespondActivityTaskCompleted": 6000,
+        "tcp_connections_opened": 0
+      },
+      "matching": {
+        "client_tcp_segments": 157808,
+        "client_tcp_payload_bytes": 8511504,
+        "server_tcp_segments": 121164,
+        "server_tcp_payload_bytes": 4515434,
+        "RecordDecisionTaskStarted": 12000,
+        "RecordActivityTaskStarted": 394,
+        "tcp_connections_opened": 0
+      }
+    },
+    "01-profiled-c128": {
+      "frontend": {
+        "client_tcp_segments": 94680,
+        "client_tcp_payload_bytes": 38437416,
+        "StartWorkflowExecution": 6000,
+        "server_tcp_segments": 65026,
+        "server_tcp_payload_bytes": 5348825,
+        "PollMutableState": 6320,
+        "RespondDecisionTaskCompleted": 12000,
+        "RespondActivityTaskCompleted": 6000,
+        "tcp_connections_opened": 0
+      },
+      "matching": {
+        "client_tcp_segments": 158390,
+        "client_tcp_payload_bytes": 8556207,
+        "server_tcp_segments": 121566,
+        "server_tcp_payload_bytes": 4589330,
+        "RecordDecisionTaskStarted": 12000,
+        "RecordActivityTaskStarted": 449,
+        "tcp_connections_opened": 0
+      }
+    }
+  }
+}
