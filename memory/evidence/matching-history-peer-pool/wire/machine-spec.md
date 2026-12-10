@@ -7,6 +7,6 @@
 - Kernel: 7.0.0-1024-azure
 - OS: Ubuntu 26.04.1 LTS
 - Runner image: ubuntu26 20261207.23.1; runner name: GitHub Actions 1000012897
-- Database: 
+- Database:
 - Container limits (mem/cpu per service):
 - rust_services: all
