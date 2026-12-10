@@ -1,0 +1,71 @@
+name: Compact SQLite benchmark binary inputs
+
+on:
+  push:
+    branches: [t3/compact-sqlite-benchmark]
+    paths: [.github/workflows/compact-sqlite-benchmark-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-sqlite-benchmark-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: mysql-control
+            source: ee30505d7b9f228f50f60a61c9c4e827b264127d
+          - arm: full-sqlite
+            source: e156f73d5c84c3f1d8559e74a78a666b666710b7
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.source }}
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: docker/setup-buildx-action@v3.10.0
+      - name: Build the standard fat-LTO images' executable inputs
+        env:
+          ARM: ${{ matrix.arm }}
+          RUST_BASE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
+        run: |
+          set -euo pipefail
+          mkdir out
+          git rev-parse HEAD HEAD:rust HEAD:go > out/source.txt
+          sed "s|^FROM rust:1-alpine AS chef$|FROM $RUST_BASE AS chef|" rust/Dockerfile > "$RUNNER_TEMP/Dockerfile"
+          status=0
+          docker buildx build --no-cache --platform linux/amd64 -f "$RUNNER_TEMP/Dockerfile" \
+            --target binaries --build-arg PROFILE=0 --build-arg HEAP_PROFILE=0 \
+            --output "type=local,dest=$RUNNER_TEMP/binaries" . > out/build.log 2>&1 || status=$?
+          echo "$status" > out/build.exit
+          tail -60 out/build.log
+          test "$status" = 0
+
+          cd "$RUNNER_TEMP/binaries"
+          sed 's|  target/|  src/rust/target/|' cadence-server.sha256 | sha256sum -c -
+          if [[ "$ARM" == mysql-control ]]; then
+            diff -u - cadence-server.sha256 <<'HASHES'
+          a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  target/release/cadence-server
+          240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  target/release/cadence-history
+          9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  target/release/cadence-worker
+          HASHES
+          fi
+          cp cadence-server.sha256 rustc-vV.txt jemalloc-defs.h "$GITHUB_WORKSPACE/out/"
+          tar --mtime=@0 --owner=0 --group=0 -cf - src cadence-server.sha256 rustc-vV.txt jemalloc-defs.h |
+            xz -T2 -3 > "$GITHUB_WORKSPACE/out/binaries.tar.xz"
+          cd "$GITHUB_WORKSPACE/out"
+          sha256sum binaries.tar.xz > archive.sha256
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: benchmark-input-${{ matrix.arm }}
+          path: out/
+          retention-days: 3
