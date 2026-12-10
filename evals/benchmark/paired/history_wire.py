@@ -23,6 +23,11 @@ def capture_rows(capture, cpu_prefix, fields):
             raise RuntimeError("tshark could not read and decode the History capture")
 
 
+def starts_connection(flags):
+    # TCP's initial SYN sets SYN (0x02) without ACK (0x10).
+    return int(flags, 16) & 0x12 == 0x02
+
+
 class HistoryWire:
     def __init__(self, identities, prefix, cpu_prefix):
         self.prefix = prefix
@@ -87,10 +92,10 @@ class HistoryWire:
             ends_at = datetime.fromisoformat(Path(end).read_text()).timestamp()
             finished = json.loads(result.read_text())["successful"]
             measurements.append((starts_at, ends_at, finished, defaultdict(Counter), defaultdict(set)))
-        fields = ["frame.time_epoch", "ip.src", "ip.dst", "tcp.stream", "tcp.flags.syn",
+        fields = ["frame.time_epoch", "ip.src", "ip.dst", "tcp.stream", "tcp.flags",
                   "tcp.dstport", "tcp.len", "http2.headers.path"]
         for row in capture_rows(self.capture, self.cpu_prefix, fields):
-            epoch, src, dst, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
+            epoch, src, dst, stream, flags, port, size, methods = row.rstrip("\n").split("\t")
             timestamp = float(epoch)
             for start, end, _, counts, connections in measurements:
                 if not start <= timestamp <= end:
@@ -103,7 +108,7 @@ class HistoryWire:
                     continue
                 counts[role]["client_tcp_segments"] += 1
                 counts[role]["client_tcp_payload_bytes"] += int(size)
-                if syn == "1" and port == "7834":
+                if port == "7834" and starts_connection(flags):
                     connections[role].add(stream)
                 for method in methods.split(","):
                     if method.startswith("/uber.cadence.history.v1.HistoryAPI/"):
