@@ -1066,3 +1066,23 @@ archive matched SHA-256
 `068bb7f7ad6043d3ed383e81f27e2f8cb9f9dc76ceca63748caf27a8abf32e45`.
 [Differential evidence](https://github.com/auenkr/cadence-rust/actions/runs/48628798519/artifacts/16447935186) ·
 [Guarded candidate validation](https://github.com/auenkr/cadence-rust/actions/runs/48628783055)
+
+## History state-copy patch retired after paired release benchmarks
+
+The History-only candidate at `0273d3472` completed 30,400 SDK
+workflows with no errors on one two-CPU runner, with unchanged peers
+and verified process executable hashes before and after each cell.
+Echo throughput fell 10.51% and 6.21%, and p99 rose in both pairs.
+History CPU fell 1.80% and 6.74% on ten-activity workflows, while
+throughput moved in opposite directions. The candidate was removed from
+the branch tip. It passed targeted CI; fresh workspace, reopen,
+SIGKILL and mixed qualification were skipped after the tracking
+benchmark rejected it. The downloaded measurement archive matched
+SHA-256 `1325f6c5b5766d1dd45e7e19e0c9bde22510e52a3f313d286c067260898ab456`.
+[Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48621643044/artifacts/16449169618) ·
+[Retained evidence](https://github.com/auenkr/cadence-rust/blob/5d210b85d/memory/evidence/history-state-materialization-20261210.md)
+
+The follow-up durable I/O evaluation tests individually acknowledged
+data-synchronous writes. It measures whether removing the separate
+flush syscall improves the independent-shard replay enough to warrant a
+runtime follow-up. The failure checks and two-CPU budget still apply.
