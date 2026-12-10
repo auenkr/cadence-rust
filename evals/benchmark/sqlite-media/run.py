@@ -335,12 +335,20 @@ def stop_profiles(cell, processes):
             proc.send_signal(signal.SIGINT)
         exits[name] = proc.wait(timeout=30)
     save(cell.out / "profile-exit.json", exits)
-    if exits.get("perf") == 0:
-        cell.run(["sudo", "-n", "perf", "report", "--stdio", "--header", "--no-children",
-                  "--percent-limit", "0.1", "-s", "pid,dso,symbol", "-i", cell.out / "perf.data"], "perf-self")
-        cell.run(["sudo", "-n", "perf", "report", "--stdio", "--children",
-                  "--percent-limit", "0.8", "-s", "pid,dso,symbol", "-i", cell.out / "perf.data"], "perf-children")
-        (cell.out / "perf.data").unlink()
+    data = cell.out / "perf.data"
+    if not data.exists():
+        return
+    try:
+        if data.stat().st_size > 0:
+            report = ["sudo", "-n", "perf", "report", "--stdio", "-s", "pid,dso,symbol", "-i", data]
+            cell.run(report + ["--header", "--no-children", "--percent-limit", "0.1"], "perf-self", check=False)
+            cell.run(report + ["--children", "--percent-limit", "0.8"], "perf-children", check=False)
+            status = cell.run(["sudo", "-n", "perf", "script", "-i", data,
+                               "-F", "pid,tid,event,ip,sym,dso,period"], "perf-stacks", check=False)
+            if status.returncode == 0:
+                subprocess.run(["gzip", "-n", cell.out / "perf-stacks.log"], check=True)
+    finally:
+        data.unlink()
 
 
 def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
@@ -497,6 +505,7 @@ def main():
                                 cell.recovery(identities, original, 1 if shape == "echo" else 10)
                             summary.append(result)
                             save(args.out / "summary.json", summary)
+                            print(json.dumps(result), flush=True)
                         finally:
                             cell.close()
                             subprocess.run(["sudo", "-n", "rm", "-rf", "--", data], check=True)
