@@ -97,8 +97,11 @@ pub struct PostgresTaskStoreConfig {
     pub encoding: BlobEncoding,
 }
 
+pub(crate) type HistoryStatements = Vec<(&'static str, postgres::Statement)>;
+
 struct IdleConnection {
     client: Client,
+    history_statements: HistoryStatements,
     created_at: Instant,
 }
 
@@ -188,6 +191,7 @@ impl PostgresConnectionPool {
                 return Ok(PostgresLease {
                     pool: self.clone(),
                     client: Some(idle.client),
+                    history_statements: idle.history_statements,
                     created_at: idle.created_at,
                     discard: false,
                 });
@@ -212,6 +216,7 @@ impl PostgresConnectionPool {
                     Ok(client) => Ok(PostgresLease {
                         pool: self.clone(),
                         client: Some(client),
+                        history_statements: Vec::new(),
                         created_at: Instant::now(),
                         discard: false,
                     }),
@@ -255,11 +260,21 @@ impl PostgresConnectionPool {
 pub(crate) struct PostgresLease {
     pool: Arc<PostgresConnectionPool>,
     client: Option<Client>,
+    history_statements: HistoryStatements,
     created_at: Instant,
     discard: bool,
 }
 
 impl PostgresLease {
+    pub(crate) fn history_connection(
+        &mut self,
+    ) -> (&mut Client, &mut HistoryStatements) {
+        (
+            self.client.as_mut().expect("PostgreSQL lease is active"),
+            &mut self.history_statements,
+        )
+    }
+
     fn poison_if_closed(&mut self, error: &postgres::Error) {
         self.discard |= error.is_closed();
     }
@@ -296,6 +311,7 @@ impl Drop for PostgresLease {
         {
             state.idle.push(IdleConnection {
                 client,
+                history_statements: std::mem::take(&mut self.history_statements),
                 created_at: self.created_at,
             });
             drop(state);

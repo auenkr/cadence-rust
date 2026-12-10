@@ -2,9 +2,9 @@
 //! All writes supplied to `transaction` use one connection and one commit.
 use crate::{
     history_contract::PersistenceError,
-    history_sql_queries::Dialect,
+    history_sql_queries::{Dialect, Statement},
     matching_mysql::{MySqlTaskStore, SyncConnectionPool},
-    matching_postgres::{PostgresConnectionPool, PostgresTaskStore},
+    matching_postgres::{HistoryStatements, PostgresConnectionPool, PostgresTaskStore},
 };
 use mysql::prelude::Queryable;
 use std::sync::Arc;
@@ -257,50 +257,78 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
             .collect()
     }
 }
-macro_rules! postgres_sql_tx {
-    ($ty:ty) => {
-        impl SqlTx for $ty {
-            fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
-                let statement = self.prepare(sql).map_err(postgres_error)?;
-                let params = coerce_params(params, statement.params())?;
-                <$ty>::execute(self, &statement, &postgres_params(&params)).map_err(postgres_error)
-            }
-            fn query(
-                &mut self,
-                sql: &str,
-                params: &[Value],
-                columns: &[Column],
-            ) -> Result<Vec<Vec<Value>>, PersistenceError> {
-                let statement = self.prepare(sql).map_err(postgres_error)?;
-                let params = coerce_params(params, statement.params())?;
-                <$ty>::query(self, &statement, &postgres_params(&params))
-                    .map_err(postgres_error)?
-                    .into_iter()
-                    .map(|row| {
-                        columns
-                            .iter()
-                            .enumerate()
-                            .map(|(i, col)| match col {
-                                Column::I32 => row.try_get(i).map(Value::I32).map_err(internal),
-                                Column::I64 => row.try_get(i).map(Value::I64).map_err(internal),
-                                Column::Bytes => row
-                                    .try_get::<_, Option<Vec<u8>>>(i)
-                                    .map(|value| Value::Bytes(value.unwrap_or_default()))
-                                    .map_err(internal),
-                                Column::Text => row.try_get(i).map(Value::Text).map_err(internal),
-                                Column::Timestamp => {
-                                    row.try_get(i).map(Value::Timestamp).map_err(internal)
-                                }
-                            })
-                            .collect()
+// These SQL strings have fixed types and arities. Keep variable-sized batches
+// and other queries outside the connection-local cache.
+const HOT_POSTGRES_SQL: [&str; 5] = [
+    Dialect::Postgres.statement(Statement::InsertHistoryNode),
+    Dialect::Postgres.statement(Statement::LockShard),
+    Dialect::Postgres.statement(Statement::LockCurrentExecution),
+    Dialect::Postgres.statement(Statement::LockExecution),
+    Dialect::Postgres.statement(Statement::UpdateExecution),
+];
+
+struct PostgresTx<'a, C> {
+    client: &'a mut C,
+    statements: &'a mut HistoryStatements,
+}
+
+impl<C: postgres::GenericClient> PostgresTx<'_, C> {
+    fn prepare(&mut self, sql: &str) -> Result<postgres::Statement, PersistenceError> {
+        if let Some((_, statement)) = self.statements.iter().find(|(query, _)| *query == sql) {
+            return Ok(statement.clone());
+        }
+
+        let statement = self.client.prepare(sql).map_err(postgres_error)?;
+        if let Some(&query) = HOT_POSTGRES_SQL.iter().find(|query| **query == sql) {
+            self.statements.push((query, statement.clone()));
+        }
+        Ok(statement)
+    }
+}
+
+impl<C: postgres::GenericClient> SqlTx for PostgresTx<'_, C> {
+    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
+        let statement = self.prepare(sql)?;
+        let params = coerce_params(params, statement.params())?;
+        self.client
+            .execute(&statement, &postgres_params(&params))
+            .map_err(postgres_error)
+    }
+
+    fn query(
+        &mut self,
+        sql: &str,
+        params: &[Value],
+        columns: &[Column],
+    ) -> Result<Vec<Vec<Value>>, PersistenceError> {
+        let statement = self.prepare(sql)?;
+        let params = coerce_params(params, statement.params())?;
+        self.client
+            .query(&statement, &postgres_params(&params))
+            .map_err(postgres_error)?
+            .into_iter()
+            .map(|row| {
+                columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, col)| match col {
+                        Column::I32 => row.try_get(i).map(Value::I32).map_err(internal),
+                        Column::I64 => row.try_get(i).map(Value::I64).map_err(internal),
+                        Column::Bytes => row
+                            .try_get::<_, Option<Vec<u8>>>(i)
+                            .map(|value| Value::Bytes(value.unwrap_or_default()))
+                            .map_err(internal),
+                        Column::Text => row.try_get(i).map(Value::Text).map_err(internal),
+                        Column::Timestamp => {
+                            row.try_get(i).map(Value::Timestamp).map_err(internal)
+                        }
                     })
                     .collect()
-            }
-        }
-    };
+            })
+            .collect()
+    }
 }
-postgres_sql_tx!(postgres::Transaction<'_>);
-postgres_sql_tx!(postgres::Client);
+
 impl SqlBackend {
     pub fn delete_visibility(&self, domain_id: &str, run_id: &str) -> Result<(), PersistenceError> {
         let sql = match self.dialect() {
@@ -408,7 +436,8 @@ impl SqlBackend {
                     let job = job;
                     AssertSend((|| {
                         let mut conn = pool.checkout().map_err(internal)?;
-                        (job.0)(&mut *conn)
+                        let (client, statements) = conn.history_connection();
+                        (job.0)(&mut PostgresTx { client, statements })
                     })())
                 })
                 .0
@@ -465,8 +494,12 @@ impl SqlBackend {
                     let job = job;
                     AssertSend((|| {
                         let mut conn = pool.checkout().map_err(internal)?;
-                        let mut tx = conn.transaction().map_err(postgres_error)?;
-                        let result = (job.0)(&mut tx)?;
+                        let (client, statements) = conn.history_connection();
+                        let mut tx = client.transaction().map_err(postgres_error)?;
+                        let result = (job.0)(&mut PostgresTx {
+                            client: &mut tx,
+                            statements,
+                        })?;
                         tx.commit().map_err(postgres_error)?;
                         Ok(result)
                     })())
