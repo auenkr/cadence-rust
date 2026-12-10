@@ -418,3 +418,12 @@ executables after linking. The tested control and stripped build used
 SDK smoke checks passed. The [ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
 compares equally stripped builds and is running.
 [Size and checksum evidence](evidence/release-footprint-20261210.md)
+
+The [shared executable experiment](https://github.com/auenkr/cadence-rust/actions/runs/48471969341)
+at `676e537e4` keeps the separate History, Frontend, and Matching processes
+and their existing commands. A hard link lets the package share their
+common code and allows the kernel to share executable file pages. The
+Worker stays in a separate executable. The probe measures unique archive
+bytes and exercises both MySQL and DynamoDB Local SDK workflows. Its
+container overlay checks function and does not measure registry transfer
+size. [Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48471968776)
