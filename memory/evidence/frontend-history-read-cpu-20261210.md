@@ -82,3 +82,18 @@ The branch reader accounted for 25.39% and 25.41% of Frontend CPU samples. SQLit
 Run 48526306220 succeeded at `fd5a62c425c6eb883b890fa85f8fc3f899f385b5`. All 128 measured workflows passed. Both arms ran the same symbolized Frontend executable as page 32, with post-measurement gap checks disabled. The downloaded ZIP matched SHA-256 `26d8751f1282714906abd0c0a5a090801fb4f3cd7c21446bd825fdb6bbb14248`. [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48526306220/artifacts/16401761383) · [Verified cells](frontend-history-read-cpu/48526306220-verified-cells.json) · [Folded-stack attribution](frontend-history-read-cpu/history-page1000-profile-48526306220/stacks.txt)
 
 The branch reader accounted for 19.74% and 19.26% of Frontend CPU samples. SQLite row advancement accounted for 4.52% and 4.60% of total samples, other SQL materialization 0.48% and 0.45%, store conversion outside SQL 0.67% and 0.56%, blob decoding 13.93% and 13.39%, and paging outside the selector 0.07% and 0.14%. Recorder-on Frontend CPU per workflow increased 4.31% and 5.45% in the alternating pairs. Full throughput fell 12.77% and 6.75%, middle-half throughput fell 15.59% and 17.78%, and p99 rose 37.44% and 6.53%. The page-size profiles used separate runners, and their figures describe the recorded workloads. Release comparisons measure the optimization without a recorder.
+
+### Release control builds
+
+Both fresh control build artifacts identify commit `27ec956b1e2b367ce7a5d2485420ba727ad3c4b9`. Both downloads matched their published ZIP digest, and extracting the three binaries from each embedded tarball produced identical binary hashes.
+
+| Artifact | ZIP SHA-256 |
+| --- | --- |
+| [Echo control build 16400893001](https://github.com/auenkr/cadence-rust/actions/runs/48525694590/artifacts/16400893001) | `d208cd96f2c4d521da9ee173659b88a46aa7b97dae9b5513e2aa134fd61a97b2` |
+| [Long-history control build 16399339991](https://github.com/auenkr/cadence-rust/actions/runs/48525931335/artifacts/16399339991) | `2e55c75e6b4cb8c54f99a5f5a018157b5f07327c190e2adea9623d465251570d` |
+
+| Control binary | SHA-256 |
+| --- | --- |
+| `cadence-server` (Frontend and Matching) | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` |
+| `cadence-history` | `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132` |
+| `cadence-worker` | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` |
