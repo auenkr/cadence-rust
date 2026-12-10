@@ -8,7 +8,7 @@ The investigation starts from master `872ce1c29a1957a4f62b9d3a4657f054aefa6d05`.
 | --- | --- | --- | --- |
 | Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
 | Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | Success |
-| Stock A/A and kernel observer at SDK concurrency 1 and 128 | `fc634e296` | [48525964117](https://github.com/auenkr/cadence-rust/actions/runs/48525964117) | Queued |
+| Stock A/A and kernel observer at SDK concurrency 1 and 128 | `fc634e296af62152104ee8b4ed7838a92274ebd9` | [48525964117](https://github.com/auenkr/cadence-rust/actions/runs/48525964117) | Success |
 | Initial direct VFS sync probe | `59b5bad5a64b54ca89c80739f94ca6e63739ba66` | [48517948698](https://github.com/auenkr/cadence-rust/actions/runs/48517948698) | Recorded POSIX lock calls. Direct VFS probe missed sync calls. |
 | Superseded kernel observer revisions | `1283de878`, `4445867ae`, `19709a211` | [48519945804](https://github.com/auenkr/cadence-rust/actions/runs/48519945804), [48520097994](https://github.com/auenkr/cadence-rust/actions/runs/48520097994), [48520199669](https://github.com/auenkr/cadence-rust/actions/runs/48520199669) | Superseded before measured results |
 | Earlier recorder dispatches | `07a3ed534`, `d2df43dce` | [48517131143](https://github.com/auenkr/cadence-rust/actions/runs/48517131143), [48517191017](https://github.com/auenkr/cadence-rust/actions/runs/48517191017) | Cancelled before measurements |
@@ -48,6 +48,17 @@ Compared with the adjacent identical executable without tracing, the observer ch
 The History workflow WAL sync intervals summed to about 48% of elapsed wall time in each instrumented cell. Main database-file syncs identify the sync portion of checkpointing. They do not time checkpoint page copying or include checkpoint-related sync on the WAL file itself. Both cells put the History workflow WAL sync p99 in the 1,024–2,048 µs bucket and its main database-file sync p99 in the 4,096–8,192 µs bucket. No sync calls failed. Matching hit `EAGAIN` on 3,417 of 5,723 and 3,619 of 5,972 exclusive WAL write-lock attempts. History hit `EAGAIN` on 1,274 of 86,319 and 1,295 of 86,305. Successful calls, conflicts, and any SQLite retries are distinct. These counts quantify conflict frequency and the Rust BEGIN phase measures the combined elapsed cost.
 
 The submitted archive matched SHA-256 `138431c30a8106fa432bbcacce4df1dd7ddf8ca5559dfcb02fc128c1b0c0dc1f`. The stock and observed arms used Server `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae`, History `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132`, Worker `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7`, and SDK driver `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48521447226/artifacts/16392333889) · [Retained summaries, histograms, and hashes](sqlite-contention-20261210/kernel/)
+
+### Concurrency within one runner
+
+A follow-up on one AMD EPYC 7763 runner measured 1,200 successes per cell with zero SDK errors, for 14,400 across stock, A/A, and the observer. Use the same benchmark inputs with `concurrency=1,128` and `requests=1200`. Each cell runs concurrency 1 and then 128. The shorter high-concurrency window also carries cold-start and preceding-cell effects. The compared images and driver retained the first kernel run's exact executable hashes.
+
+| SDK concurrency | Stock and A/A full workflows/s | Stock and A/A middle-half workflows/s | Stock and A/A p99 ms | History workflow WAL syncs per success | History workflow WAL sync wall ms per success | History / Matching WAL write-lock conflicts per 1,200 successes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 26.52–27.70 | 26.38–27.92 | 102.0–103.7 | 12.125–12.127 | 2.83–2.86 | 0–1 / 0–2 |
+| 128 | 113.29–115.74 | 112.86–117.83 | 1,655.5–2,230.0 | 12.258–12.273 | 4.33–4.52 | 162–180 / 518–622 |
+
+The sync count per completion grew about 1%, while sync wall time per completion grew 53–58%. Scheduling and I/O can both extend the measured syscall interval. History and Matching rarely conflicted at concurrency 1. At 128, the 1,200-request cells reproduced the WAL write-lock conflict pattern from the full-length saturation experiment. The stock stack used 13.76–13.86 CPU s per 1,000 with 211.00–215.65 MiB peak at concurrency 1, and 14.13–14.24 CPU s per 1,000 with 283.27–286.01 MiB peak at 128. The downloaded archive matched SHA-256 `dfeedc79a6ba910af680d5cbfc0393fd276c06248e44a287a68f31d7f879c71a`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48525964117/artifacts/16398317976) · [Retained observations](sqlite-contention-20261210/kernel-concurrency/)
 
 ## Read-routing audit
 
