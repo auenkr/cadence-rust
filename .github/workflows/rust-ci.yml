@@ -110,14 +110,14 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust' && inputs.history_blob_measurement == true
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/history-blob-target
-      EVIDENCE: ${{ runner.temp }}/history-blob-evidence
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Measure paired codec CPU per batch
         working-directory: rust
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/history-blob-target
+          EVIDENCE: ${{ runner.temp }}/history-blob-evidence
         run: |
           mkdir -p "$EVIDENCE"
           git rev-parse HEAD > "$EVIDENCE/head.txt"
@@ -141,7 +141,7 @@ jobs:
         if: always()
         with:
           name: history-blob-measurement
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/history-blob-evidence
           retention-days: 3
   worker-cloud-checkpoint:
     if: github.event_name == 'workflow_dispatch' && (inputs.worker_s3_checkpoint == true || inputs.worker_gcs_checkpoint == true)
