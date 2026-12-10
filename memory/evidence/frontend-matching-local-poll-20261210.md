@@ -90,3 +90,42 @@ It failed the same three MySQL ConfigStore assertions with the same
 server SHA256 and the same database version rows. The transport experiment
 reproduced the existing mixed co-location control result. Both full mixed
 runs remain red on the ConfigStore checks. [Network control artifact](https://github.com/auenkr/cadence-rust/actions/runs/48507051075/artifacts/16385103591)
+
+## Paired SQLite measurements
+
+Run [48504877247](https://github.com/auenkr/cadence-rust/actions/runs/48504877247)
+completed all four workload cells on an AMD EPYC 9V74 runner. Cadence ran on
+CPUs 0–1, and the SDK and sampler ran on CPUs 2–3. The database files were on
+ext4 on the runner's NVMe volume. All 24,000 measured workflows completed with
+zero SDK errors. All four cells recorded the same three running ELF hashes.
+
+| Pair | Transport | Workflows/s | p95 ms | p99 ms | CPU ms/success | Peak cgroup MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Network | 119.88 | 1,985.2 | 2,257.8 | 10.490 | 415.56 |
+| 1 | Local | 138.73 | 1,673.2 | 1,997.1 | 9.832 | 419.67 |
+| 2 | Local | 137.26 | 1,565.0 | 1,821.2 | 9.852 | 410.50 |
+| 2 | Network | 126.57 | 1,863.1 | 2,490.1 | 10.398 | 409.42 |
+
+Local throughput rose 15.72% and 8.45%. CPU per completion fell 6.27% and 5.25%.
+p95 fell 15.72% and 16.00%, and p99 fell 11.55% and 26.86%. The local cells
+used 4.11 and 1.08 MiB more sampled peak cgroup memory. The benchmark
+isolates the transport in one process layout and one workflow shape.
+
+| Executable | SHA256 |
+| --- | --- |
+| Cadence Frontend and Matching | `233408d94f266a5a4ca3aba5b97262f28d9a4d510df8546d1ec3fc8a65258f62` |
+| Cadence History | `b11c955a19cd6c0ae59824d8a0326188a14c9863541fb9adfbe00e4e6f807a08` |
+| Cadence Worker | `d41c244d9288156af1666025334b687df362d98c1b98131a58f8c031d17a7c07` |
+| Go SDK benchmark | `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970` |
+
+The Actions job concluded failure in the recovery phase. The background
+launcher PID belonged to the shell wrapping the recovery SDK worker. Killing
+the wrapper let the worker process the signal before Cadence was killed,
+so the restart lacked a pending signal. The artifact captured both SQLite
+inodes and the live binaries before and after SIGKILL, but the recovery
+assertion correctly failed. The corrected fixture launches the worker with
+`exec`, reaps that process, and confirms the signal left a queued decision
+before killing Cadence. [Verified benchmark ZIP, SHA256 801fcebbcd7050b3d73423bfc9e0d03280a8fba6d9349c1fe388e124f50417a4](https://github.com/auenkr/cadence-rust/actions/runs/48504877247/artifacts/16384719143)
+
+The [repeat and corrected recovery run](https://github.com/auenkr/cadence-rust/actions/runs/48510420510)
+is at `923b42c4c40cf40dd866b06669a8b26cc1d002ea`, with the same Rust tree.
