@@ -301,6 +301,59 @@ async fn local_history_metadata_wire_differential() {
         .unwrap();
         eprintln!("history-metadata deadline_ms={} typed={} admitted_per_arm=1 committed_per_arm=1 after cancellation", duration.as_millis(), timeout.is_some());
     }
+    // A response far over the soft limit can make h2 close the entire
+    // connection. An unrelated mutation then loses its response even though
+    // its detached write continues. The typed call has no socket to close.
+    for typed in [false, true] {
+        let mut client = HistoryApiClient::connect(format!("http://{authority}"))
+            .await
+            .unwrap()
+            .max_encoding_message_size(LIMIT)
+            .max_decoding_message_size(LIMIT);
+        let (admitted, committed) = counts();
+        let mut sibling_client = client.clone();
+        let sibling = tokio::spawn(async move {
+            output(sibling_client.start_workflow_execution(defaults("held")).await)
+        });
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while counts().0 < admitted + 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let huge_status = defaults("error:70000");
+        let failure = output(if typed {
+            let timeout = local.eligible_timeout(huge_status.metadata()).unwrap();
+            local.call(huge_status, LIMIT, timeout).await
+        } else {
+            client.start_workflow_execution(huge_status).await
+        })
+        .unwrap_err();
+
+        if typed {
+            probe.release.notify_one();
+        }
+        let sibling = tokio::time::timeout(Duration::from_secs(1), sibling)
+            .await
+            .expect("the sibling either loses the channel or completes normally")
+            .unwrap();
+        if !typed {
+            probe.release.notify_one();
+        }
+        assert_eq!(sibling.is_ok(), typed, "{sibling:?}");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while counts() != (admitted + 2, committed + 2) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        eprintln!(
+            "history-metadata connection-wide case typed={typed} primary={:?} primary_message={:?} sibling={:?} admitted=2 committed=2",
+            failure.0, failure.1, sibling
+        );
+    }
     drop(registration);
     assert!(LocalHistory::for_peer(&authority, None).is_none());
     assert!(local

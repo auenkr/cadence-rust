@@ -19,6 +19,7 @@ pub struct MockHandler {
 pub struct StartProbe {
     pub admitted: AtomicUsize,
     pub committed: AtomicUsize,
+    pub release: tokio::sync::Notify,
 }
 
 #[async_trait]
@@ -329,6 +330,9 @@ impl Handler for MockHandler {
         if domain == "slow" {
             assert!(crate::min_timeout::CALL_DEADLINE.try_with(|_| ()).is_ok());
             tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        }
+        if domain == "held" {
+            probe.release.notified().await;
         }
         probe.committed.fetch_add(1, Ordering::SeqCst);
         if let Some(size) = domain.strip_prefix("error:") {

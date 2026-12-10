@@ -45,9 +45,9 @@ func main() {
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
 	probes := []struct {
-		name    string
-		ttl     time.Duration
-		opts    []yarpc.CallOption
+		name string
+		ttl  time.Duration
+		opts []yarpc.CallOption
 	}{
 		{"defaults", 5 * time.Second, nil},
 		{"known-small", 5 * time.Second, []yarpc.CallOption{yarpc.WithHeader("cadence-client-name", "uber-go")}},
