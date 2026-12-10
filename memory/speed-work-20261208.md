@@ -837,7 +837,37 @@ Matching-to-History channel reuse at `abd777def` saved CPU in each of
 four alternating pairs with 48,000 successful echoes. Median Matching
 CPU per workflow fell 22.83% and stack CPU fell 7.00%. Full throughput
 fell and p99 rose in three pairs. The candidate was archived for its
-inconsistent workflow-level results. The separate stock wire and
-three-role CPU attribution run is still in progress.
+inconsistent workflow-level results. The corrected stock wire profile
+counted 2.065–2.082 new Matching-to-History TCP streams per completion
+across 24,000 successful SDK workflows. The stream counts matched the
+sum of decision-start and activity-start request headers in each cell.
+The mixed Go History churn gate passed all 312 checks, with 1,373
+workflows completed during churn.
 [Verified paired benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48536270990/artifacts/16410289849) ·
-[Stock transport profile](https://github.com/auenkr/cadence-rust/actions/runs/48559793501)
+[Verified corrected wire artifact](https://github.com/auenkr/cadence-rust/actions/runs/48572268992/artifacts/16424921592) ·
+[Exact hashes and reproduction](https://github.com/auenkr/cadence-rust/blob/1488a6744/memory/evidence/history-link-transport-20261210.md)
+
+The dedicated History SQLite executor moved selected mutable-state
+reads off Tokio workers and reduced measured Tokio core transfers
+14.5–17.2%. The unprofiled release comparison completed 48,000
+echoes and 6,000 ten-activity workflows with zero errors. Median
+paired full throughput rose 0.50% and 0.07%, respectively. Median p99
+rose 4.92% and 1.77%. The 89-minute job limit left two complete
+activity pairs, with the partial third pair excluded. Fresh workspace
+Clippy and tests, same-file SIGKILL recovery, v0.5.0 SQLite reopen,
+and mixed Go History restart qualification passed. The experiment
+restored the starting Rust tree after the benchmark.
+[Verified benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48567706330/artifacts/16425181276) ·
+[Exact hashes and reproduction](https://github.com/auenkr/cadence-rust/blob/f2876bdc61222c31a7d22d2ed1a80f3e3bc7a333/memory/evidence/history-sqlite-executor-20261210.md)
+
+The next runtime experiment tests whether giving Matching's durable
+task-list transactions an independent SQLite WAL reduces contention
+with History. The prior shared-file capture recorded WAL write-lock
+conflicts on roughly 60% of Matching's attempts at saturation. A
+separate benchmark lane tests the load generator. Its measured
+1.609–1.616 CPU-ms per workflow projects a ceiling of about 1,240
+workflows/s on two dedicated client CPUs. Certification of 3,899
+workflows/s needs confirmed client headroom while preserving the
+public SDK calls and reserving the same two CPUs for Cadence.
+[SQLite contention](evidence/sqlite-contention-20261210.md) ·
+[SDK capacity and target](evidence/low-end-sqlite-capacity-20261210.md)
