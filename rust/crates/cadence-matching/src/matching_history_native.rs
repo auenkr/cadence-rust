@@ -11,7 +11,8 @@ use super::{HistoryConnection, MatchingHistoryClient};
 use cadence_api::tasktoken::{JsonTaskTokenSerializer, TaskTokenBytes};
 use cadence_common::go_string::GoString;
 use cadence_persistence::matching_native_task_store::AllocatedTaskBytes;
-use cadence_proto::native as n;
+use cadence_proto::{history as h, native as n};
+use cadence_service_core::local_history::{LocalHistory, Method};
 use tonic::{codegen::http::uri::PathAndQuery, transport::Channel, Request, Status};
 use uuid::Uuid;
 
@@ -51,6 +52,61 @@ where
     )
     .await
     .map(tonic::Response::into_inner)
+}
+
+async fn local_or_native_unary<Native, Wire>(
+    local: &LocalHistory,
+    peer: &str,
+    client_limit: usize,
+    path: &'static str,
+    request: Request<Native>,
+) -> Result<<Wire::Reply as IntoNative>::Native, Status>
+where
+    Native: prost::Message + Clone + TryInto<Wire> + Send + 'static,
+    Wire: Method,
+    Wire::Reply: IntoNative,
+    <Wire::Reply as IntoNative>::Native: prost::Message + Default + Send + 'static,
+{
+    // Native Matching preserves arbitrary Go strings. Only valid UTF-8 can
+    // be handed directly to History's public protobuf API.
+    if let Ok(payload) = request.get_ref().clone().try_into() {
+        if local.accepts(&payload, client_limit) {
+            let (metadata, extensions, _) = request.into_parts();
+            return local
+                .call(
+                    Request::from_parts(metadata, extensions, payload),
+                    client_limit,
+                    None,
+                )
+                .await
+                .map(|response| response.into_inner().into_native());
+        }
+    }
+    let channel = crate::grpc_tls::endpoint_channel(peer, None).map_err(|error| {
+        Status::unavailable(format!("Invalid resolved History endpoint: {error}"))
+    })?;
+    native_unary(channel, client_limit, path, request).await
+}
+
+trait IntoNative {
+    type Native;
+    fn into_native(self) -> Self::Native;
+}
+
+impl IntoNative for h::RecordDecisionTaskStartedResponse {
+    type Native = n::history::RecordDecisionTaskStartedResponse;
+
+    fn into_native(self) -> Self::Native {
+        self.into()
+    }
+}
+
+impl IntoNative for h::RecordActivityTaskStartedResponse {
+    type Native = n::history::RecordActivityTaskStartedResponse;
+
+    fn into_native(self) -> Self::Native {
+        self.into()
+    }
 }
 
 fn execution(task: &AllocatedTaskBytes) -> Result<n::api::WorkflowExecution, Status> {
@@ -209,6 +265,9 @@ impl MatchingHistoryClient {
                                 .await
                                 .map(|_| ())
                             }
+                            HistoryConnection::Local(..) => {
+                                unreachable!("only native task starts use local History")
+                            }
                             HistoryConnection::Tchannel(_, _) => Err(Status::unimplemented(
                                 "RecordSemaphoreAcquired requires the History gRPC API",
                             )),
@@ -262,10 +321,12 @@ impl MatchingHistoryClient {
             poll_request: Some(poll),
         };
         let max = self.max_message_size;
+        let mut client = self.clone();
+        client.allow_local_task_starts = true;
         let started = self
             .instrument_history(
                 "RecordDecisionTaskStarted",
-                self.retry_record_started(
+                client.retry_record_started(
                     payload,
                     self.record_started_operation_timeout_bytes(domain_id),
                     caller_deadline,
@@ -275,6 +336,16 @@ impl MatchingHistoryClient {
                             HistoryConnection::Grpc(_, channel) => {
                                 native_unary::<_, n::history::RecordDecisionTaskStartedResponse>(
                                     channel,
+                                    max,
+                                    RECORD_DECISION_TASK_STARTED,
+                                    request,
+                                )
+                                .await
+                            }
+                            HistoryConnection::Local(local, peer) => {
+                                local_or_native_unary::<_, h::RecordDecisionTaskStartedRequest>(
+                                    local,
+                                    &peer,
                                     max,
                                     RECORD_DECISION_TASK_STARTED,
                                     request,
@@ -322,10 +393,12 @@ impl MatchingHistoryClient {
             poll_request: Some(poll),
         };
         let max = self.max_message_size;
+        let mut client = self.clone();
+        client.allow_local_task_starts = true;
         let started = self
             .instrument_history(
                 "RecordActivityTaskStarted",
-                self.retry_record_started(
+                client.retry_record_started(
                     payload,
                     self.record_started_operation_timeout_bytes(domain_id),
                     caller_deadline,
@@ -335,6 +408,16 @@ impl MatchingHistoryClient {
                             HistoryConnection::Grpc(_, channel) => {
                                 native_unary::<_, n::history::RecordActivityTaskStartedResponse>(
                                     channel,
+                                    max,
+                                    RECORD_ACTIVITY_TASK_STARTED,
+                                    request,
+                                )
+                                .await
+                            }
+                            HistoryConnection::Local(local, peer) => {
+                                local_or_native_unary::<_, h::RecordActivityTaskStartedRequest>(
+                                    local,
+                                    &peer,
                                     max,
                                     RECORD_ACTIVITY_TASK_STARTED,
                                     request,
@@ -394,6 +477,9 @@ impl MatchingHistoryClient {
                                 )
                                 .await
                                 .map(|_| ())
+                            }
+                            HistoryConnection::Local(..) => {
+                                unreachable!("only native task starts use local History")
                             }
                             HistoryConnection::Tchannel(client, timeout) => {
                                 client
@@ -472,6 +558,9 @@ impl MatchingHistoryClient {
                             )
                             .await
                         }
+                        HistoryConnection::Local(..) => {
+                            unreachable!("only native task starts use local History")
+                        }
                         HistoryConnection::Tchannel(client, timeout) => {
                             client
                                 .describe_workflow_execution_native(request.get_ref(), timeout)
@@ -522,6 +611,9 @@ impl MatchingHistoryClient {
                                 request,
                             )
                             .await
+                        }
+                        HistoryConnection::Local(..) => {
+                            unreachable!("only native task starts use local History")
                         }
                         HistoryConnection::Tchannel(client, timeout) => {
                             client

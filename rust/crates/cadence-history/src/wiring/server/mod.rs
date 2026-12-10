@@ -73,7 +73,7 @@ pub struct HistoryServer;
 pub struct RunningServer {
     pub thrift_addr: SocketAddr,
     pub grpc_addr: SocketAddr,
-    handler: Arc<dyn Handler>,
+    pub(crate) state: ServerState,
     grace: Duration,
     stop: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
@@ -110,7 +110,7 @@ impl HistoryServer {
         let t1 = tokio::spawn(tchannel::serve(thrift, state.clone(), rx.clone()));
         let t2 = tokio::spawn(grpc::serve(
             grpc_listener,
-            state,
+            state.clone(),
             rx,
             cfg.grpc_tls.clone(),
             cfg.grpc_tls_custom.clone(),
@@ -118,7 +118,7 @@ impl HistoryServer {
         Ok(RunningServer {
             thrift_addr,
             grpc_addr,
-            handler,
+            state,
             grace: cfg.shutdown_grace,
             stop,
             tasks: vec![t1, t2],
@@ -129,7 +129,7 @@ impl HistoryServer {
 impl RunningServer {
     /// Graceful shutdown: handler.prepare_to_stop, stop listeners, handler.stop.
     pub async fn shutdown(self) {
-        let _ = self.handler.prepare_to_stop(self.grace).await;
+        let _ = self.state.handler.prepare_to_stop(self.grace).await;
         self.stop_now().await;
     }
 
@@ -140,7 +140,7 @@ impl RunningServer {
         for t in self.tasks {
             let _ = tokio::time::timeout(self.grace, t).await;
         }
-        self.handler.stop();
+        self.state.handler.stop();
     }
 }
 

@@ -205,6 +205,14 @@ impl Service {
         Ok(())
     }
 
+    pub(crate) fn grpc_handler(&self) -> Option<crate::wiring::server::grpc::GrpcHistory> {
+        self.server.lock().unwrap().as_ref().map(|running| {
+            crate::wiring::server::grpc::GrpcHistory {
+                state: running.state.clone(),
+            }
+        })
+    }
+
     /// Go `<-s.stopC`.
     pub async fn wait_stopped(&self) {
         if self.status.load(Ordering::SeqCst) == STATUS_STOPPED {
