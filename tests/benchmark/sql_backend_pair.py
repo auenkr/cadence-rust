@@ -64,8 +64,8 @@ SETTINGS = {
     ),
     "postgres": (
         "SELECT current_setting('fsync'), current_setting('synchronous_commit'), "
-        "current_setting('full_page_writes'); "
-        "SELECT version(), current_setting('default_transaction_isolation'), "
+        "current_setting('full_page_writes'), "
+        "version(), current_setting('default_transaction_isolation'), "
         "current_setting('max_connections'), current_setting('wal_level'), "
         "current_setting('synchronous_standby_names'), current_setting('commit_delay'), "
         "current_setting('commit_siblings'), current_setting('shared_buffers');",
@@ -116,7 +116,8 @@ def check_runtime(out, backend, db, identities, tag, run):
 
     query, expected = SETTINGS[backend]
     run(sql_command(backend, db["Id"], "cadence", query), f"durability-{tag}")
-    if (out / f"durability-{tag}.log").read_text().splitlines()[0] != expected:
+    results = (out / f"durability-{tag}.log").read_text().splitlines()
+    if not results or results[0].split("\t")[:3] != expected.split("\t"):
         raise RuntimeError(f"{tag} unexpected database durability settings")
     for name, version in (("cadence", "0.8"), ("cadence_visibility", "0.9" if backend == "postgres" else "0.8")):
         run(sql_command(backend, db["Id"], name,

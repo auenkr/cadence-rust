@@ -31,3 +31,15 @@ The cgroup collector snapshots cumulative CPU counters around the SDK's measurem
 At fixed per-completion CPU cost, divide each service's CPU quota by its measured CPU-seconds per success to estimate a conditional rate. The four-vCPU shared host provides a separate conditional bound using the sum of measured component costs. Both calculations depend on this workload's workload mix, queue behavior, driver paths, and runtime settings. The backend arms include their ordinary background traffic and can differ in the fraction of tasks that take the fast path through Matching.
 
 At 02:19 UTC, the paired run had completed benchmark tooling validation and the Go base image and was building the shared optimized Rust image. Workspace formatting and Clippy completed successfully and the workspace test step was still running.
+
+## PostgreSQL preflight retry
+
+Run 48450900247 completed the MySQL preflight and stopped before the
+PostgreSQL SDK warmup. The PostgreSQL client emitted only the last result
+set from two SELECT statements passed in one `psql -c` argument. The
+raw log began with PostgreSQL version and other context, so the verifier
+never observed the three durability fields. This was a missing
+measurement. The retry uses a single result row with those fields first,
+then the same contextual settings. The verifier still requires all
+three values to be `on`. No runtime or durability settings changed.
+[Failed run](https://github.com/auenkr/cadence-rust/actions/runs/48450900247)
