@@ -113,6 +113,12 @@ def sqlite_environment(root, out, env, cpus, data, tag, run):
             f"sqlite-schema-{tag}-{store}")
     template_path = "/etc/cadence/config_template.yaml"
     base = (root / "go/docker/config_template.yaml").read_text()
+    # The compact SQLite package rejects the template's unconditional Kafka config.
+    before_kafka, kafka, kafka_config = base.partition("\nkafka:\n")
+    _, public_client, after_kafka = kafka_config.partition("\npublicClient:\n")
+    if not kafka or not public_client:
+        raise RuntimeError("cannot locate the stock Kafka section in the SQLite benchmark template")
+    base = before_kafka + public_client + after_kafka
     before, _, remainder = base.partition("\npersistence:\n")
     _, boundary, after = remainder.partition("\nringpop:\n")
     if not boundary:
