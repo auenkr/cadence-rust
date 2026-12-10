@@ -48,3 +48,7 @@ To reproduce, use a scratch branch at the corresponding recorded workflow SHA. F
 ### SQLite recovery result
 
 Run 48525931617 succeeded at `8c239126bee2ee3b115ef630d554380f1f9d6495`. The runner queued a Go SDK workflow signal against the v0.5.0 baseline, reopened both original SQLite database inodes with the candidate services, observed a new completed decision in the same run, and confirmed the SDK samples. Both the restart and sample exit files contain zero. The fresh candidate Frontend executable SHA-256 is `b746fd15a1d996aa965b0e3e8617ff383ef63519e8b9db9f829742dc1d097f69`. The downloaded artifact matched GitHub's digest `5a0a727ff93cd1a03a762cd9e54b3729571923d36ea9ea4445c8b743d5bff66b`. [Recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525931617/artifacts/16396441559)
+
+### Mixed Go peers result
+
+Run 48525693648 passed all 299 steps on MySQL at candidate `a8e52be70d6f8a610d187a7b2b3315c5ab3a50be`. The service inventory confirms Rust Frontend with Go History, Matching, and Worker. The raw-capable and decoded-history client steps passed, along with SDK signal and completion after the Frontend restart. The built and running Rust Frontend digests both read `67debe2fe35257406cdb223d69bfdd15320930448048bbd5018c5b4bc53502e5`. The downloaded artifact matched GitHub's digest `69b3780765081e8a38ad3a64b200806bdd18b3e2559483ab399e06375a7eddda`. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525693648/artifacts/16398156482)
