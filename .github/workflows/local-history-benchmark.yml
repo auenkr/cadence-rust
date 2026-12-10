@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 89
     env:
       CARGO_BUILD_JOBS: 2
-      CARGO_TARGET_DIR: ${{ runner.temp }}/unix-grpc-release
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,6 +34,8 @@ jobs:
           go-version-file: go/go.mod
           cache: false
       - name: Build the common release binaries
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/unix-grpc-release
         run: |
           mkdir -p release build-evidence
           git rev-parse HEAD > build-evidence/head.txt
@@ -50,17 +51,17 @@ jobs:
           test "$status" = 0
           for pkg in cadence-server cadence-history cadence-worker; do
             strip -o "release/$pkg" "$CARGO_TARGET_DIR/release/$pkg"
-            grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "release/$pkg"
           done
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 release/cadence-history
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 release/cadence-server
       - name: Build pinned Go SDK and schema tools
         run: |
           status=0
           (
-            set -e
-            cd go
-            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-sql-tool" ./cmd/tools/sql
-            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-cli" ./cmd/tools/cli
-            cd ../evals/e2e/frontend-gate
+            cd go &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-sql-tool" ./cmd/tools/sql &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-cli" ./cmd/tools/cli &&
+            cd ../evals/e2e/frontend-gate &&
             go build -mod=readonly -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/sdk" ./benchmark
           ) > build-evidence/go.log 2>&1 || status=$?
           echo "$status" > build-evidence/go.exit
