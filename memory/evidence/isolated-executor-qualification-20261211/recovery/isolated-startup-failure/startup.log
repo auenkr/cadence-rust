@@ -1,0 +1,46 @@
+Cadence internal history gRPC listening on 127.0.0.1:7834
+Cadence internal history Thrift/TChannel listening on 127.0.0.1:7934
+Matching startup stage: Ringpop provider lifecycle lock begin
+Matching startup stage: Ringpop provider lifecycle lock acquired
+Matching startup stage: Ringpop ready
+Matching startup stage: Ringpop membership monitor started
+Matching startup stage: Ringpop healer started
+Matching startup stage: Ringpop labels publication begin
+Matching startup stage: Ringpop labels publication complete
+Matching startup stage: Ringpop provider snapshot publication begin
+Matching startup stage: Ringpop provider snapshot publication complete
+Matching startup stage: Ringpop provider lifecycle started
+starting matching (api v1-thrift)
+dynamic config float read failed (value was missing or invalid); using default
+starting frontend (api v1-thrift)
+cadence-server running on 0.0.0.0:8080: frontend
+Cadence gRPC frontend listening on 127.0.0.1:7833
+Cadence TChannel frontend listening on 127.0.0.1:7933
+Matching startup: opening configured stores
+Matching startup: configured stores opened
+Matching startup: opening admission
+Matching startup stage: admission opened
+Cadence frontend outbound transport to History/Matching: Grpc (system.enableGRPCOutbound)
+Matching startup stage: Ringpop provider lifecycle lock begin
+Matching startup stage: Ringpop provider lifecycle lock acquired
+Matching Ringpop JOIN attempt 1 started: targets=["127.0.0.1:7934"]
+Matching Ringpop JOIN attempt 1 completed: successes=["127.0.0.1:7934"] failures=[]
+Matching startup stage: Ringpop ready
+Matching startup stage: Ringpop membership monitor started
+Matching startup stage: Ringpop healer started
+Matching startup stage: Ringpop labels publication begin
+Matching startup stage: Ringpop labels publication complete
+Matching startup stage: Ringpop provider snapshot publication begin
+Matching startup stage: Ringpop provider snapshot publication complete
+Matching startup stage: Ringpop provider lifecycle started
+Matching Ringpop received PING #1 from 127.0.0.1:7933; accepted_changes=["127.0.0.1:7933:alive"]; members=["127.0.0.1:7933:alive", "127.0.0.1:7934:alive"]
+Matching Ringpop received PING #2 from 127.0.0.1:7933; accepted_changes=["127.0.0.1:7933:faulty"]; members=["127.0.0.1:7933:faulty", "127.0.0.1:7934:alive"]
+shutting down
+2026-12-10T21:14:01.755458Z  INFO cadence_history::launcher: History shutdown: stopping service
+2026-12-10T21:14:01.758315Z  INFO cadence_history::launcher: History shutdown: stopping task processor
+2026-12-10T21:14:01.758605Z  INFO cadence_history::launcher: History shutdown: stopping membership
+2026-12-10T21:14:01.758643Z  INFO cadence_history::launcher: History shutdown complete
+Error: Matching failed
+
+Caused by:
+    Address already in use (os error 98)
