@@ -398,7 +398,7 @@ jobs:
           sudo apt-get install -y -q bpftrace
           sudo bpftrace --info > out/sqlite-kernel-bpftrace.txt
           sed 's/__TARGETS__/pid == 1/g' evals/benchmark/sqlite-contention/kernel.bt > "$RUNNER_TEMP/sqlite-kernel-check.bt"
-          sudo bpftrace -d "$RUNNER_TEMP/sqlite-kernel-check.bt" > out/sqlite-kernel-compile.log 2>&1 || {
+          sudo bpftrace --dry-run "$RUNNER_TEMP/sqlite-kernel-check.bt" > out/sqlite-kernel-compile.log 2>&1 || {
             tail -60 out/sqlite-kernel-compile.log
             exit 1
           }
