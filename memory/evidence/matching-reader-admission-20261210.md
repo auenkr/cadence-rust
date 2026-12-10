@@ -24,6 +24,8 @@ At candidate head `f1194c5315a4df1682d3d6633170afce2d18d1ff`, use `trace_decisio
 | [48531234647](https://github.com/auenkr/cadence-rust/actions/runs/48531234647) | `f1194c531` | Matching-only echo A/B, four alternating pairs |
 | [48531234425](https://github.com/auenkr/cadence-rust/actions/runs/48531234425) | `f1194c531` | Matching-only activities A/B, two alternating pairs |
 | [48531234629](https://github.com/auenkr/cadence-rust/actions/runs/48531234629) | `f1194c531` | Fresh uncached workspace Clippy then workspace tests |
-| [48531234211](https://github.com/auenkr/cadence-rust/actions/runs/48531234211) | `f1194c531` | SQLite Rust Matching with Go Frontend, History and Worker, SDK compatibility and persistent activity backlog after SIGKILL |
+| [48531234211](https://github.com/auenkr/cadence-rust/actions/runs/48531234211) | `f1194c531` | The Go SDK resumed the pre-restart workflow and activity. The extra three-partition probe failed during owner lookup because the lane omitted `--probe-list-partitions`, which installs the fixture-scoped partition settings. |
+
+The first mixed run launched standalone Matching SHA-256 `98494f4702f4724903db6cfa6ff78c79961addab2d60a99f97bd2ebbd67c2fa0`. Its SDK log and topology record show the pre-restart workflow/activity completed with the original Go peers and no Go Matching. The three-partition test stopped before the kill because both members' listings lacked child partition 1. The retry supplies the same fixture flag used by the existing PostgreSQL and MySQL probes.
 
 The candidate remains experimental until the pairs show replicated Matching CPU savings without a systematic throughput, latency, memory, or correctness regression. CI formatting, fresh Clippy and workspace tests, the mixed Go SDK, and durable restart must all pass. The mixed gate records the standalone Matching binary SHA-256 independently of the benchmark server role executable.

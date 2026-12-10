@@ -113,7 +113,7 @@ jobs:
             command=(python3 evals/e2e/matching/run-go-service-baseline.py --rust-services matching
               --rust-production-binary "$CARGO_TARGET_DIR/debug/cadence-matching"
               --artifacts-dir out/gate/run --evidence-dir out/gate/evidence
-              "${common[@]}" --probe-durable-restart)
+              "${common[@]}" --probe-list-partitions --probe-durable-restart)
             printf '%q ' "${command[@]}" > out/command.txt
             "${command[@]}" > out/gate.log 2>&1
             result=$?
