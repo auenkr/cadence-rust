@@ -74,6 +74,7 @@ pub struct QueueBase {
     /// Set by `new_cached_queue`; replaces Go's wrapping of `updateQueueStateFn`.
     read_level_listener: StdMutex<Option<Arc<dyn CachedQueueReader>>>,
     pub virtual_queue_manager: Arc<dyn VirtualQueueManager>,
+    reuse_transfer_slice: bool,
     state: Mutex<BaseState>,
     alert_tx: mpsc::Sender<Alert>,
     alert_rx: StdMutex<Option<mpsc::Receiver<Alert>>>,
@@ -215,6 +216,8 @@ pub fn new_queue_base(
         update_queue_state_timer: StdMutex::new(None),
         read_level_listener: StdMutex::new(None),
         virtual_queue_manager,
+        reuse_transfer_slice: category == HistoryTaskCategory::TRANSFER
+            && std::env::var("CADENCE_EXPERIMENT_TRANSFER_REUSE_TAIL").as_deref() == Ok("1"),
         state: Mutex::new(BaseState {
             exclusive_ack_level,
             new_virtual_slice_state: VirtualSliceState {
@@ -302,6 +305,7 @@ impl QueueBase {
             self.shard.wait_for_task_writes().await;
         }
         crate::pump_trace!("q1b_after_gate");
+        let range_id = self.reuse_transfer_slice.then(|| self.shard.get_range_id());
         let mut new_exclusive_max_task_key =
             self.shard.update_if_needed_and_get_queue_max_read_level(
                 self.category,
@@ -322,6 +326,17 @@ impl QueueBase {
         };
         st.new_virtual_slice_state = remaining_virtual_slice_state;
         drop(st);
+
+        if range_id.is_some_and(|range_id| {
+            self.virtual_queue_manager.try_extend_root_slice(
+                &new_virtual_slice_state,
+                self.shard.as_ref(),
+                range_id,
+            )
+        }) {
+            crate::pump_trace!("transfer_tail_extended");
+            return true;
+        }
 
         let new_virtual_slice = new_virtual_slice(
             new_virtual_slice_state.clone(),

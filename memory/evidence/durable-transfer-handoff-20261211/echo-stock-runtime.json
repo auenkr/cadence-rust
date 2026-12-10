@@ -1,0 +1,134 @@
+{
+  "frontend": {
+    "pid": 3295,
+    "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+    "container": "e7a4cae628194ef0db4a241e72e9bea2615f388987386860996e52fa742d62f9",
+    "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+    "args": [
+      "/usr/local/bin/cadence-server-real",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=frontend"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "632 617 259:1 /home/runner/work/_temp/durable-transfer-cbx3h8hq/echo-stock /cadence-data rw,relatime - ext4 /dev/root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-e7a4cae628194ef0db4a241e72e9bea2615f388987386860996e52fa742d62f9.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "201326592",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "19595264"
+  },
+  "history": {
+    "pid": 3096,
+    "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+    "container": "d6efd610270be369dfd730301000cd1201f62aa8a21d0e8307477fe90de0a91c",
+    "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+    "args": [
+      "/usr/local/bin/cadence-history",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=history"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "410 401 259:1 /home/runner/work/_temp/durable-transfer-cbx3h8hq/echo-stock /cadence-data rw,relatime - ext4 /dev/root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-d6efd610270be369dfd730301000cd1201f62aa8a21d0e8307477fe90de0a91c.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "402653184",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "12247040"
+  },
+  "matching": {
+    "pid": 3286,
+    "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+    "container": "d03a9bd10e35cdd8fdd29ed917715cf5f95087f5be083d7aa3b92ffb820e8886",
+    "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+    "args": [
+      "/usr/local/bin/cadence-server-real",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=matching"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "612 603 259:1 /home/runner/work/_temp/durable-transfer-cbx3h8hq/echo-stock /cadence-data rw,relatime - ext4 /dev/root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-d03a9bd10e35cdd8fdd29ed917715cf5f95087f5be083d7aa3b92ffb820e8886.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "201326592",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "12992512"
+  },
+  "worker": {
+    "pid": 3294,
+    "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+    "container": "ed8b97a0b1bb4884298ac6b5305cf2ef29dc20b727f7b3be9f6c035dc1cbb34f",
+    "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+    "args": [
+      "/usr/local/bin/cadence-worker",
+      "--root",
+      "/etc/cadence",
+      "--env",
+      "docker",
+      "--config",
+      "config",
+      "start",
+      "--services=worker"
+    ],
+    "sqlite_wal_default_is_full": true,
+    "mountinfo": "640 621 259:1 /home/runner/work/_temp/durable-transfer-cbx3h8hq/echo-stock /cadence-data rw,relatime - ext4 /dev/root rw,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+    "mount": {
+      "target": "/",
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cgroup": "/sys/fs/cgroup/system.slice/docker-ed8b97a0b1bb4884298ac6b5305cf2ef29dc20b727f7b3be9f6c035dc1cbb34f.scope",
+    "cpuset.cpus.effective": "0-1",
+    "cpu.max": "200000 100000",
+    "memory.max": "134217728",
+    "memory.swap.max": "0",
+    "pids.max": "2048",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "memory.peak": "73150464"
+  }
+}

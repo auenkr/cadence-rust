@@ -34,6 +34,7 @@ pub trait VirtualSlice: Send + Sync {
     fn get_read_level(&self) -> HistoryTaskKey;
     fn clear(&self);
     fn pending_task_stats(&self) -> PendingTaskStats;
+    fn try_extend_unread_range(&self, state: &VirtualSliceState) -> bool;
 
     fn try_split_by_task_key(
         &self,
@@ -60,6 +61,43 @@ struct Inner {
     state: VirtualSliceState,
     pending_task_tracker: Box<dyn PendingTaskTracker>,
     progress: Vec<GetTaskProgress>,
+}
+
+impl Inner {
+    /// The existing merge leaves these progress entries intact when the new interval
+    /// follows them and has no fetched tasks. Keep the same tracker and read requests.
+    fn try_extend_unread_range(&mut self, state: &VirtualSliceState) -> bool {
+        const MAX_PROGRESS_ENTRIES: usize = 64;
+        let start = state.range.inclusive_min_task_key;
+        let end = state.range.exclusive_max_task_key;
+        if !matches!(self.state.predicate, Predicate::Universal)
+            || self.state.predicate != state.predicate
+            || self.state.range.exclusive_max_task_key != start
+            || !start.less(&end)
+            || self.progress.len() >= MAX_PROGRESS_ENTRIES
+        {
+            return false;
+        }
+        // The stock merge rebuilds ranges when progress is paginated, partly
+        // consumed, or overlapping. Use it whenever that can change a request.
+        let mut previous_end = self.state.range.inclusive_min_task_key;
+        for progress in &self.progress {
+            let min = progress.range.inclusive_min_task_key;
+            let max = progress.range.exclusive_max_task_key;
+            if progress.next_page_token.is_some()
+                || progress.next_task_key != min
+                || min.less(&previous_end)
+                || !min.less(&max)
+                || start.less(&max)
+            {
+                return false;
+            }
+            previous_end = max;
+        }
+        self.progress.push(prog(start, end, start));
+        self.state.range.exclusive_max_task_key = end;
+        true
+    }
 }
 
 pub struct VirtualSliceImpl {
@@ -318,6 +356,10 @@ impl VirtualSliceImpl {
 
 #[async_trait]
 impl VirtualSlice for VirtualSliceImpl {
+    fn try_extend_unread_range(&self, state: &VirtualSliceState) -> bool {
+        self.inner.lock().unwrap().try_extend_unread_range(state)
+    }
+
     fn get_state(&self) -> VirtualSliceState {
         self.inner.lock().unwrap().state.clone()
     }
@@ -664,4 +706,76 @@ fn merge_progress_with_different_predicate(
         ),
         left.next_task_key,
     )]
+}
+
+#[cfg(test)]
+mod extend_tests {
+    use super::*;
+
+    fn key(id: i64) -> HistoryTaskKey {
+        HistoryTaskKey::new_immediate(id)
+    }
+
+    fn state(min: i64, max: i64) -> VirtualSliceState {
+        VirtualSliceState {
+            range: Range {
+                inclusive_min_task_key: key(min),
+                exclusive_max_task_key: key(max),
+            },
+            predicate: Predicate::Universal,
+        }
+    }
+
+    #[test]
+    fn transfer_extension_preserves_stock_read_requests() {
+        for progress in [
+            vec![],
+            vec![
+                prog(key(11), key(12), key(11)),
+                prog(key(13), key(14), key(13)),
+            ],
+        ] {
+            let mut tail = Inner {
+                state: state(10, 14),
+                pending_task_tracker: new_pending_task_tracker(),
+                progress,
+            };
+            let next = state(14, 20);
+            let expected = merge_get_task_progress_with_same_predicate(
+                &tail.progress,
+                &initial_progress(&next),
+            );
+
+            assert!(tail.try_extend_unread_range(&next));
+            assert_eq!(tail.state.range, state(10, 20).range);
+            assert_eq!(tail.progress.len(), expected.len());
+            for (actual, expected) in tail.progress.iter().zip(expected) {
+                assert_eq!(actual.range, expected.range);
+                assert_eq!(actual.next_task_key, expected.next_task_key);
+                assert_eq!(actual.next_page_token, expected.next_page_token);
+            }
+        }
+    }
+
+    #[test]
+    fn transfer_extension_falls_back_on_gap_pagination_and_bound() {
+        let mut tail = Inner {
+            state: state(10, 14),
+            pending_task_tracker: new_pending_task_tracker(),
+            progress: vec![prog(key(10), key(14), key(10))],
+        };
+        assert!(!tail.try_extend_unread_range(&state(15, 20)));
+
+        tail.progress[0].next_page_token = Some(vec![3]);
+        assert!(!tail.try_extend_unread_range(&state(14, 20)));
+        assert_eq!(tail.progress[0].next_page_token, Some(vec![3]));
+        assert_eq!(tail.state.range, state(10, 14).range);
+
+        tail.progress = (10..74)
+            .map(|id| prog(key(id), key(id + 1), key(id)))
+            .collect();
+        tail.state = state(10, 74);
+        assert!(!tail.try_extend_unread_range(&state(74, 75)));
+        assert_eq!(tail.progress.len(), 64);
+    }
 }

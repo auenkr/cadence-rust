@@ -30,6 +30,12 @@ pub trait VirtualQueueManager: Daemon {
     async fn virtual_queues(&self) -> HashMap<i64, Arc<dyn VirtualQueue>>;
     async fn get_or_create_virtual_queue(&self, queue_id: i64) -> Arc<dyn VirtualQueue>;
     async fn update_and_get_state(&self) -> HashMap<i64, Vec<VirtualSliceState>>;
+    fn try_extend_root_slice(
+        &self,
+        state: &VirtualSliceState,
+        shard: &dyn ShardContext,
+        range_id: i64,
+    ) -> bool;
     async fn add_new_virtual_slice_to_root_queue(&self, s: Arc<dyn VirtualSlice>);
     async fn get_min_read_level(&self) -> HistoryTaskKey;
 }
@@ -259,6 +265,23 @@ impl VirtualQueueManager for VirtualQueueManagerImpl {
             }
         }
         states
+    }
+
+    fn try_extend_root_slice(
+        &self,
+        state: &VirtualSliceState,
+        shard: &dyn ShardContext,
+        range_id: i64,
+    ) -> bool {
+        if self.time_source.now() > *self.next_force_new_slice_time.lock().unwrap() {
+            return false;
+        }
+        let Ok(queues) = self.virtual_queues.try_read() else {
+            return false;
+        };
+        queues
+            .get(&ROOT_QUEUE_ID)
+            .is_some_and(|queue| queue.try_extend_tail(state, shard, range_id))
     }
 
     async fn add_new_virtual_slice_to_root_queue(&self, s: Arc<dyn VirtualSlice>) {

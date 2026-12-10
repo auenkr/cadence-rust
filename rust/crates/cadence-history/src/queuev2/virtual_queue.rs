@@ -35,6 +35,12 @@ pub trait VirtualQueue: Daemon {
     async fn update_and_get_state(&self) -> Vec<VirtualSliceState>;
     async fn merge_slices(&self, slices: SliceVec);
     async fn merge_with_last_slice(&self, slice: Arc<dyn VirtualSlice>);
+    fn try_extend_tail(
+        &self,
+        state: &VirtualSliceState,
+        shard: &dyn ShardContext,
+        range_id: i64,
+    ) -> bool;
     async fn append_slices(&self, slices: SliceVec);
     async fn iterate_slices(&self, f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) + Send));
     async fn clear_slices(
@@ -254,6 +260,34 @@ impl VirtualQueue for VirtualQueueImpl {
         self.append_or_merge_slice(&mut slices, incoming_slice);
         inner.virtual_slices = slices;
         self.reset_next_read_slice_locked(&mut inner);
+    }
+
+    fn try_extend_tail(
+        &self,
+        state: &VirtualSliceState,
+        shard: &dyn ShardContext,
+        range_id: i64,
+    ) -> bool {
+        let Ok(mut inner) = self.inner.try_lock() else {
+            return false;
+        };
+        if range_id <= 0
+            || shard.get_range_id() != range_id
+            || self.status.load(Ordering::SeqCst) != DAEMON_STATUS_STARTED
+            || self.pause_controller.is_paused()
+            || self.monitor.get_total_pending_task_count()
+                >= (self.queue_options.max_pending_tasks_count)()
+        {
+            return false;
+        }
+        let Some(tail) = inner.virtual_slices.last() else {
+            return false;
+        };
+        if !tail.try_extend_unread_range(state) {
+            return false;
+        }
+        self.reset_next_read_slice_locked(&mut inner);
+        true
     }
 
     async fn append_slices(&self, incoming_slices: SliceVec) {
