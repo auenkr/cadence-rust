@@ -1,0 +1,2 @@
+clippy-test	Select fresh final target	﻿2026-12-10T06:21:57.5617898Z ##[group]Run echo "CARGO_TARGET_DIR=$RUNNER_TEMP/cargo-target-final" >> "$GITHUB_ENV"
+clippy-test	Test	2026-12-10T06:30:58.8441098Z test history_sql_sqlite::tests::cached_statement_rebinds_borrowed_text_and_blob ... ok

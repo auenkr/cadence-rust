@@ -566,8 +566,15 @@ and sampled peak stack memory rose about 2.5 MiB. Rate and p99 stayed
 close at the capped load. In a separate profiled echo pair, History
 CPU per completion fell from 6.664 to 6.332 ms and inclusive SQLite
 prepare and parser stacks fell from about 5.2% to 1.9% of sample weight.
-That profiled pair is attribution evidence. The unprofiled saturation
-comparison remains pending.
+The unprofiled saturation comparison completed 48,000 workflows with
+zero errors and improved full-window throughput in all four alternating
+pairs on an AMD EPYC 7763 runner. Median paired throughput rose 6.82%,
+History CPU per completion fell 7.93%, stack CPU fell 5.23%, and p99
+fell 7.65%. Peak stack memory rose 0.77% on median. Fresh workspace
+CI, same-file SIGKILL recovery, and v0.5.0 SQLite file reopen passed on
+the same Rust tree. Qualification of the smallest opt-in package with
+this change is separate.
+[Saturation cells, recovery, and exact hashes](evidence/low-end-sqlite-adapter-20261210.md) ·
 [Activity benchmark raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509184469/artifacts/16390398337) ·
 [History profile raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977)
 

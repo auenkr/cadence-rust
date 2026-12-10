@@ -1,0 +1,8 @@
+recovery-history-after.txt:20:   4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,
+recovery-history-after.txt:23:   5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+recovery-history-after.txt:28:   7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+recovery-history-after.txt:41:  11  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:9, StartedEventID:10,
+recovery-history-before.txt:20:  4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,
+recovery-history-before.txt:23:  5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+recovery-history-before.txt:28:  7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+8:2026-12-10T06:29:43.621Z	INFO	signalcounter/signal_counter_workflow.go:37	Received signal on channelA.	{"Domain": "cadence-samples", "TaskList": "signal_counter", "WorkerID": "19779@runnervm5g69j@signal_counter@17ad7bb3-bfe1-49a4-af2e-368f2045b22d", "WorkflowType": "main.sampleSignalCounterWorkflow", "WorkflowID": "signal_counter_d92d520c-6097-45a0-9260-588d7881954e", "RunID": "a26e88be-f1ae-4aa4-9845-0e04102eae13", "Counter": 3}

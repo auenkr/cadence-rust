@@ -1,0 +1,96 @@
+[
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 39.756043105,
+    "full_workflows_per_second": 150.92045212229377,
+    "middle_half_workflows_per_second": 146.69449920502967,
+    "latency_ms": {
+      "p50": 997.449351,
+      "p95": 1254.835033,
+      "p99": 1550.5764709999999
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.7994779999999997,
+      "matching": 1.6630394999999998,
+      "history": 6.663680500000001,
+      "worker": 0.016033666666666665,
+      "sdk": 1.5849859999999998
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 398,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 398,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 398,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 167,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 384593920
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 37.31113248,
+    "full_workflows_per_second": 160.80991385657347,
+    "middle_half_workflows_per_second": 158.5402230132682,
+    "latency_ms": {
+      "p50": 959.56932,
+      "p95": 1150.401137,
+      "p99": 1222.671325
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.7895621666666672,
+      "matching": 1.6569289999999999,
+      "history": 6.332114833333333,
+      "worker": 0.014839666666666668,
+      "sdk": 1.5623501666666664
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 374,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 373,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 374,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 163,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 380747776
+  }
+]
