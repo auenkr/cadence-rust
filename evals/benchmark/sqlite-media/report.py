@@ -13,6 +13,13 @@ COUNTER = re.compile(r"^@(calls|elapsed_ns|off_cpu_ns|on_cpu_ns)\[(\d+), ([12])(
 
 def paired(path):
     records = json.loads((path / "summary.json").read_text())
+    for record in records:
+        if "middle_half_wp_s" in record:
+            continue
+        samples = json.loads((path / record["cell"] / "sdk-samples.json").read_text())
+        finishes = sorted(sample["start_unix_nano"] + sample["latency_ms"] * 1e6 for sample in samples)
+        lower, upper = len(finishes) // 4, (len(finishes) * 3) // 4
+        record["middle_half_wp_s"] = (upper - lower) * 1e9 / (finishes[upper] - finishes[lower])
     arms = {record["cell"]: record for record in records}
     pairs = []
     for shape in ("echo", "activities"):
@@ -23,8 +30,7 @@ def paired(path):
                 raise ValueError(f"{shape} pair {pair} has different successful populations")
             record = {"shape": shape, "pair": pair}
             for name in ("wp_s", "middle_half_wp_s", "stack_cpu_ms", "stack_cpu_ceiling_at_observed_cost"):
-                if name in base and name in ram:
-                    record[f"{name}_ratio"] = ram[name] / base[name]
+                record[f"{name}_ratio"] = ram[name] / base[name]
             record["p99_ratio"] = ram["latency_ms"]["p99"] / base["latency_ms"]["p99"]
             record["tmpfs_cpu_budget_multiple"] = ram["stack_cpu_ms"] / BUDGET
             record["tmpfs_peer_cpu_without_history_ms"] = ram["stack_cpu_ms"] - ram["cpu_ms"]["history"]["usage"]

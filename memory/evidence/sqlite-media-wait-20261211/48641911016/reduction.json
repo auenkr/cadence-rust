@@ -1,0 +1,54 @@
+{
+  "target_echo_per_second": 3899,
+  "budget_cpu_ms": 0.5129520389843549,
+  "paired": [
+    {
+      "shape": "echo",
+      "pair": 1,
+      "wp_s_ratio": 1.3493425868381501,
+      "middle_half_wp_s_ratio": 1.314206780767737,
+      "stack_cpu_ms_ratio": 0.8525440138653219,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.1729599689124932,
+      "p99_ratio": 0.8645548940358266,
+      "tmpfs_cpu_budget_multiple": 25.620829696583336,
+      "tmpfs_peer_cpu_without_history_ms": 6.602765166666666,
+      "target_sdk_cores_at_tmpfs_cost": 8.837733333333334
+    },
+    {
+      "shape": "echo",
+      "pair": 2,
+      "wp_s_ratio": 1.3777271561389042,
+      "middle_half_wp_s_ratio": 1.3797029371012277,
+      "stack_cpu_ms_ratio": 0.8238337343418105,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.2138371595075976,
+      "p99_ratio": 0.8077801812447651,
+      "tmpfs_cpu_budget_multiple": 25.24691039791667,
+      "tmpfs_peer_cpu_without_history_ms": 6.4750760000000005,
+      "target_sdk_cores_at_tmpfs_cost": 8.759753333333332
+    },
+    {
+      "shape": "activities",
+      "pair": 1,
+      "wp_s_ratio": 1.1171162460142465,
+      "middle_half_wp_s_ratio": 1.1266634105078999,
+      "stack_cpu_ms_ratio": 1.0344928544923886,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 0.9666572327275148,
+      "p99_ratio": 0.9351195034459369,
+      "tmpfs_cpu_budget_multiple": 143.6774189375,
+      "tmpfs_peer_cpu_without_history_ms": 44.10720944444444,
+      "target_sdk_cores_at_tmpfs_cost": 52.26826111111111
+    },
+    {
+      "shape": "activities",
+      "pair": 2,
+      "wp_s_ratio": 1.2003063303495356,
+      "middle_half_wp_s_ratio": 1.2892178120853313,
+      "stack_cpu_ms_ratio": 0.9566252059034297,
+      "stack_cpu_ceiling_at_observed_cost_ratio": 1.0453414710681885,
+      "p99_ratio": 1.0549565819899918,
+      "tmpfs_cpu_budget_multiple": 133.4198983288889,
+      "tmpfs_peer_cpu_without_history_ms": 42.12268666666667,
+      "target_sdk_cores_at_tmpfs_cost": 48.3476
+    }
+  ]
+}
