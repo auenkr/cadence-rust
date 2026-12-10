@@ -1,0 +1,1 @@
+{"io.cadence.footprint.sdk-smoke-backend":"mysql","io.cadence.persistence.dynamodb":"disabled","org.opencontainers.image.description":"Experimental MySQL-qualified Cadence distribution. DynamoDB support is excluded. Same non-DynamoDB code and features as the full package."}

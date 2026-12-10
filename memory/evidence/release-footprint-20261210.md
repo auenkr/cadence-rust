@@ -61,3 +61,36 @@ The release workspace settings and panic/recovery paths are unchanged.
 - [Same-runner full control vs stripped build, ELF check, Debian CLI probe, Alpine SDK smoke and MySQL A/B/B/A workload](https://github.com/auenkr/cadence-rust/actions/runs/48459743012) at `0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8`.
 - [Fresh uncached workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48459742352) at `0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8`.
 - [Experimental MySQL package with DynamoDB excluded](https://github.com/auenkr/cadence-rust/actions/runs/48460081470) at `418bfe383`. Its build differs from the stripped full package by the existing opt-in DynamoDB feature set and capability metadata. The experimental image stays within the CI job.
+
+## MySQL-qualified prototype
+
+The [separate prototype run](https://github.com/auenkr/cadence-rust/actions/runs/48460081470)
+passed at `418bfe3832cf9743513aa1ecb208f4cd953f46c1`. The image identifies
+itself as MySQL-qualified and declares DynamoDB disabled in its OCI
+metadata. The existing Go SDK completed the packaged MySQL echo workflow
+with zero failures. All four Rust processes were present. Startup RSS
+samples in KiB after domain readiness were 63,168 Frontend, 61,296 Matching,
+50,540 History, and 94,896 Worker.
+
+| Rust executable | Raw bytes | gzip -9 bytes |
+| --- | ---: | ---: |
+| Frontend/Matching | 110,063,736 | 38,983,889 |
+| History | 115,225,816 | 41,207,358 |
+| Worker | 82,822,360 | 30,130,867 |
+
+The three-file Rust tar.gz is **110,322,218 bytes**. The local OCI export
+contains **118,366,293 Rust-only layer bytes** and **97,826,460 Go-tool layer bytes**.
+Every Go executable hash matches the published image. Local OCI exports and
+the registry use different compressions, so the same-profile comparison
+uses the local control and candidate exports.
+
+The Cargo normal-dependency graph found 30 packages exclusive to the
+full build. These include DynamoDB, SSO, SSO OIDC, STS, Smithy, and the
+SigV4 stack. AWS-LC stays in the prototype through shared dependencies.
+The graph establishes which features change and the binary comparison
+measures their combined cost, including codegen changes.
+
+[Exact package data](release-footprint-20261210/mysql-experimental/sizes.json)
+· [Binary hashes](release-footprint-20261210/mysql-experimental/release-binary.sha256)
+· [Capability labels](release-footprint-20261210/mysql-experimental/capabilities.json)
+· [Full-only Cargo packages](release-footprint-20261210/mysql-experimental/full-only.txt)
