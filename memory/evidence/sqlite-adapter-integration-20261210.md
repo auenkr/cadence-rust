@@ -7,12 +7,12 @@ The adapter preserves the order of SQL substitutions and the limited-delete rewr
 | Hosted lane | Head | Run |
 | --- | --- | --- |
 | Fresh workspace formatting, uncached Clippy then workspace tests | `f23906b28` | [48523276768](https://github.com/auenkr/cadence-rust/actions/runs/48523276768) |
-| v0.5.0 data reopen on the integration head | `f23906b28` | [48523324962](https://github.com/auenkr/cadence-rust/actions/runs/48523324962) |
+| v0.5.0 data reopen on the integration head | `f23906b28` | [48523324962](https://github.com/auenkr/cadence-rust/actions/runs/48523324962), success |
 | Native SDK SIGKILL with the identical Rust, Go and fixture inputs | `22f7f8f29` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703), success |
 | Smallest compact package build and native SIGKILL recovery | `9795a6f2b` | [48523451292](https://github.com/auenkr/cadence-rust/actions/runs/48523451292) |
 | Same-runner compact echo A/B | `6e490144c` | [48523672102](https://github.com/auenkr/cadence-rust/actions/runs/48523672102) |
 
-The tested SIGKILL workflow adds an explicit all-four-process kill, a nonempty workflow WAL assertion and device/inode comparisons. Its original debug History SHA256 was `5d54b7605247faa8dd27bd5c48cba373db6e89b18f6c72b093cd1629d43d2dcd`. The integration branch retains a single Rust source commit and reuses this precise gate evidence. The integration-head upgrade dispatch exercises the existing master workflow with the same pinned v0.5.0 image and SDK samples.
+The tested SIGKILL workflow adds an explicit all-four-process kill, a nonempty workflow WAL assertion and device/inode comparisons. Its original debug History SHA256 was `5d54b7605247faa8dd27bd5c48cba373db6e89b18f6c72b093cd1629d43d2dcd`. The integration branch retains a single Rust source commit and reuses this precise gate evidence. The integration-head upgrade passed with the same pinned v0.5.0 image and SDK samples. It preserved workflow database inode `9541193` and visibility database inode `9541194`. Workflow `signal_counter_d1fcef50-ec26-4627-a998-0c5e5d009a88`, run `2d6e3123-f85a-4ce5-b615-00d692cb5f1d`, advanced from one to two completed decisions after reopening those files. Samples and restart both exited 0. All three integration binary SHA256s byte-match the previous SIGKILL and upgrade manifests, so the earlier WAL recovery applies to the exact executables built on the integration head. [Integration upgrade artifact](https://github.com/auenkr/cadence-rust/actions/runs/48523324962/artifacts/16394401834) · [Matching SIGKILL hashes](low-end-sqlite-adapter-20261210/sigkill/rust-binaries.sha256)
 
 ## Compact package lane
 
