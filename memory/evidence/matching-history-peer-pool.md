@@ -101,3 +101,16 @@ The recorder-free cells replicated gains in both execution orders and workloads.
 [Run 48669678502](https://github.com/auenkr/cadence-rust/actions/runs/48669678502) passed at `9e299f9296850772c23869255894eab15c4b84b5`. It skipped the target cache and ran workspace formatting, Clippy with warnings denied, then workspace tests using `/home/runner/work/_temp/cargo-target-final`. The test log reports 4,094 passed, zero failed and 45 ignored. The Clippy, test and Worker SQL queue exit files were all zero. The [CI archive](https://github.com/auenkr/cadence-rust/actions/runs/48669678502/artifacts/16468011504) matched ZIP SHA-256 `d9fba8b7c216b32e3021399a7a539c89f427df446581985ea42665c283c255ca`.
 
 Retain the four-channel implementation on `t3/grpc-peer-pool`. It improved both throughput measures and reduced stack CPU in all eight recorder-free pairs. The first echo pair had higher p95 and p99, while the other seven pairs improved both. The focused socket and redirect tests, the live original-Go ownership and restart gate, and the SQLite queued SIGKILL gate passed. The best echo cell reached 198.61 workflows/s on the two-CPU stack against the 3,899/s target.
+
+## Compact SQLite echo
+
+The compact comparison at workflow head `cd5c1f412e8229042eb834da3e443eeeb5f5e21d` uses the previously qualified compact History SQLite adapter as the control. The candidate adds only the Matching pool source. Each cell runs the original Go SDK at concurrency 128 with stickiness off, 200 warmups and 6,000 measured workflows. The four services share CPUs 0–1 with no swap, and the SDK and sampler use CPUs 2–3. Both databases are file-backed WAL on the same Intel Xeon 6975P-C runner. The ext4 mount used `nobarrier`. The verified ZIP SHA-256 was `4978ab8193b07f062d235032c009b95df8db42219d7682ec0ade7d191120a9c8`. All 48,000 measured SDK workflows succeeded. All 32 live role hashes matched their package manifest and both stores reported WAL before and after measurement. [Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48670083508/artifacts/16469656144) · [Reduced measurements and executable identities](matching-history-peer-pool/compact-echo/)
+
+| Pair | Full echoes/s | Middle-half echoes/s | Stack CPU-ms/echo | p99 ms | Peak stack MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 175.17 → 185.14 | 173.75 → 181.58 | 9.738 → 9.046 | 1,360 → 1,103 | 372.2 → 382.4 |
+| 2 | 177.81 → 190.47 | 176.44 → 188.18 | 9.667 → 8.870 | 1,331 → 1,121 | 365.8 → 386.5 |
+| 3 | 180.88 → 191.01 | 181.09 → 190.26 | 9.467 → 8.890 | 1,144 → 1,357 | 372.2 → 383.2 |
+| 4 | 181.20 → 184.61 | 180.51 → 183.26 | 9.381 → 9.052 | 1,631 → 1,076 | 375.9 → 366.2 |
+
+Values are control → pool. Median changes were +5.64% full throughput, +4.78% middle-half throughput, −6.60% stack CPU, −15.56% p95, −17.35% p99 and +2.84% sampled peak stack memory. Both throughput measures improved and stack CPU fell in every pair. The third pair had higher p95 and p99. The optimized compact ELF is 46,683,920 installed bytes, 15,104 bytes larger than the compact control. [Package and native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48669912655)
