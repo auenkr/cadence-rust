@@ -2075,28 +2075,52 @@ persistence:
     #[cfg(not(feature = "mongodb"))]
     #[test]
     fn disabled_mongodb_backend_is_rejected_for_every_role() {
-        let base = |default: &str, visibility: &str, store: &str| {
-            Config::from_yaml(&format!(
-                "dynamicconfig:\n  client: configstore\n  configstore:\n    datastore: {store}\n    pollInterval: 2s\n    FetchTimeout: 500ms\n    UpdateTimeout: 500ms\npersistence:\n  defaultStore: {default}\n  visibilityStore: {visibility}\n  datastores:\n    primary: {{nosql: {{pluginName: cassandra}}}}\n    mongo: {{nosql: {{pluginName: mongodb, keyspace: cadence}}}}\n"
-            ))
-            .unwrap()
-            .persistence
-        };
+        let config = Config::from_yaml(
+            r#"
+dynamicconfig:
+  client: configstore
+  configstore:
+    datastore: mongo
+persistence:
+  defaultStore: primary
+  visibilityStore: primary
+  datastores:
+    primary: {nosql: {pluginName: cassandra}}
+    mongo: {nosql: {pluginName: mongodb, keyspace: cadence}}
+"#,
+        )
+        .unwrap();
+        let mut persistence = config.persistence;
+        assert!(persistence.validate_mongodb_roles().is_ok());
+
+        let error = config
+            .dynamic_config
+            .config_store
+            .open_mongodb(&persistence)
+            .err()
+            .expect("a configured MongoDB config store must be rejected");
         assert!(matches!(
-            base("mongo", "mongo", "primary").validate_mongodb_roles(),
-            Err(MongoDatastoreError::Disabled(_))
+            error.downcast_ref::<MongoDatastoreError>(),
+            Some(MongoDatastoreError::Disabled(role)) if role == "dynamicconfig.configstore.datastore \"mongo\""
         ));
+
+        persistence.default_store = "mongo".into();
         assert!(matches!(
-            base("primary", "mongo", "primary").validate_mongodb_roles(),
-            Err(MongoDatastoreError::Disabled(_))
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.defaultStore \"mongo\""
         ));
+        persistence.default_store = "primary".into();
+        persistence.visibility_store = "mongo".into();
         assert!(matches!(
-            base("primary", "primary", "mongo").mongodb_config_store("mongo"),
-            Err(MongoDatastoreError::Disabled(_))
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.visibilityStore \"mongo\""
         ));
-        assert!(base("primary", "primary", "primary")
-            .validate_mongodb_roles()
-            .is_ok());
+        persistence.visibility_store = "primary".into();
+        persistence.advanced_visibility_store = "mongo".into();
+        assert!(matches!(
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::Disabled(role)) if role == "persistence.advancedVisibilityStore \"mongo\""
+        ));
     }
 
     #[test]

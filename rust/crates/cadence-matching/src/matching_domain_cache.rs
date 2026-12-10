@@ -147,8 +147,7 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
         | MatchingDomainMetadataError::MySqlAsync(_)
         | MatchingDomainMetadataError::MySqlPool(_)
         | MatchingDomainMetadataError::Postgres(_)
-        | MatchingDomainMetadataError::Cassandra(_)
-        => true,
+        | MatchingDomainMetadataError::Cassandra(_) => true,
         #[cfg(feature = "mongodb")]
         MatchingDomainMetadataError::MongoDb(_) => true,
         _ => false,

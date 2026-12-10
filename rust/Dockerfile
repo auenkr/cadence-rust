@@ -91,7 +91,7 @@ COPY rust rust
 WORKDIR /src/rust
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
-    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=unwind \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
 RUN cargo build --locked --release -p cadence-server --no-default-features --features compact-roles
 
@@ -131,7 +131,7 @@ ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD /start-cadence.sh
 
 FROM runtime-base AS compact
-LABEL io.cadence.distribution=compact io.cadence.dynamodb=false
+LABEL io.cadence.distribution=compact io.cadence.dynamodb=false io.cadence.mongodb=false
 RUN --mount=from=compact-builder,source=/src/rust/target/release,target=/compact-build,ro \
     cd /usr/local/bin \
     && install -m 0755 -o cadence -g cadence /compact-build/cadence-server cadence-server-real \

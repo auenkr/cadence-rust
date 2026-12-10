@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compact-nomongo-${{ github.ref }}
+  group: compact-optional-mongodb-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -18,6 +18,7 @@ defaults:
 
 jobs:
   compact:
+    if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -42,6 +43,7 @@ jobs:
           docker build --build-arg RUST_IMAGE=cadence-compact-nomongo-base:ci \
             -f rust/docker/Dockerfile.auto-setup -t cadence-compact-nomongo:ci .
       - name: Verify all roles and measure the executable and archive
+        id: measure
         run: |
           docker run --rm --entrypoint sh cadence-compact-nomongo:ci -ec '
             cd /usr/local/bin
@@ -58,6 +60,7 @@ jobs:
           trap 'docker rm -f "$id" >/dev/null' EXIT
           mkdir "$RUNNER_TEMP/compact"
           docker cp "$id:/usr/local/bin/cadence-server-real" "$RUNNER_TEMP/compact/"
+          readelf -h "$RUNNER_TEMP/compact/cadence-server-real" > out/nomongo/elf-header.txt
           tarball="$RUNNER_TEMP/cadence-compact-nomongo-linux-amd64.tar.xz"
           (
             cd "$RUNNER_TEMP/compact"
@@ -68,21 +71,33 @@ jobs:
           )
           tar -tvf "$tarball" > out/nomongo/archive.txt
           sha256sum "$RUNNER_TEMP/compact/cadence-server-real" "$tarball" > out/nomongo/binaries.sha256
+          elf_bytes=$(stat -c %s "$RUNNER_TEMP/compact/cadence-server-real")
+          limit_bytes=35578183
           {
-            printf 'Unique Rust ELF bytes: '
-            stat -c %s "$RUNNER_TEMP/compact/cadence-server-real"
+            printf 'Unique Rust ELF bytes: %s\n' "$elf_bytes"
             printf 'Compressed tool-free tar.xz bytes: '
             stat -c %s "$tarball"
+            printf 'Installed ELF budget bytes: %s\n' "$limit_bytes"
+            if (( elf_bytes <= limit_bytes )); then
+              echo 'Installed ELF fits the budget'
+            else
+              echo 'Installed ELF exceeds the budget'
+            fi
           } | tee out/nomongo/sizes.txt "$GITHUB_STEP_SUMMARY"
       - name: Run the packaged MySQL SDK smoke
         run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-compact-nomongo:ci --mysql-only 2>&1 | tee out/nomongo/smoke.log
       - name: Run the disabled-backend regression without the MongoDB feature
+        if: ${{ !cancelled() }}
         run: |
           cd rust
-          cargo test --locked -p cadence-service-core --no-default-features disabled_mongodb 2>&1 | tee ../out/nomongo/disabled-test.log
           cargo tree --locked -p cadence-server --no-default-features --features compact-roles -e normal | tee ../out/nomongo/tree.txt >/dev/null
-          ! grep -E '(^|[^a-z-])mongodb v' ../out/nomongo/tree.txt
+          if grep -E '(^|[^a-z-])mongodb v' ../out/nomongo/tree.txt; then
+            echo 'MongoDB unexpectedly appears in the compact dependency tree' >&2
+            exit 1
+          fi
+          cargo test --locked -p cadence-service-core --no-default-features --lib disabled_mongodb_backend 2>&1 | tee ../out/nomongo/disabled-test.log
       - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
         with:
           name: cadence-compact-nomongo-linux-amd64
           path: ${{ runner.temp }}/cadence-compact-nomongo-linux-amd64.tar.xz
