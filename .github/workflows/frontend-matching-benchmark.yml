@@ -96,9 +96,9 @@ on:
         options: [mysql, postgres, cassandra, sql-compare, sqlite-compare]
         default: mysql
       trace_decision:
-        description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
+        description: Decision tracing, SQL backend comparison, or History scheduler diagnostics
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql]
+        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
