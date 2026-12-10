@@ -27,7 +27,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
-      - name: Prepare the published image with both roles in one process
+      - name: Prepare one-process and separate-process variants with History as the seed
         run: |
           mkdir -p out/colocation
           git rev-parse HEAD > out/colocation/source.txt
@@ -44,6 +44,8 @@ jobs:
 
           root = Path(os.environ["EXPERIMENT"])
           original = (root / "original.sh").read_text()
+          original = original.replace('set -eu\n', 'set -eu\nexport RINGPOP_SEEDS="${HOST_IP}:7934"\n', 1)
+          (root / "separate.sh").write_text(original)
           start = original.index("# One process per Rust service:")
           end = original.index("if want worker;", start)
           launch = """if want frontend && want matching; then
@@ -55,19 +57,26 @@ jobs:
           PY
           bash -n "$experiment/start-cadence.sh"
           cp "$experiment/start-cadence.sh" out/colocation/
-          docker build --build-arg BASE_IMAGE="$BASE_IMAGE" -t cadence-colocation:test -f- "$experiment" <<'DOCKERFILE'
+          cp "$experiment/separate.sh" out/colocation/
+          for variant in separate combined; do
+            script=separate.sh
+            if [[ "$variant" == combined ]]; then script=start-cadence.sh; fi
+            docker build --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg "START_SCRIPT=$script" \
+              -t "cadence-colocation:$variant" -f- "$experiment" <<'DOCKERFILE'
           ARG BASE_IMAGE
           FROM ${BASE_IMAGE}
-          COPY --chown=1000:1000 --chmod=0755 start-cadence.sh /start-cadence.sh
+          ARG START_SCRIPT
+          COPY --chown=1000:1000 --chmod=0755 ${START_SCRIPT} /start-cadence.sh
           DOCKERFILE
-          docker run --rm --entrypoint sha256sum cadence-colocation:test \
-            /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker} | diff -u out/colocation/rust.sha256 -
+            docker run --rm --entrypoint sha256sum "cadence-colocation:$variant" \
+              /usr/local/bin/{cadence-server-real,cadence-history,cadence-worker} | diff -u out/colocation/rust.sha256 -
+          done
       - name: Run the packaged SDK smoke with separate Frontend and Matching processes
-        run: bash evals/e2e/gates/run-release-image-smoke.sh "$BASE_IMAGE" 2>&1 | tee out/colocation/separate.log
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-colocation:separate 2>&1 | tee out/colocation/separate.log
       - name: Run the packaged SDK smoke with both roles in one process
         env:
           CADENCE_SMOKE_SERVICE_ARGS: 'frontend,matching history worker'
-        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-colocation:test 2>&1 | tee out/colocation/combined.log
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-colocation:combined 2>&1 | tee out/colocation/combined.log
       - uses: actions/upload-artifact@v5
         if: always()
         with:
