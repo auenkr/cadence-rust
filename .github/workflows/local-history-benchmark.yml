@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 89
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/local-history-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/local-history-target
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       RUSTFLAGS: -C force-frame-pointers=yes
