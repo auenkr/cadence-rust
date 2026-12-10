@@ -30,7 +30,7 @@ index 918774017..efd807537 100644
 @@ -881,6 +881,58 @@ pub struct SqliteTaskStoreConfig {
      pub journal_mode: String,
  }
- 
+
 +// Evaluation-only routing, restricted to pre-provisioned disposable stores.
 +pub(crate) fn open_sqlite_split_fixture(
 +    persistence: &crate::config::PersistenceConfig,

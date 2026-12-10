@@ -221,5 +221,3 @@ def trace_kernel(root, out, tag, identities):
 
 def inspect(container):
     return json.loads(subprocess.check_output(["docker", "inspect", container], text=True))[0]
-
-
