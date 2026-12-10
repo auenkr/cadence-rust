@@ -74,6 +74,20 @@ fn at_request_size(authority: &str, bytes: usize) -> Request<StartWorkflowExecut
     request
 }
 
+fn at_status_size(bytes: usize) -> Request<StartWorkflowExecutionRequest> {
+    let empty = super::errors::grpc_status(&crate::engine::deps::HistoryError::internal("x"))
+        .into_http();
+    let overhead = field(":status", "200")
+        + field("date", "Thu, 10 Dec 2026 19:00:00 GMT")
+        + empty
+            .headers()
+            .iter()
+            .map(|(name, value)| field(name.as_str(), value.to_str().unwrap()))
+            .sum::<usize>()
+        - 1;
+    defaults(&format!("error:{}", bytes - overhead))
+}
+
 fn output(
     reply: Result<Response<StartWorkflowExecutionResponse>, Status>,
 ) -> Result<String, (tonic::Code, String, Vec<u8>)> {
@@ -156,6 +170,46 @@ async fn local_history_metadata_wire_differential() {
             1,
         ),
         (
+            "binary-oversized-after-base64",
+            {
+                let mut r = defaults("success");
+                r.metadata_mut()
+                    .insert_bin("probe-bin", MetadataValue::from_bytes(&[0xff; 12_300]));
+                r
+            },
+            false,
+            0,
+            0,
+        ),
+        (
+            "repeated-oversized-in-aggregate",
+            {
+                let mut r = defaults("success");
+                for _ in 0..2 {
+                    r.metadata_mut().append(
+                        "cadence-client-name",
+                        "x".repeat(8200).parse().unwrap(),
+                    );
+                }
+                r
+            },
+            false,
+            0,
+            0,
+        ),
+        (
+            "malformed-deadline",
+            {
+                let mut r = defaults("success");
+                r.metadata_mut()
+                    .insert("grpc-timeout", "invalid".parse().unwrap());
+                r
+            },
+            false,
+            1,
+            1,
+        ),
+        (
             "unknown-header",
             {
                 let mut r = defaults("success");
@@ -170,13 +224,9 @@ async fn local_history_metadata_wire_differential() {
         ("ownership-detail", defaults("redirect"), true, 1, 0),
         ("unknown-outcome", defaults("unknown"), true, 1, 0),
         ("body-limit", defaults("body"), true, 1, 1),
-        (
-            "error-trailers-only-oversized",
-            defaults("error:18000"),
-            true,
-            1,
-            1,
-        ),
+        ("status-below", at_status_size(HTTP2_LIMIT - 1), true, 1, 1),
+        ("status-equal", at_status_size(HTTP2_LIMIT), true, 1, 1),
+        ("status-above", at_status_size(HTTP2_LIMIT + 1), true, 1, 1),
         ("recovery", defaults("success"), true, 1, 1),
     ] {
         let copy = || {
@@ -191,6 +241,13 @@ async fn local_history_metadata_wire_differential() {
             (admissions + admitted, commits + committed),
             "{name} wire: {wire:?}"
         );
+        if name == "status-below" {
+            assert_eq!(wire.as_ref().unwrap_err().1.len(), at_status_size(HTTP2_LIMIT - 1)
+                .get_ref().domain_id.strip_prefix("error:").unwrap().parse::<usize>().unwrap());
+        }
+        if matches!(name, "status-equal" | "status-above") {
+            assert_eq!(wire.as_ref().unwrap_err().1, "h2 protocol error: http2 error");
+        }
         let timeout = local.eligible_timeout(request.metadata());
         assert_eq!(timeout.is_some(), typed, "{name}");
         let selected = output(match timeout {

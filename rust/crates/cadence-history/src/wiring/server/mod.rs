@@ -113,7 +113,14 @@ impl HistoryServer {
         let grpc_state = state.clone();
         let t2 = tokio::spawn(async move {
             let _lifetime = grpc_lifetime;
-            grpc::serve(grpc_listener, grpc_state, rx, cfg.grpc_tls, cfg.grpc_tls_custom).await;
+            grpc::serve(
+                grpc_listener,
+                grpc_state,
+                rx,
+                cfg.grpc_tls,
+                cfg.grpc_tls_custom,
+            )
+            .await;
         });
         Ok(RunningServer {
             thrift_addr,

@@ -557,10 +557,12 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         })
     };
 
-    let grpc_registration = ready.is_some().then(|| {
-        service.grpc_registration().expect("History gRPC started")
-    });
-    let mut grpc_lifecycle = grpc_registration.as_ref().map(|(_, lifecycle)| lifecycle.clone());
+    let grpc_registration = ready
+        .is_some()
+        .then(|| service.grpc_registration().expect("History gRPC started"));
+    let mut grpc_lifecycle = grpc_registration
+        .as_ref()
+        .map(|(_, lifecycle)| lifecycle.clone());
     let local = if let Some((handler, lifecycle)) = grpc_registration.filter(|_| {
         std::env::var_os("CADENCE_LOCAL_HISTORY").as_deref() == Some("1".as_ref())
             && !cfg.authorization.oauth_authorizer.enable
@@ -608,7 +610,9 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
     }
     let grpc_stopped = async {
         match &mut grpc_lifecycle {
-            Some(lifecycle) => { let _ = lifecycle.changed().await; }
+            Some(lifecycle) => {
+                let _ = lifecycle.changed().await;
+            }
             None => std::future::pending::<()>().await,
         }
     };
@@ -643,7 +647,10 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         .await
         .map_err(|e| anyhow::anyhow!("stopping History Ringpop membership: {e}"))?;
     tracing::info!("History shutdown complete");
-    anyhow::ensure!(!unexpected_exit || stop.is_none(), "co-located History listener stopped");
+    anyhow::ensure!(
+        !unexpected_exit || stop.is_none(),
+        "co-located History listener stopped"
+    );
     Ok(())
 }
 

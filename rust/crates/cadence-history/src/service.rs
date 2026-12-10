@@ -207,7 +207,10 @@ impl Service {
 
     pub(crate) fn grpc_registration(
         &self,
-    ) -> Option<(crate::wiring::server::grpc::GrpcHistory, tokio::sync::watch::Receiver<()>)> {
+    ) -> Option<(
+        crate::wiring::server::grpc::GrpcHistory,
+        tokio::sync::watch::Receiver<()>,
+    )> {
         self.server.lock().unwrap().as_ref().map(|running| {
             (
                 crate::wiring::server::grpc::GrpcHistory {

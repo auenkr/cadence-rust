@@ -575,7 +575,15 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, Some(factory), Cli::parse_as(bin_name), None).await
+    run_with_lifecycle(
+        bin_name,
+        only,
+        true,
+        Some(factory),
+        Cli::parse_as(bin_name),
+        None,
+    )
+    .await
 }
 
 pub async fn run_supervised_frontend(
