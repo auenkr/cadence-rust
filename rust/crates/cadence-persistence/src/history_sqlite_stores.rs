@@ -422,6 +422,50 @@ mod tests {
         )
     }
 
+    #[tokio::test]
+    async fn sqlite_timer_pages_keep_timestamp_and_task_id_bounds() {
+        let store = execution_store(backend());
+        let timer = |timestamp, task_id| TimerTask {
+            domain_id: DOMAIN.into(),
+            run_id: RUN.into(),
+            workflow_id: "timer-page".into(),
+            visibility_timestamp_unix_nanos: timestamp,
+            task_id,
+            ..Default::default()
+        };
+        store
+            .create_timer_tasks(
+                1,
+                vec![
+                    timer(9, 90),
+                    timer(10, i64::MIN),
+                    timer(10, 30),
+                    timer(11, 2),
+                    timer(12, 3),
+                ],
+            )
+            .await
+            .unwrap();
+        store.create_timer_tasks(2, vec![timer(10, 1)]).await.unwrap();
+
+        let (first, cursor) = store
+            .select_timer_tasks_page(1, 10, 12, 1, vec![])
+            .await
+            .unwrap();
+        assert_eq!(first, vec![timer(10, i64::MIN)]);
+        let (second, cursor) = store
+            .select_timer_tasks_page(1, 10, 12, 1, cursor)
+            .await
+            .unwrap();
+        assert_eq!(second, vec![timer(10, 30)]);
+        let (last, cursor) = store
+            .select_timer_tasks_page(1, 10, 12, 1, cursor)
+            .await
+            .unwrap();
+        assert_eq!(last, vec![timer(11, 2)]);
+        assert!(cursor.is_empty());
+    }
+
     fn snapshot(run: &str) -> WorkflowSnapshot {
         WorkflowSnapshot {
             execution_info: WorkflowExecutionInfo {
