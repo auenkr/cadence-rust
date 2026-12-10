@@ -464,6 +464,15 @@ smoke. Fresh default-feature workspace validation passed on both
 branches. These measurements apply to opt-in Linux amd64 packages.
 [Combined and SQLite-only package evidence](evidence/compact-relr-20261210.md)
 
+Sharing one tonic unary path across 45 forwarded Frontend RPCs saved
+503,808 installed bytes on the original compact build profile. Fresh
+workspace CI, both packaged MySQL SDK smokes and the 299-check Go-peer
+gate passed. Cross-cluster gRPC forwarding passed in both builds. The
+two-cluster gate reproduced four TChannel schedule failures on both
+builds because of reserved headers. Forwarding throughput under load
+remains unmeasured.
+[Frontend RPC size and compatibility evidence](evidence/frontend-grpc-compact-size-20261210/README.md)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm
