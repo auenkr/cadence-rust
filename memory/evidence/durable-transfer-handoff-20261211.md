@@ -42,10 +42,11 @@ A second owner-side cache would duplicate a reader that already handles the stea
 | [48650767359](https://github.com/auenkr/cadence-rust/actions/runs/48650767359) | `05b6a353dc396ecf733f702e8c9dcbd9c9a1e6f3` | Superseded by the formatted cache-page prototype. |
 | [48650862958](https://github.com/auenkr/cadence-rust/actions/runs/48650862958) | `05b6a353dc396ecf733f702e8c9dcbd9c9a1e6f3` | Hosted formatter check failed. The follow-up applied the formatter's reported line wrapping. |
 | [48651154068](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running the separate covered-cache-page comparison. |
-| [48651153439](https://github.com/auenkr/cadence-rust/actions/runs/48651153439) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Running fresh-target whole-workspace formatting, Clippy and tests. |
+| [48651153439](https://github.com/auenkr/cadence-rust/actions/runs/48651153439) | `375f789010097838c63ab28fbf5a04f5a5ed07be` | Success. Formatting passed. Fresh-target whole-workspace Clippy and tests passed with 4,095 tests passing, zero failures, and 45 ignored. |
 | [48651944138](https://github.com/auenkr/cadence-rust/actions/runs/48651944138) | `8075e5180af5be93682d13eb4a32d4fc1c8e43be` | Success. Recovered five original SDK runs and completed all 256 SDK burst workflows. Observed 76 cache-page batches. |
 | [48652788587](https://github.com/auenkr/cadence-rust/actions/runs/48652788587) | `b7eed436ccdf3236157cb3edb24c69148b33007c` | Running exact-boundary injection with tail reuse enabled. |
 | [48652950388](https://github.com/auenkr/cadence-rust/actions/runs/48652950388) | `2ec130abb0b1bcaf7329e343d8541eb3c0f12b6b` | Running the same faults with only cache-page batching enabled. |
+| [48653931933](https://github.com/auenkr/cadence-rust/actions/runs/48653931933) | `483dbe50117fd33d5a336fb3e95f683c228d7ad3` | Running independent stock CPU profiles for both SDK workload shapes. |
 
 The MySQL mixed gate completed five original SDK workflows across carried state, History SIGKILL, graceful restart, MySQL restart, and TCP fallback. The prototype extended a transfer slice seven times. Every History launch had live SHA-256 `5a09af189de4d5eefedef621182eeaaeecf5d8666fbe122dbd0ccd560fa93b4b`. The original Go peer and SDK executable hashes are preserved with the cases. [Live identities and task outcomes](durable-transfer-handoff-20261211/mixed-results.json) · [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48649497320/artifacts/16457154701)
 
