@@ -277,6 +277,9 @@ jobs:
   paired-benchmark:
     if: ${{ always() && inputs.sdk_openloop != true && inputs.database != 'matching-sqlite-driver-check' && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success' || startsWith(inputs.control_ref, 'fixture-run:')) }}
     needs: [build-control, sqlite-fixture-build]
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
