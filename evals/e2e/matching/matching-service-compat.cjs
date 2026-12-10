@@ -535,7 +535,12 @@ function durableTaskCount(domainId, taskList, taskType, fallbackDatabase, rangeI
     return result;
   }
   const database = process.env.CADENCE_MATCHING_SQLITE_DB || fallbackDatabase;
-  return spawnSync('python3', ['-c', 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], timeout=30); print(c.execute("select count(*) from tasks where domain_id=? and task_list_name=? and task_type=?", (bytes.fromhex(sys.argv[2]), sys.argv[3], int(sys.argv[4]))).fetchone()[0])', database, domainHex(domainId), taskList, String(taskType)], { encoding: 'utf8', timeout: 60000 });
+  const query = rangeId
+    ? 'SELECT COALESCE(MAX(range_id),0) FROM task_lists WHERE shard_id=0 AND domain_id=? AND name=? AND task_type=?'
+    : 'SELECT count(*) FROM tasks WHERE domain_id=? AND task_list_name=? AND task_type=?';
+  return spawnSync('python3', ['-c',
+    'import sqlite3,sys; c=sqlite3.connect(sys.argv[1], timeout=30); print(c.execute(sys.argv[2], (bytes.fromhex(sys.argv[3]), sys.argv[4], int(sys.argv[5]))).fetchone()[0])',
+    database, query, domainHex(domainId), taskList, String(taskType)], { encoding: 'utf8', timeout: 60000 });
 }
 // The production MySQL gate (task garbage collection, persisted
 // acknowledgement, range consistency and Go's domain metadata) lives in
