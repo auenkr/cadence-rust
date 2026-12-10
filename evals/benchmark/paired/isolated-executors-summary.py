@@ -52,6 +52,7 @@ def summarize(folder):
     expected = {
         ("fixed-echo", "forward"): ["split", "isolated", "isolated", "split"],
         ("fixed-echo", "reverse"): ["isolated", "split", "split", "isolated"],
+        ("allocator", "forward"): ["split", "split-one-arena", "split-one-arena", "split"],
         ("diagnostic", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "forward"): ["split", "isolated", "isolated", "split"],
         ("placement", "reverse"): ["isolated", "split", "split", "isolated"],
@@ -71,8 +72,13 @@ def summarize(folder):
         if "wait_counters" in resources:
             cell["wait_counters"] = resources["wait_counters"]
         cell["live_binaries"] = (folder / name / "initial-binaries.sha256").read_text().splitlines()
+        arena_logs = sorted((folder / name).glob("initial-*-arena.txt"))
+        if arena_logs:
+            cell["arena_config"] = {log.name: log.read_text().splitlines() for log in arena_logs}
         cell["database_identity"] = (folder / name / "db-after.txt").read_text().splitlines()
     contrasts = [("split", "isolated")]
+    if design["cohort"] == "allocator":
+        contrasts = [("split", "split-one-arena")]
     if design["cohort"] == "stock":
         contrasts.extend([("stock", "split"), ("stock", "isolated")])
     half = len(names) // 2

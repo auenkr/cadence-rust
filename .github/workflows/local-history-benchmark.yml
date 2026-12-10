@@ -5,7 +5,7 @@ on:
       cohort:
         description: Placement, stock, diagnostics, lifecycle, or mixed Go History
         type: choice
-        options: [placement, stock, diagnostic, fixed-echo, recovery, mixed]
+        options: [placement, stock, diagnostic, fixed-echo, allocator, recovery, mixed]
         default: placement
       stock_artifact_run_id:
         description: Optional prior stock build run for a crossover replay
@@ -85,7 +85,7 @@ jobs:
       matrix:
         shape: ${{ fromJSON((inputs.cohort == 'recovery' || inputs.cohort == 'mixed' || inputs.cohort == 'fixed-echo') && '["echo"]' || '["echo","activities"]') }}
         order: ${{ fromJSON((inputs.cohort == 'placement' || inputs.cohort == 'fixed-echo') && '["forward","reverse"]' || '["forward"]') }}
-        pace: ${{ fromJSON(inputs.cohort == 'mixed' && '["mixed"]' || inputs.cohort == 'recovery' && '["recovery"]' || inputs.cohort == 'diagnostic' && '["saturated"]' || inputs.cohort == 'fixed-echo' && '["fixed"]' || '["saturated","fixed"]') }}
+        pace: ${{ fromJSON(inputs.cohort == 'mixed' && '["mixed"]' || inputs.cohort == 'recovery' && '["recovery"]' || (inputs.cohort == 'diagnostic' || inputs.cohort == 'allocator') && '["saturated"]' || inputs.cohort == 'fixed-echo' && '["fixed"]' || '["saturated","fixed"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

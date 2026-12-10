@@ -92,7 +92,7 @@ start_cluster() {
     local mode=$1 phase=$2
     docker run -d --name "$container" --network host --cpuset-cpus "$server_cpus" \
         --memory 896m --memory-swap 896m --pids-limit 2048 --user "$(id -u):$(id -g)" \
-        -e TOKIO_WORKER_THREADS=2 -e "PROBE_LAYOUT=$mode" \
+        -e TOKIO_WORKER_THREADS=2 -e "PROBE_LAYOUT=$mode" -e "COHORT=$cohort" \
         -e RUST_LOG=warn,cadence_history::launcher=info \
         -v "$binaries:/binaries:ro" -v "$work:/work" -v "$cell:/evidence" -w /work \
         --entrypoint /bin/bash cadence-runtime-scheduling-ci -euc '
@@ -118,9 +118,14 @@ start_cluster() {
                 wait_port "$port" "$pid"
                 printf "%s  %s  %s\n" "$(sha256sum "/proc/$pid/exe" | cut -d" " -f1)" "$binary" "$role"
             }
+            if [[ "$COHORT" == allocator ]]; then
+                arenas=2
+                if [[ "$PROBE_LAYOUT" == split-one-arena ]]; then arenas=1; fi
+                export _RJEM_MALLOC_CONF="confirm_conf:true,narenas:$arenas"
+            fi
             {
                 case "$PROBE_LAYOUT" in
-                    split)
+                    split|split-one-arena)
                         start_role history cadence-server history 7834 split-history
                         start_role matching cadence-server matching 7835 split-matching
                         start_role frontend cadence-server frontend 7833
@@ -135,6 +140,7 @@ start_cluster() {
                         ;;
                     *) exit 2 ;;
                 esac
+                unset _RJEM_MALLOC_CONF
                 start_role worker cadence-worker worker 7939
             } > "/evidence/$phase-binaries.partial"
             mv "/evidence/$phase-binaries.partial" "/evidence/$phase-binaries.sha256"
@@ -153,6 +159,14 @@ start_cluster() {
     jq -e --arg cpus "$server_cpus" '.CpusetCpus == $cpus and .Memory == 939524096 and .MemorySwap == .Memory and .NanoCpus == 0' \
         "$cell/$phase-container-config.json" > /dev/null
     grep -q 'outbound transport to History/Matching: Grpc' "$cell/$phase-"*.log
+    if [[ "$cohort" == allocator ]]; then
+        local arenas=2
+        if [[ "$mode" == split-one-arena ]]; then arenas=1; fi
+        for role in history matching frontend; do
+            grep -E "jemalloc.*set configuration option.*narenas:[[:space:]]*$arenas([^0-9]|$)" \
+                "$cell/$phase-$role.log" > "$cell/$phase-$role-arena.txt"
+        done
+    fi
 }
 
 register() {
@@ -262,6 +276,7 @@ measure_cells() {
     case "$order:$cohort" in
         forward:placement|forward:diagnostic|forward:fixed-echo) modes=(split isolated isolated split) ;;
         reverse:placement|reverse:fixed-echo) modes=(isolated split split isolated) ;;
+        forward:allocator) modes=(split split-one-arena split-one-arena split) ;;
         forward:stock) modes=(stock split isolated isolated split stock) ;;
         reverse:stock) modes=(isolated split stock stock split isolated) ;;
         *) exit 2 ;;
