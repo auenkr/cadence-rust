@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import signal
 import sqlite3
 import subprocess
-from contextlib import closing
+import time
+from contextlib import closing, contextmanager
 
 from collect_resources import parse_cgroups
 
@@ -186,9 +188,8 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
 
-def process_rss_high_water(identities):
-    """Record each service process's lifetime peak RSS through the end of the cell."""
-    high_water = {}
+def service_process_ids(identities):
+    pids_by_role = {}
     for role in SERVICES:
         pid = inspect(identities[role]["container_id"])["State"]["Pid"]
         group = parse_cgroups(Path(f"/proc/{pid}/cgroup").read_text().splitlines())[""]
@@ -197,9 +198,58 @@ def process_rss_high_water(identities):
         candidates = [p for p in pids if Path(f"/proc/{p}/comm").read_text().strip() == BINARIES[role][:15]]
         if len(candidates) != 1:
             raise RuntimeError(f"expected one {BINARIES[role]} process for {role}, got {candidates}")
-        status = Path(f"/proc/{candidates[0]}/status").read_text().splitlines()
+        pids_by_role[role] = int(candidates[0])
+    return pids_by_role
+
+
+def process_rss_high_water(identities):
+    """Record each service process's lifetime peak RSS through the end of the cell."""
+    high_water = {}
+    for role, pid in service_process_ids(identities).items():
+        status = Path(f"/proc/{pid}/status").read_text().splitlines()
         high_water[role] = int(next(line.split()[1] for line in status if line.startswith("VmHWM:"))) * 1024
     return high_water
+
+
+@contextmanager
+def trace_kernel(root, out, tag, identities):
+    """Aggregate kernel sync and failed fcntl calls in a separate SDK cell."""
+    pids = service_process_ids(identities)
+    directory = root / "evals/benchmark/sqlite-contention"
+    template = (directory / "kernel.bt").read_text()
+    program = out / f"kernel-{tag}.bt"
+    program.write_text(template.replace("__TARGETS__", " || ".join(f"pid == {pid}" for pid in pids.values())))
+    logfile = out / f"kernel-{tag}.log"
+    with logfile.open("w") as logs:
+        process = subprocess.Popen(
+            ["sudo", "-n", "stdbuf", "-oL", "-eL", "bpftrace", str(program)],
+            start_new_session=True, stdout=logs, stderr=subprocess.STDOUT,
+        )
+        started_ns = None
+        try:
+            deadline = time.monotonic() + 30
+            while "SQLITE_KERNEL_READY" not in logfile.read_text():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"kernel trace did not start; see {logfile}")
+                time.sleep(0.2)
+            started_ns = time.time_ns()
+            yield
+        finally:
+            ended_ns = time.time_ns()
+            if process.poll() is None:
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            if started_ns is not None:
+                (out / f"kernel-{tag}.json").write_text(json.dumps({
+                    "pids": pids, "start_unix_nano": started_ns, "end_unix_nano": ended_ns,
+                    "bpftrace_status": process.returncode,
+                }, indent=2) + "\n")
+    if process.returncode or "@sync_calls[" not in logfile.read_text():
+        raise RuntimeError(f"kernel trace did not collect sync calls; see {logfile}")
 
 
 def sql_command(backend, container, database, query):

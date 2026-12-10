@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 import shlex
 import subprocess
@@ -125,6 +126,7 @@ def main():
                         help="comma list of services run from the Rust image in the rust arm")
     parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare", "sqlite-compare"], default="mysql")
     parser.add_argument("--sqlite-contention", action="store_true")
+    parser.add_argument("--sqlite-kernel", action="store_true")
     parser.add_argument("--low-end-sql", action="store_true",
                         help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
     parser.add_argument("--output-dir", type=Path, default=OUT)
@@ -136,8 +138,8 @@ def main():
     OUT = args.output_dir.resolve()
     sqlite_pair = args.database == "sqlite-compare"
     sqlite_ab = sqlite_pair and bool(args.control_image)
-    if args.sqlite_contention and not sqlite_ab:
-        parser.error('--sqlite-contention requires a stock SQLite control')
+    if (args.sqlite_contention or args.sqlite_kernel) and not sqlite_ab:
+        parser.error('SQLite diagnostics require a stock SQLite control')
     sql_pair = sqlite_pair or args.database == "sql-compare"
     if args.low_end_sql and not sql_pair:
         parser.error("--low-end-sql requires a paired SQL backend comparison")
@@ -230,7 +232,9 @@ def main():
     sql_backends = (("control", "rust") if sqlite_ab else ("postgres", "sqlite")
                     if sqlite_pair else tuple(sql_envs))
     if args.sqlite_contention:
-        sql_backends = ("control", "rust", "sampled")
+        sql_backends += ("sampled",)
+    if args.sqlite_kernel:
+        sql_backends += ("kernel",)
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -266,6 +270,7 @@ def main():
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
         "sqlite_contention": {"sampled": 32, "rust": 0} if args.sqlite_contention else None,
+        "sqlite_kernel_trace": args.sqlite_kernel,
         "database": {"sqlite": "bundled SQLite"} if sqlite_ab else
                     {"postgres": sql_backend_pair.IMAGES["postgres"], "sqlite": "bundled SQLite"} if sqlite_pair else
                     sql_backend_pair.IMAGES if sql_pair else
@@ -397,16 +402,19 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run(driver_prefix + [str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
-                             "-domain", "benchmark", "-label", arm,
-                             "-requests", str(args.requests), "-warmup", str(args.warmup),
-                             "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
-                             f"-sticky={str(args.sticky).lower()}", "-shape", args.shape,
-                             *(["-target-rate", args.target_rate] if args.target_rate else []),
-                             "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
-                             "-collector-ready-file", ready_marker,
-                             "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
-                            env=arm_env, timeout=1800)
+                        trace = (sql_backend_pair.trace_kernel(ROOT, OUT, f"{rep:02d}-{arm}-c{conc}", identities)
+                                 if arm == "kernel" else nullcontext())
+                        with trace:
+                            run(driver_prefix + [str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                                 "-domain", "benchmark", "-label", arm,
+                                 "-requests", str(args.requests), "-warmup", str(args.warmup),
+                                 "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
+                                 f"-sticky={str(args.sticky).lower()}", "-shape", args.shape,
+                                 *(["-target-rate", args.target_rate] if args.target_rate else []),
+                                 "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
+                                 "-collector-ready-file", ready_marker,
+                                 "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
+                                env=arm_env, timeout=1800)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:

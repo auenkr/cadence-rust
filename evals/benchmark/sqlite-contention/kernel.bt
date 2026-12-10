@@ -1,0 +1,46 @@
+/*
+ * Substituted targets are the four host TGIDs from the verified benchmark
+ * containers. Paths are just SQLite file basenames, never SQL or payloads.
+ */
+BEGIN
+{
+  printf("SQLITE_KERNEL_READY\n");
+}
+
+kprobe:vfs_fsync_range
+/__TARGETS__/
+{
+  @sync_start[tid] = nsecs;
+  @sync_file[tid] = str(((struct file *)arg0)->f_path.dentry->d_name.name);
+}
+
+kretprobe:vfs_fsync_range
+/@sync_start[tid]/
+{
+  $duration = nsecs - @sync_start[tid];
+  @sync_calls[pid, @sync_file[tid], retval] = count();
+  @sync_ns[pid, @sync_file[tid]] = sum($duration);
+  @sync_us[pid, @sync_file[tid]] = hist($duration / 1000);
+  delete(@sync_start[tid]);
+  delete(@sync_file[tid]);
+}
+
+tracepoint:syscalls:sys_enter_fcntl
+/(__TARGETS__) && args->cmd == 6/
+{
+  @posix_lock[tid] = 1;
+}
+
+tracepoint:syscalls:sys_exit_fcntl
+/@posix_lock[tid]/
+{
+  @posix_lock_calls[pid, args->ret] = count();
+  delete(@posix_lock[tid]);
+}
+
+END
+{
+  clear(@sync_start);
+  clear(@sync_file);
+  clear(@posix_lock);
+}
