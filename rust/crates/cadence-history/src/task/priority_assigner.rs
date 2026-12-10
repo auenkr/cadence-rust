@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use futures_util::FutureExt;
-
 use super::constants::NO_PRIORITY;
 use super::deps::*;
 use super::deps_exec::*;
@@ -112,7 +110,8 @@ impl PriorityAssigner for PriorityAssignerImpl {
 }
 
 impl PriorityAssignerImpl {
-    /// Go's `getDomainInfo` (name, isActiveDomain, err).
+    /// Go's `getDomainInfo` (name, isActiveDomain, err). The active-cluster lookup is async in
+    /// Rust; it is driven with `block_in_place` to keep the sync `Assign` signature.
     fn get_domain_info(&self, domain_id: &str, wf_id: &str, r_id: &str) -> Result<(String, bool)> {
         let domain_entry = match self.domain_cache.get_domain_by_id(domain_id) {
             Ok(e) => e,
@@ -131,17 +130,12 @@ impl PriorityAssignerImpl {
             }
         };
 
-        let mut lookup = self
-            .active_cluster_mgr
-            .get_active_cluster_info_by_workflow(domain_id, wf_id, r_id);
-        // A cached domain can resolve immediately. Keep the same lookup and
-        // synchronous admission boundary if the policy requires async I/O.
-        let res = match (&mut lookup).now_or_never() {
-            Some(result) => result,
-            None => {
-                tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(lookup))
-            }
-        };
+        let mgr = self.active_cluster_mgr.clone();
+        let (d, w, r) = (domain_id.to_string(), wf_id.to_string(), r_id.to_string());
+        let res = tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current()
+                .block_on(async move { mgr.get_active_cluster_info_by_workflow(&d, &w, &r).await })
+        });
         match res {
             Err(e) => {
                 self.logger.warn_tags(

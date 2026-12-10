@@ -83,10 +83,10 @@ At concurrency 128 the recorder changed full throughput by −0.90% and −2.65%
 
 ## Reproduction
 
-Run the paired benchmark from a branch at the recorded candidate head. The workflow builds the pinned control separately, builds the candidate fresh, verifies the live image and binary identities, then runs both SDK workloads on one measurement runner.
+Set `candidate_ref` to a branch at the recorded candidate head to repeat the paired benchmark. The workflow builds the pinned control separately, builds the candidate fresh, verifies the live image and binary identities, then runs both SDK workloads on one measurement runner.
 
 ```sh
-gh workflow run frontend-matching-benchmark.yml --ref t3/history-scheduler-handoff \
+gh workflow run frontend-matching-benchmark.yml --ref "$candidate_ref" \
   -f service=history -f database=sqlite-compare -f rust_services=all \
   -f control_ref=7145ea38b -f trace_decision=history-priority-ab \
   -f mysql_args=none -f shape=echo -f requests=6000 -f warmup=200 \
@@ -96,3 +96,36 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/history-scheduler-hando
 Reproduce the scheduler diagnostic from `841d172a848b2f23cf6557712916fb8a62fb0f21` with `trace_decision=history-scheduler`, `concurrency=1,128`, `requests=2400`, `warmup=150`, and `repetitions=2`. The workflow requires the control to have identical source inputs before applying the temporary Docker build instrumentation. Run `python3 evals/benchmark/history-scheduler/report.py <extracted-artifact>/paired-benchmark` to reduce the downloaded observations.
 
 The exact candidate and control release builds and the SQLite smoke preflight completed successfully in [48541881023](https://github.com/auenkr/cadence-rust/actions/runs/48541881023) before the echo measurement began.
+
+## Unprofiled candidate result
+
+[48541881023](https://github.com/auenkr/cadence-rust/actions/runs/48541881023) succeeded at `dee9567b61d7b03aaa4d9cb62e27bee026712132` on one AMD EPYC 9V74 runner with disk-backed ext4 SQLite. All 48,000 measured echoes and 9,000 measured activity-heavy workflows succeeded with zero SDK errors. The live four-service hashes, fresh SQLite databases and WAL checks, and clean teardown were verified for all 14 measured cells. The two arms' Frontend, Matching, and Worker binaries matched byte for byte. History differed as intended. There was one 0.698 ms cgroup quota-throttle event on control History in activity pair 3. The downloaded benchmark archive matched SHA256 `1c1796a72c325e4a78a90bbd527ba14b5912219d989f612f8125ddd7fbf06ae5`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48541881023/artifacts/16415500257) · [Per-service CPU, peak RSS, SDK results, and runner identity](history-scheduler-handoff-20261210/priority-ab/)
+
+| Binary | SHA256 |
+| --- | --- |
+| Control History | `a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962` |
+| Candidate History | `fd5848ada6e2c56c7b014475e1cd385f3339b01907c6538a7774444cbe5d56ef` |
+| Frontend and Matching | `bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa` |
+| Worker | `f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a` |
+| Go SDK driver | `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` |
+
+| Workload and pair order | Full / middle wf/s | History / stack CPU-ms per workflow | SDK p99 ms | Stack peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Echo 1 control | 98.08 / 98.76 | 6.757 / 12.325 | 3061.0 | 352.6 |
+| Echo 1 candidate | 102.83 / 92.18 | 6.330 / 11.731 | 2956.5 | 355.3 |
+| Echo 2 candidate | 81.69 / 71.84 | 6.782 / 12.116 | 5041.4 | 355.7 |
+| Echo 2 control | 108.53 / 112.69 | 6.308 / 11.535 | 2420.1 | 356.2 |
+| Echo 3 control | 87.61 / 87.32 | 6.564 / 11.819 | 4397.3 | 362.6 |
+| Echo 3 candidate | 109.31 / 110.08 | 6.369 / 11.621 | 2952.8 | 355.4 |
+| Echo 4 candidate | 84.37 / 93.93 | 6.833 / 12.204 | 7045.9 | 353.2 |
+| Echo 4 control | 65.65 / 59.34 | 7.349 / 12.761 | 5685.8 | 346.4 |
+| Activities 1 control | 14.930 / 15.018 | 26.603 / 53.532 | 2601.6 | 319.4 |
+| Activities 1 candidate | 13.433 / 11.081 | 30.571 / 59.282 | 18746.1 | 341.7 |
+| Activities 2 candidate | 14.932 / 14.166 | 31.396 / 61.239 | 6992.0 | 321.6 |
+| Activities 2 control | 14.925 / 14.749 | 26.879 / 53.803 | 2926.2 | 325.7 |
+| Activities 3 control | 14.808 / 13.654 | 31.687 / 59.939 | 9505.1 | 352.8 |
+| Activities 3 candidate | 14.681 / 13.755 | 30.466 / 57.899 | 11301.6 | 328.8 |
+
+Echo History CPU per success fell a median 4.65% and stack CPU fell 3.02%, with increases in pair 2. Middle throughput moved −6.66%, −36.25%, +26.07%, and +58.30%. The median paired p99 change was +10.25%. The control's own middle throughput ranged from 59.34 to 112.69 workflows/s. Echo results therefore give limited confidence in the throughput gains.
+
+Activity-heavy p99 rose 620.56%, 138.95%, and 18.90% in the three pairs. The median changes were −3.95% for middle throughput, +14.92% for History CPU per success, and +10.74% for stack CPU per success. Activity peak History RSS moved +5.61%, −2.14%, and −12.46%. The activity latency and CPU measurements give no basis to retain the candidate. The experiment is preserved at the tested SHA and the branch restores the starting Rust tree. Future attribution can correlate the measured core offers with the SQL call sites and durable write phases, which account for substantially more measured time than the ready priority lookup or known-empty virtual queue turns.
