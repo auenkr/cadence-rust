@@ -32,8 +32,7 @@ use tracing_subscriber::EnvFilter;
 fn main() -> anyhow::Result<()> {
     #[cfg(feature = "combined-history")]
     if std::env::args_os().next().is_some_and(|program| {
-        std::path::Path::new(&program).file_name()
-            == Some(std::ffi::OsStr::new("cadence-history"))
+        std::path::Path::new(&program).file_name() == Some(std::ffi::OsStr::new("cadence-history"))
     }) {
         return cadence_history::standalone::run();
     }
