@@ -1,44 +1,24 @@
-name: SDK client capacity
-on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: Benchmark to run
-        type: choice
-        options: [compare, probe]
-        default: compare
-  push:
-    branches: ['t3/benchmark-client-capacity']
-    paths:
-      - .github/workflows/sdk-client-capacity.yml
-      - evals/benchmark/sdk-capacity/**
-      - evals/e2e/frontend-gate/benchmark/capacity*.go
+name: Pinned Go server footprint
+on: workflow_dispatch
 concurrency:
-  group: sdk-client-capacity-${{ github.ref }}-${{ inputs.mode || 'compare' }}
+  group: go-server-footprint-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  capacity:
+  footprint:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go/go.mod
-          cache: false
-      - name: Build exact Go source and frozen SDK driver
+      - name: Rebuild the benchmark Go server and measure its executable
         run: |
-          mkdir -p out
-          git rev-parse HEAD > out/head-sha.txt
-          git -C go rev-parse HEAD > out/go-source.txt
-          lscpu > out/cpu.txt
-          lscpu -e=CPU,CORE,SOCKET,NODE > out/cpu-topology.txt
-          go version > out/go-version.txt
+          set -euo pipefail
+          mkdir -p out /tmp/go-server-elf
+          git rev-parse HEAD HEAD:go HEAD:go-overlay > out/source.txt
           scripts/go-overlay.sh
           mkdir /tmp/sdk-capacity-go
           rsync -a --exclude .git go/ /tmp/sdk-capacity-go/
@@ -47,57 +27,19 @@ jobs:
           grep -q '^BUILD_TS_UNIX=946684800$' /tmp/sdk-capacity-go/scripts/get-ldflags.sh
           git -C /tmp/sdk-capacity-go add -A
           GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00:00Z' git -C /tmp/sdk-capacity-go -c user.email=ci@example.com -c user.name=ci commit -qm ci
-          docker build --target cadence-auto-setup -t cadence-go:ci /tmp/sdk-capacity-go > out/go-image-build.log 2>&1
+          docker build --target cadence-auto-setup -t cadence-go:ci /tmp/sdk-capacity-go > out/go-image-build.log 2>&1 || { tail -80 out/go-image-build.log; exit 1; }
           docker run --rm --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-server.sha256
-          cd evals/e2e/frontend-gate
-          gofmt -w benchmark/main.go
-          git diff -- benchmark/main.go > "$GITHUB_WORKSPACE/out/frozen-format.diff"
-          go build -trimpath -o "$GITHUB_WORKSPACE/out/frozen" ./benchmark
-          sha256sum "$GITHUB_WORKSPACE/out/frozen" > "$GITHUB_WORKSPACE/out/frozen.sha256"
-          gofmt -w benchmark/capacity*.go
-          git diff -- benchmark/capacity*.go > "$GITHUB_WORKSPACE/out/capacity-format.diff"
-          go vet -tags sdkcapacity ./benchmark
-          go test -tags sdkcapacity ./benchmark
-          go build -trimpath -tags sdkcapacity -o "$GITHUB_WORKSPACE/out/capacity" ./benchmark
-          sha256sum "$GITHUB_WORKSPACE/out/capacity" > "$GITHUB_WORKSPACE/out/capacity.sha256"
-          python3 ../../benchmark/sdk-capacity/instrument.py benchmark/main.go
-          gofmt -w benchmark/main.go
-          go build -trimpath -o "$GITHUB_WORKSPACE/out/profiled" ./benchmark
-          sha256sum "$GITHUB_WORKSPACE/out/profiled" > "$GITHUB_WORKSPACE/out/profiled.sha256"
-      - name: Check merger and threshold accounting
-        run: |
-          python3 -m unittest discover -s evals/benchmark/sdk-capacity > out/python-tests.log 2>&1
-      - name: Measure frozen SDK against durable Go/MySQL
-        if: inputs.mode == 'probe'
-        run: |
-          python3 -u evals/benchmark/sdk-capacity/probe.py > out/probe.log 2>&1 || { cat out/probe.log; exit 1; }
-          cat out/probe.log
-      - uses: docker/setup-buildx-action@v3
-        if: inputs.mode != 'probe'
-      - name: Build current Rust source with a fresh target
-        if: inputs.mode != 'probe'
-        run: |
-          git rev-parse HEAD:rust > out/rust-tree.txt
-          docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=thin \
-            --build-arg RELEASE_CODEGEN_UNITS=16 --output type=local,dest=/tmp/sdk-capacity-rust . > out/rust-image-build.log 2>&1
-          docker buildx build --builder default --load --pull=false -f rust/Dockerfile \
-            --build-context builder=/tmp/sdk-capacity-rust --build-arg GO_IMAGE=cadence-go:ci \
-            -t cadence-rust:ci . >> out/rust-image-build.log 2>&1
-          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real \
-            /usr/local/bin/cadence-history /usr/local/bin/cadence-worker > out/rust-binaries.sha256
-      - name: Compare the real Go and Rust SDK workloads
-        if: inputs.mode != 'probe'
-        run: |
-          python3 -u evals/benchmark/sdk-capacity/validate.py > out/compatibility.log 2>&1 || { tail -70 out/compatibility.log; exit 1; }
-          tail -30 out/compatibility.log
+          container=$(docker create cadence-go:ci)
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+          docker cp "$container:/usr/local/bin/cadence-server" /tmp/go-server-elf/cadence-server
+          tar --mtime=@0 --owner=0 --group=0 -C /tmp/go-server-elf -cf - cadence-server |
+            xz -T1 -6 > /tmp/go-server-elf.tar.xz
+          stat -c '%s %n' /tmp/go-server-elf/cadence-server /tmp/go-server-elf.tar.xz | tee out/sizes.txt
+          sha256sum /tmp/go-server-elf/cadence-server /tmp/go-server-elf.tar.xz | tee out/hashes.txt
+          cmp <(cut -d ' ' -f1 out/go-server.sha256) <(head -1 out/hashes.txt | cut -d ' ' -f1)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sdk-client-${{ inputs.mode || 'compare' }}
-          path: |
-            out/
-            !out/frozen
-            !out/profiled
-            !out/capacity
-            !out/**/*-samples.json
+          name: go-server-footprint
+          path: out/
           retention-days: 3
