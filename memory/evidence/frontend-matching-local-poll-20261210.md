@@ -110,6 +110,10 @@ Local throughput rose 15.72% and 8.45%. CPU per completion fell 6.27% and 5.25%.
 p95 fell 15.72% and 16.00%, and p99 fell 11.55% and 26.86%. The local cells
 used 4.11 and 1.08 MiB more sampled peak cgroup memory. The benchmark
 isolates the transport in one process layout and one workflow shape.
+The cgroup `cpu.stat` deltas show user CPU savings of 0.461 and 0.368 ms
+per success and system CPU savings of 0.197 and 0.178 ms. Those counters
+cover the full Cadence stack and cannot allocate savings to individual
+HTTP/2, socket or scheduler operations.
 
 | Executable | SHA256 |
 | --- | --- |
