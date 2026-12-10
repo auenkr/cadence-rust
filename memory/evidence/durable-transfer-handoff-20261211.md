@@ -50,7 +50,7 @@ A second owner-side cache would duplicate a reader that already handles the stea
 | [48655094103](https://github.com/auenkr/cadence-rust/actions/runs/48655094103) | `a7c7661b984307f9890f03386181d152fbbcfd31` | Success. Tail reuse recovered the three intercepted SDK runs. |
 | [48655102316](https://github.com/auenkr/cadence-rust/actions/runs/48655102316) | `bb7679c1d7e909fdc20ea6e372f45368bd418510` | Success. Cache-page reuse recovered the three intercepted SDK runs. |
 | [48656784806](https://github.com/auenkr/cadence-rust/actions/runs/48656784806) | `ddf4ef6d879345f49e486f11807323fbc73d3d0d` | Success. Reclassified the verified stock profile by queue operation. |
-| [48656858149](https://github.com/auenkr/cadence-rust/actions/runs/48656858149) | `668d1f07453810f1ac23c840fb65cedbbf6bbaec` | Running fresh-target formatting, workspace Clippy and tests for tail reuse. |
+| [48656858149](https://github.com/auenkr/cadence-rust/actions/runs/48656858149) | `668d1f07453810f1ac23c840fb65cedbbf6bbaec` | Success. Fresh-target workspace formatting, Clippy, and tests passed for tail reuse with 4,095 passing, zero failures, and 45 ignored. |
 
 The MySQL mixed gate completed five original SDK workflows across carried state, History SIGKILL, graceful restart, MySQL restart, and TCP fallback. The prototype extended a transfer slice seven times. Every History launch had live SHA-256 `5a09af189de4d5eefedef621182eeaaeecf5d8666fbe122dbd0ccd560fa93b4b`. The original Go peer and SDK executable hashes are preserved with the cases. [Live identities and task outcomes](durable-transfer-handoff-20261211/mixed-results.json) · [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48649497320/artifacts/16457154701)
 
@@ -106,4 +106,6 @@ The original offer path formats and parses the same two-second gRPC timeout on e
 | [48657381360](https://github.com/auenkr/cadence-rust/actions/runs/48657381360) | `29f983cb8f6d387e7e97cca33300e8e82b0815fb` | Hosted formatting reported one line wrap, applied in the follow-up. |
 | [48657782948](https://github.com/auenkr/cadence-rust/actions/runs/48657782948) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Running fresh-target formatting and workspace validation. |
 | [48657784007](https://github.com/auenkr/cadence-rust/actions/runs/48657784007) | `f540d6efabc1da7be8efd761c6937c624d06c370` | Running the same-runner reverse-order comparison. |
-| [48659402027](https://github.com/auenkr/cadence-rust/actions/runs/48659402027) | `a78c94768ff81f50aaedce68b212ec0ebd73143c` | Running the original Go peer recovery gate against the same Rust source tree. |
+| [48659402027](https://github.com/auenkr/cadence-rust/actions/runs/48659402027) | `a78c94768ff81f50aaedce68b212ec0ebd73143c` | Success. Recovered all five original SDK runs against the original Go peers on MySQL. Confirmed 15 timeout-format and four cache-format elisions. |
+
+All mixed History launches used live SHA-256 `290334a13a572ac5214f1830bea2e5fd5bc69c1b55a4c40ecdae3c7eba158043`. The SDK and Go server executable hashes are retained with the five cases. The archive matched SHA-256 `e85ae85e1694869508d54f1d60cbb7f057595d704ca7aeb7d8798f07358ea083`. [Live results](durable-transfer-handoff-20261211/offer-mixed-results.json) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48659402027/artifacts/16463090347)
