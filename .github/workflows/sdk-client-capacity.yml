@@ -32,13 +32,25 @@ jobs:
           lscpu > out/cpu.txt
           go version > out/go-version.txt
           scripts/go-overlay.sh
-          docker build --target cadence-auto-setup -t cadence-go:ci go > out/go-image-build.log 2>&1
+          mkdir /tmp/sdk-capacity-go
+          rsync -a --exclude .git go/ /tmp/sdk-capacity-go/
+          git -C /tmp/sdk-capacity-go init -q -b ci
+          sed -i 's/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/' /tmp/sdk-capacity-go/scripts/get-ldflags.sh
+          grep -q '^BUILD_TS_UNIX=946684800$' /tmp/sdk-capacity-go/scripts/get-ldflags.sh
+          git -C /tmp/sdk-capacity-go add -A
+          GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00:00Z' git -C /tmp/sdk-capacity-go -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker build --target cadence-auto-setup -t cadence-go:ci /tmp/sdk-capacity-go > out/go-image-build.log 2>&1
           docker run --rm --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-server.sha256
           cd evals/e2e/frontend-gate
           gofmt -w benchmark/main.go
           git diff -- benchmark/main.go > "$GITHUB_WORKSPACE/out/frozen-format.diff"
           go build -trimpath -o "$GITHUB_WORKSPACE/out/frozen" ./benchmark
           sha256sum "$GITHUB_WORKSPACE/out/frozen" > "$GITHUB_WORKSPACE/out/frozen.sha256"
+          gofmt -w benchmark/capacity.go
+          git diff -- benchmark/capacity.go > "$GITHUB_WORKSPACE/out/capacity-format.diff"
+          go test -tags sdkcapacity ./benchmark
+          go build -trimpath -tags sdkcapacity -o "$GITHUB_WORKSPACE/out/capacity" ./benchmark
+          sha256sum "$GITHUB_WORKSPACE/out/capacity" > "$GITHUB_WORKSPACE/out/capacity.sha256"
           python3 ../../benchmark/sdk-capacity/instrument.py benchmark/main.go
           gofmt -w benchmark/main.go
           go build -trimpath -o "$GITHUB_WORKSPACE/out/profiled" ./benchmark
@@ -55,6 +67,7 @@ jobs:
             out/
             !out/frozen
             !out/profiled
+            !out/capacity
             !out/**/*-samples.json
             !out/**/*-tail-history.json
           retention-days: 3
