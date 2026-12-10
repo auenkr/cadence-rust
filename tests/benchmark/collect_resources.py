@@ -79,7 +79,19 @@ def cpu_seconds(before_ns, after_ns):
     return (after_ns - before_ns) / 1_000_000_000
 
 
-def collect(interval, output, names, start_event=None, end_event=None, duration=None, ready_event=None, event_timeout=180, extra_output=None):
+def process_status(pid):
+    fields = dict(line.split(":", 1) for line in Path(f"/proc/{pid}/status").read_text().splitlines())
+    return {
+        "pid": pid,
+        "cpus_allowed": fields["Cpus_allowed_list"].strip(),
+        "rss_bytes": int(fields["VmRSS"].split()[0]) * 1024,
+        "hwm_bytes": int(fields["VmHWM"].split()[0]) * 1024,
+        "threads": int(fields["Threads"]),
+    }
+
+
+def collect(interval, output, names, start_event=None, end_event=None, duration=None, ready_event=None,
+            event_timeout=180, extra_output=None, process_pids=None):
     if bool(start_event) != bool(end_event):
         raise ValueError("--start-event and --end-event must be provided together")
     if not start_event and duration is None:
@@ -114,11 +126,21 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
     memory_metrics = {"memory_bytes": "peak_cgroup_memory_bytes",
                       "anon_bytes": "peak_cgroup_anon_bytes", "file_bytes": "peak_cgroup_file_bytes"}
     peaks = defaultdict(dict)
+    processes = {}
+    total_peak = 0
 
     def record_peaks(readings):
+        nonlocal total_peak
+        total_peak = max(total_peak, sum(data["memory_bytes"] for data in readings.values()))
         for name, data in readings.items():
             for counter, metric in memory_metrics.items():
                 peaks[name][metric] = max(peaks[name].get(metric, 0), data[counter])
+        for name, pid in (process_pids or {}).items():
+            status = process_status(pid)
+            proc = processes.setdefault(name, {"before": status, "peak_sampled_rss_bytes": 0, "peak_sampled_threads": 0})
+            proc["after"] = status
+            proc["peak_sampled_rss_bytes"] = max(proc["peak_sampled_rss_bytes"], status["rss_bytes"])
+            proc["peak_sampled_threads"] = max(proc["peak_sampled_threads"], status["threads"])
 
     record_peaks(first)
     samples = 1
@@ -156,7 +178,9 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
               "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
               "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
               "interval_method": "start/end marker files" if start_event else "fixed duration",
-              "containers": containers_result}
+              "peak_total_sampled_cgroup_memory_bytes": total_peak, "containers": containers_result}
+    if process_pids:
+        result["processes"] = processes
     Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -170,12 +194,15 @@ def main():
     ap.add_argument("--end-event", help="stop the measured interval when this marker file appears")
     ap.add_argument("--ready-event", help="write after baseline capture; SDK waits for this before measured traffic")
     ap.add_argument("--extra-output", help="also write cpu.stat throttling + memory before/after for ALL running containers (incl. MySQL)")
+    ap.add_argument("--process-pid", nargs=2, action="append", metavar=("NAME", "PID"), default=[],
+                    help="also sample RSS and threads for this host PID; repeat for each named process")
     ap.add_argument("--event-timeout", type=float, default=180, help="maximum seconds waiting for each marker")
     a = ap.parse_args()
     if a.duration is not None and a.duration <= 0 or a.interval <= 0 or a.event_timeout <= 0:
         ap.error("duration and interval must be positive")
     try:
-        collect(a.interval, a.output, a.containers, a.start_event, a.end_event, a.duration, a.ready_event, a.event_timeout, a.extra_output)
+        collect(a.interval, a.output, a.containers, a.start_event, a.end_event, a.duration, a.ready_event,
+                a.event_timeout, a.extra_output, {name: int(pid) for name, pid in a.process_pid})
     except ValueError as error:
         ap.error(str(error))
 

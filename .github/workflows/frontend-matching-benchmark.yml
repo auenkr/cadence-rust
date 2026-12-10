@@ -93,9 +93,9 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: 'Diagnostic mode for decision tracing, SQL statement capture, or the low-end all-Rust runtime A/B'
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, low-end-runtime]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -324,7 +324,7 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
-      - name: Run paired Go and Rust workload
+      - name: Run paired SDK workload
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
@@ -346,6 +346,7 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
+            ${{ inputs.trace_decision == 'low-end-runtime' && '--low-end-runtime' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -362,7 +363,7 @@ jobs:
             jeprof --text --inuse_space --lines "$d/cadence-history" "$best" 2>&1 | head -80 > "$d/jeprof-top-lines.txt" || true
           done
       - name: Verify complete paired benchmark evidence
-        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' }}
+        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' && inputs.trace_decision != 'low-end-runtime' }}
         run: |
           set +e
           python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
@@ -394,7 +395,7 @@ jobs:
           cat out/machine-spec.md
           {
             echo "# Benchmark report ($(git rev-parse --short HEAD))"
-            for f in out/paired-benchmark/three-arm-report.md out/three-arm-report.md out/paired-benchmark/comparison-c*.md out/comparison-c*.md; do
+            for f in out/paired-benchmark/low-end-report.md out/paired-benchmark/three-arm-report.md out/three-arm-report.md out/paired-benchmark/comparison-c*.md out/comparison-c*.md; do
               [ -f "$f" ] && { echo; cat "$f"; }
             done
             echo; cat out/machine-spec.md

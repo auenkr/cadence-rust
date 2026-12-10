@@ -1,0 +1,16 @@
+# Two-CPU all-Rust MySQL runtime comparison
+
+Baseline is the Rust tree at `9b0e288eced84f32199c65b0ff5f89f1707a8d7a`. The comparison uses one image for all four Rust services in both arms and the existing closed-loop Go SDK echo driver over TChannel. Each arm gets a fresh MySQL 8.0 database. Both use TCP and stock durability (`innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`, `log_bin=1`). The existing equal-budget PostgreSQL/MySQL run 48450900247 remains a separate experiment.
+
+The four service containers and MySQL share exactly two eligible logical CPUs. Services can use both CPUs, and MySQL retains its 1.5-CPU quota. The memory caps are 192 MiB each for Frontend and Matching, 384 MiB for History, 128 MiB for Worker and 1,024 MiB for MySQL. These caps total 1,920 MiB, with zero container swap. The collector verifies each kernel cgroup's effective CPU mask, CPU and memory limits, and lack of OOM events. System processes and the Docker daemon are outside this accounting. The SDK driver and collector run on the remaining eligible CPUs. The driver has separate whole-process peak RSS and CPU accounting.
+
+The treatment sets the existing `TOKIO_WORKER_THREADS=1` environment variable for each Cadence service. The baseline lets Tokio use available parallelism. Both arms retain the existing History blocking pool, queue limits, database pool configuration, RPC settings and transaction paths. The [earlier two-worker History experiment](perf-history-sql-blocking-20261124.md) changed runner hardware between arms, which left the worker-count effect unresolved. The [startup profiles](perf-history-bootmem-20261125.md) found on-demand queue and cache allocations, which favors testing scheduler contention before modifying backpressure. The [connection pool](mysql-pool-churn-20261209.md), [row projection](history-mysql-current-run-projection.md), [socket](history-mysql-unix-socket-recovery.md), and [commit-boundary audit](history-mysql-durable-write-bound.md) bound what this scheduling experiment can affect.
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/low-end-throughput-memory \
+  -f service=all -f trace_decision=low-end-runtime -f rust_services=frontend,matching,history,worker \
+  -f database=mysql -f mysql_args=none -f shape=echo -f concurrency=128 \
+  -f requests=6000 -f warmup=200 -f repetitions=3 -f fresh_build=true
+```
+
+Full-window and middle-half successful workflows per second, p95/p99 latency and failures come from the SDK. CPU per success comes from cumulative cgroup CPU deltas over the synchronized measurement window. The stack memory peak is the maximum observed sum of the five cgroups' memory charges at one sample and includes their charged file pages and kernel memory. Per-process RSS is sampled in that window, alongside the kernel's lifetime high-water mark and peak observed thread counts. Independent process or container peaks have different timestamps. Raw reports retain the configuration, cgroup memory events, MySQL session types and status counters, and binary SHA256s.
