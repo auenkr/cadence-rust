@@ -17,4 +17,10 @@ Full-window and middle-half successful workflows per second, p95/p99 latency and
 
 ## Hosted evidence
 
-[48459862965](https://github.com/auenkr/cadence-rust/actions/runs/48459862965) is running at `ee30505d7b9f228f50f60a61c9c4e827b264127d`. This is the fresh uncached optimized image build and six-cell c128 comparison.
+| Run | Head | Scope | Conclusion |
+| --- | --- | --- | --- |
+| [48459862965](https://github.com/auenkr/cadence-rust/actions/runs/48459862965) | `ee30505d7b9f228f50f60a61c9c4e827b264127d` | Fresh uncached optimized image and six-cell c128 comparison | In progress |
+| [48460714484](https://github.com/auenkr/cadence-rust/actions/runs/48460714484) | `7374b2f63` | Fresh MySQL mixed SDK gate with Go Worker, two Rust History hosts, the one-worker override, and database and service recovery | In progress |
+| [48460714497](https://github.com/auenkr/cadence-rust/actions/runs/48460714497) | `7374b2f63` | Fresh uncached workspace formatting, Clippy and tests | In progress |
+
+The compatibility gate tests the Tokio setting separately from CPU affinity and memory caps. It kills both History hosts, restarts MySQL, loses the primary History host, and kills Matching and Frontend while the SDK checks in-flight work. The image comparison exercises the Rust Worker. The mixed stack uses the Go Worker to check interoperation.
