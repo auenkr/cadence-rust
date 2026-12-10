@@ -5,7 +5,7 @@ on:
       shape:
         description: Workload cells to run on the immutable binary set
         type: choice
-        options: [all, echo, activities, profile]
+        options: [all, echo, activities, profile, mixed]
         default: all
       build_profile:
         description: Use workspace release optimizations or the thin-LTO diagnostic fallback
@@ -149,6 +149,17 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
           DOCKER
           docker image inspect cadence-local-history-ci --format '{{.Id}}' > out/image.txt
+      - uses: actions/setup-go@v6
+        if: matrix.shape == 'mixed'
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build original Go History for the mixed ownership gate
+        if: matrix.shape == 'mixed'
+        run: |
+          binary="$RUNNER_TEMP/local-history-bin/release/cadence-go-server"
+          (cd go && go build -trimpath -p 2 -ldflags='-s -w' -o "$binary" ./cmd/server)
+          sha256sum "$binary" > out/go-history-built.sha256
       - name: Install and verify perf on the diagnostic runner
         if: matrix.shape == 'profile'
         run: |

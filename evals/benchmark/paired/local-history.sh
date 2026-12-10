@@ -48,6 +48,9 @@ create_schema() {
     cp -r "$root/go/config" "$work/config"
     # Both layouts use the already-qualified single History seed.
     sed -i 's/^  bootstrapHosts:.*/  bootstrapHosts: ["127.0.0.1:7934"]/' "$work/config/development.yaml"
+    if [[ "$shape" == mixed ]]; then
+        sed -i 's/^  numHistoryShards:.*/  numHistoryShards: 16/' "$work/config/development.yaml"
+    fi
     cp "$work/config/development.yaml" "$work/config/development_sqlite.yaml" "$cell/"
     (
         cd "$work"
@@ -134,18 +137,110 @@ run_sdk() {
 }
 
 report_calls() {
-    local phase=$1 pid
+    local phase=$1 snapshot=${2:-$1} pid seen total
     pid=$(cat "$cell/$phase-cadence-server.pid")
+    seen=$(grep -c '^local_history_calls ' "$cell/$phase-cadence-server.log" || true)
     docker exec "$container" /bin/bash -c 'kill -USR1 "$1"' report "$pid"
     for ((attempt = 0; attempt < 10; attempt++)); do
-        if [[ $(grep -c '^local_history_calls ' "$cell/$phase-cadence-server.log" || true) -ge 6 ]]; then
-            break
-        fi
+        total=$(grep -c '^local_history_calls ' "$cell/$phase-cadence-server.log" || true)
+        if (( total >= seen + 6 )); then break; fi
         sleep 1
     done
-    grep '^local_history_calls ' "$cell/$phase-cadence-server.log" > "$cell/$phase-local-calls.txt"
-    test "$(wc -l < "$cell/$phase-local-calls.txt")" = 6
+    test "$total" = "$((seen + 6))"
+    grep '^local_history_calls ' "$cell/$phase-cadence-server.log" | tail -6 > "$cell/$snapshot-local-calls.txt"
 }
+
+run_mixed() {
+    cell=$out/mixed
+    work=$data/mixed
+    mkdir -p "$cell"
+    create_schema
+    start_cluster 1 initial
+    register > "$cell/domain.log" 2>&1
+    check_databases > "$cell/db-before.txt"
+    local requests=800 remote=127.0.0.1:17934 local_addr=127.0.0.1:7934
+    local before after first_pid second_pid
+    start_go_history() {
+        local phase=$1
+        docker exec -d "$container" /bin/bash -ec '
+            phase=$1
+            printf "%s\n" "$$" > "/evidence/$phase-go-history.pid"
+            export HISTORY_PORT=17934 HISTORY_PORT_GRPC=17834 HISTORY_PORT_PPROF=17937
+            exec /binaries/cadence-go-server --root /work --env development --zone sqlite \
+                start --services history > "/evidence/$phase-go-history.log" 2>&1
+        ' start "$phase"
+        for ((attempt = 0; attempt < 90; attempt++)); do
+            if [[ -s "$cell/$phase-go-history.pid" ]] && (echo > /dev/tcp/127.0.0.1/17834) 2>/dev/null; then break; fi
+            sleep 1
+        done
+        local pid
+        pid=$(cat "$cell/$phase-go-history.pid")
+        docker exec "$container" sha256sum "/proc/$pid/exe" > "$cell/$phase-go-history.sha256"
+        test "$(cut -d' ' -f1 "$cell/$phase-go-history.sha256")" = "$(cut -d' ' -f1 "$out/go-history-built.sha256")"
+    }
+    wait_owner() {
+        local address=$1 selector=$2 output=$3
+        for ((attempt = 0; attempt < 45; attempt++)); do
+            if cli admin host describe --had "$address" --pf > "$output" 2>&1 &&
+                jq -e --arg address "$address" --argjson expected "$selector" \
+                    '(.address // .Address) == $address and (((.numberOfShards // .NumberOfShards) > 0) == $expected)' "$output" >/dev/null; then
+                return 0
+            fi
+            sleep 2
+        done
+        cat "$output"
+        return 1
+    }
+    start_hits() {
+        awk '$2 == "method=StartWorkflowExecution" { print substr($3,7) }' "$cell/$1-local-calls.txt"
+    }
+    run_phase() {
+        local phase=$1 expected=$2
+        report_calls initial "$phase-before"
+        before=$(start_hits "$phase-before")
+        run_sdk -shape echo -label "$phase" -requests "$requests" -warmup 0 -concurrency 16 \
+            -output "$cell/$phase-sdk.json" > "$cell/$phase-sdk.log" 2>&1
+        jq -e --argjson requests "$requests" '.successful == $requests and .failed == 0' "$cell/$phase-sdk.json"
+        report_calls initial "$phase-after"
+        after=$(start_hits "$phase-after")
+        printf '%s local StartWorkflowExecution=%s total=%s\n' "$phase" "$((after-before))" "$requests" | tee -a "$cell/routing.txt"
+        if [[ "$expected" == split ]]; then
+            (( after - before > 0 && after - before < requests ))
+        else
+            (( after - before == requests ))
+        fi
+    }
+
+    start_go_history initial
+    first_pid=$(cat "$cell/initial-go-history.pid")
+    wait_owner "$remote" true "$cell/go-owner-initial.json"
+    wait_owner "$local_addr" true "$cell/rust-owner-initial.json"
+    run_phase with-go-history split
+    docker exec "$container" /bin/bash -c 'kill -KILL "$1"' stop "$first_pid"
+    # Ringpop must remove the dead remote owner before the local-only arm.
+    for ((attempt = 0; attempt < 65; attempt++)); do
+        if cli admin host describe --had "$local_addr" --pf > "$cell/rust-owner-promoted.json" 2>&1 &&
+            jq -e '(.numberOfShards // .NumberOfShards) == 16' "$cell/rust-owner-promoted.json" >/dev/null; then
+            break
+        fi
+        sleep 2
+    done
+    jq -e '(.numberOfShards // .NumberOfShards) == 16' "$cell/rust-owner-promoted.json"
+    run_phase local-after-go-kill local
+    start_go_history restarted
+    second_pid=$(cat "$cell/restarted-go-history.pid")
+    test "$first_pid" != "$second_pid"
+    wait_owner "$remote" true "$cell/go-owner-restarted.json"
+    wait_owner "$local_addr" true "$cell/rust-owner-restarted.json"
+    run_phase with-go-history-restarted split
+    check_databases > "$cell/db-after.txt"
+    cmp "$cell/db-before.txt" "$cell/db-after.txt"
+}
+
+if [[ "$shape" == mixed ]]; then
+    run_mixed
+    exit 0
+fi
 
 run_profiler() {
     local cell=$1 prefix=$2
