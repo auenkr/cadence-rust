@@ -21,3 +21,19 @@ The run succeeded on source and workflow head `7a4f2b261049b3de0b22a25938a7ef2dd
 | SDK benchmark driver | `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` |
 
 Use the workflow at the tested head and set `database=sqlite-compare`, `trace_decision=low-end-sql`, `rust_services=all`, `shape=echo`, `repetitions=2`, `concurrency=128`, `requests=6000`, `warmup=200`, `sticky=false`, and `payload_bytes=1024`. The measured invocation and preflight are preserved in `paired-benchmark/commands.json` and `sql-preflight/` in the artifact.
+
+## CPU budget for the 100× throughput target
+
+The per-container CPU counters in `paired-benchmark/sql-backend-summary.json` give the following cost per successful SQLite workflow. No Cadence container recorded CPU quota throttling in either cell. The SDK driver cost is separate from stack CPU.
+
+| Process | Pair 1 CPU-ms | Pair 2 CPU-ms |
+| --- | ---: | ---: |
+| History | 5.010 | 5.026 |
+| Frontend | 2.604 | 2.601 |
+| Matching | 1.477 | 1.480 |
+| Worker | 0.014 | 0.014 |
+| SDK driver | 1.609 | 1.616 |
+
+The 3,899 workflows/s target allows at most 0.513 stack CPU-ms per completion on two cores. History, Frontend, and Matching each exceed that entire budget individually. Even with History and Matching CPU removed, Frontend and Worker would still consume about five times the target budget. This makes Frontend cost attribution a separate priority from the ongoing History persistence and local Matching dispatch experiments.
+
+At the measured client cost, the SDK driver would need 6.27–6.30 cores to sustain the target, and its two eligible logical CPUs would cap it near 1,238–1,243 workflows/s if CPU cost per completion stayed constant. This is a benchmark capacity estimate based on the measured workload. A target-scale validation needs enough SDK generation capacity outside the two-CPU server budget. Preserve the same public SDK calls and check client CPU utilization and completion rate when scaling out the load generator.
