@@ -1,0 +1,5 @@
+variant: attr-symbols
+as-built ELF bytes: 119773832 (114.23 MiB)
+tool-free tar.xz bytes (3 hardlinked roles): 30034888
+sha256: 696b386603d38b9ad8966ce1f08bd71ecbea781777aff19241baad667a600da2
+same-code strip --strip-all bytes: 65097584
