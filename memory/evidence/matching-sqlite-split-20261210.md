@@ -13,7 +13,8 @@ The experiment starts from origin/master `009acd3995e218517a4fd8d21c62fb1cc5e0a7
 
 | Run | Head | State |
 | --- | --- | --- |
-| Two-layout benchmark and Matching SIGKILL | `182bdeb421c0af044fd63c4cdd24593bab83f414` | [48604605908](https://github.com/auenkr/cadence-rust/actions/runs/48604605908), combined recovery passed; split fixture setup left the workflow file read-only for the container |
+| Paired measurement and SIGKILL retry | `6a5c1861dc66772df19614df3c4edadc8fd05f6f` | [48606669647](https://github.com/auenkr/cadence-rust/actions/runs/48606669647), in progress |
+| First measurement and Matching SIGKILL | `182bdeb421c0af044fd63c4cdd24593bab83f414` | [48604605908](https://github.com/auenkr/cadence-rust/actions/runs/48604605908), combined recovery passed; split fixture setup left the workflow file read-only for the container |
 | Optimized fixture archive | `2838431345af7f98964d1d16f81500b9a5558cbb` | [48592652398](https://github.com/auenkr/cadence-rust/actions/runs/48592652398), build passed, superseded measurement job cancelled |
 | Superseded single-job benchmarks | `5ce80de3e`, `b94e07def` | [48589517082](https://github.com/auenkr/cadence-rust/actions/runs/48589517082), [48592530858](https://github.com/auenkr/cadence-rust/actions/runs/48592530858), cancelled before measurement |
 | Clean workspace Clippy and tests | `2c3d518e85c96a88cacec3603a3d9b8d950522be` | [48589626677](https://github.com/auenkr/cadence-rust/actions/runs/48589626677), success |
@@ -39,3 +40,5 @@ The independent SDK check compiled and vetted the fixture driver with the pinned
 The optimized fixture build finished after approximately 62 minutes. The measurement run reuses artifact `16433927099` with GitHub-registered SHA-256 `d89c5d00d9026245c089b5151d1a4f750aead9af01870f9c9d0a18d959505abd`. The measurement revision includes SDK worker startup in durable-backlog latency and verifies every indexed activity invocation. [Binary archive](https://github.com/auenkr/cadence-rust/actions/runs/48592652398/artifacts/16433927099)
 
 The first paired measurement recovered 24 combined-file workflows with zero missing, duplicate, or unexpected activity invocations after Matching SIGKILL. During split setup, the host SQLite read opened the WAL sidecars under the runner account and History and Worker then reported a read-only workflow database. The fixture now aligns database and sidecar ownership with the container user in both arms. The retry reuses the same release archive. [First measurement artifact](https://github.com/auenkr/cadence-rust/actions/runs/48604605908/artifacts/16434091014)
+
+The first measurement archive verified against SHA-256 `a2be41c06cad2af45700b61fc3e182e201074b6223a3bb35e29e9e44d5048778`. [Retained recovery and startup evidence](matching-sqlite-split-20261210/setup-failure/)

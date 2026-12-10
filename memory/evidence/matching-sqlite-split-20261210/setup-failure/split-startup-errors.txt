@@ -1,0 +1,10 @@
+worker-1    | Error: failed to register system domain: Go domain metadata database error: attempt to write a readonly database
+matching-1  | SQLite fixture task-store /cadence-data/cadence_matching.db journal=wal synchronous=2
+history-1   | 2026-12-10T17:34:27.924582Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=0 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:34:27.924743Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=1 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:34:27.925066Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=2 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:34:27.925139Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=3 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:35:27.926670Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=0 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:35:27.926789Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=1 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:35:27.926888Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=2 error=shard store error: Internal("attempt to write a readonly database")
+history-1   | 2026-12-10T17:35:27.926967Z ERROR cadence_history::wiring::assembly::controller: Unable to create history shard engine shard_id=3 error=shard store error: Internal("attempt to write a readonly database")

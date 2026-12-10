@@ -1,0 +1,28 @@
+{
+  "successful": 24,
+  "failed": 0,
+  "errors": [],
+  "elapsed_seconds": 0.245987375,
+  "latency_ms": {
+    "p50": 199.365819,
+    "p95": 240.007898,
+    "p99": 242.199453
+  },
+  "successful_workflows_per_second": 97.56598280704446,
+  "target_rate": 0,
+  "middle_half_workflows_per_second": 191.29374959788458,
+  "stack_cpu_ms_per_success": 11.139416666666664,
+  "sdk_cpu_ms_per_success": 3.8380833333333335,
+  "peak_cgroup_mib": 134.140625,
+  "peak_rss_bytes": {
+    "frontend": 55767040,
+    "matching": 55914496,
+    "history": 52531200,
+    "worker": 88424448
+  },
+  "backlog_activity_verification": {
+    "missing": 0,
+    "duplicates": 0,
+    "unexpected": 0
+  }
+}
