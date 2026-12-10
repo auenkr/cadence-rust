@@ -95,9 +95,9 @@ on:
         type: boolean
         default: false
       outbound_transport:
-        description: Outbound transport (colocated-grpc keeps network polls, local-grpc dispatches polls within the same process)
+        description: Outbound transport for the whole cluster (system.enableGRPCOutbound); tchannel writes false into every dynamic config
         type: choice
-        options: [grpc, tchannel, colocated-grpc, local-grpc]
+        options: [grpc, tchannel]
         default: grpc
       rust_ref:
         description: branch/ref of the Rust sources to build cadence-server from
@@ -194,14 +194,6 @@ jobs:
           if [ "${{ inputs.go_matching }}" = true ]; then
             MATCHING_ARGS=(--go-matching)
           fi
-          outbound="${{ inputs.outbound_transport || 'grpc' }}"
-          if [ "$outbound" = local-grpc ] || [ "$outbound" = colocated-grpc ]; then
-            MATCHING_ARGS+=(--co-locate-matching)
-            if [ "$outbound" = local-grpc ]; then
-              MATCHING_ARGS+=(--local-matching)
-            fi
-            outbound=grpc
-          fi
           if [ "${{ inputs.database }}" = postgres-scan-count ]; then
             MATCHING_ARGS=(--go-matching --scan-count-parity)
           fi
@@ -228,14 +220,14 @@ jobs:
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound "$outbound" "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           else
             evals/e2e/gates/run-frontend-${{ inputs.database == 'postgres-scan-count' && 'postgres' || inputs.database || 'mysql' }}-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound "$outbound" "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           fi
           echo $? > out/gate.exit
           grep -E '^(GATE|STEP|SDK|---|RESULT|panic)' out/gate.log | cut -c1-400

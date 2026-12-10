@@ -133,3 +133,41 @@ before killing Cadence. [Verified benchmark ZIP, SHA256 801fcebbcd7050b3d73423bf
 
 The [repeat and corrected recovery run](https://github.com/auenkr/cadence-rust/actions/runs/48510420510)
 is at `923b42c4c40cf40dd866b06669a8b26cc1d002ea`, with the same Rust tree.
+
+## Repeat and disposition
+
+Run [48510420510](https://github.com/auenkr/cadence-rust/actions/runs/48510420510)
+passed at `923b42c4c40cf40dd866b06669a8b26cc1d002ea`. It ran on another AMD
+EPYC 9V74 runner with the same CPU affinity and ext4 NVMe-backed SQLite.
+The three server SHAs and SDK driver SHA matched the first run exactly.
+All 24,000 measured workflows finished with zero SDK errors.
+
+| Pair | Transport | Workflows/s | p95 ms | p99 ms | CPU ms/success | Peak cgroup MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | Network | 118.88 | 2,142.7 | 2,566.2 | 10.861 | 417.45 |
+| 3 | Local | 103.44 | 2,633.8 | 3,794.4 | 10.982 | 410.53 |
+| 4 | Local | 108.94 | 2,400.6 | 3,024.9 | 10.535 | 415.21 |
+| 4 | Network | 79.18 | 3,989.0 | 5,609.5 | 11.346 | 409.57 |
+
+The repeat changed local throughput by −12.99% and +37.58%, p95 by
++22.92% and −39.82%, and p99 by +47.86% and −46.07%. Total CPU per
+success changed by +1.11% and −7.15%. System CPU per success fell by
+0.130 and 0.238 ms. Network throughput fell from 118.88 to 79.18
+workflows/s across that runner's two controls, a 33.4% spread relative
+to the first control. The repeat establishes continued system CPU
+savings with mixed total CPU and latency. The variation across controls
+and the large tail regression in one pair leave the SDK throughput
+and tail benefit insufficiently reproducible to carry the opt-in path.
+
+The crash gate verified SIGKILL, both database inodes and WAL modes, and
+the live Rust executable hashes before and after restart. The existing
+workflow `signal_counter_587356b3-7fa8-4861-825a-e0612ec1ba09`, run
+`c938066a-2595-4e29-8cb2-a807c3e4c83c`, processed the queued signal and
+advanced from one to two completed decisions. The SDK then completed 20
+new echo workflows with zero errors. [Verified repeat ZIP, SHA256 e6b70a769ab8c0f216f58342064f74053aea4832576597e544c082eb98730dfa](https://github.com/auenkr/cadence-rust/actions/runs/48510420510/artifacts/16387854343)
+
+The isolated branch tip carries the report only. The recoverable experiment
+and its benchmark harness are in the tested commit `923b42c4c` in the
+branch history. To reproduce, rerun Actions run `48510420510` at that head,
+or restore that commit on an isolated branch and adjust the benchmark
+workflow's branch-specific push trigger.

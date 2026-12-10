@@ -4136,111 +4136,6 @@ pub async fn serve_with_tls_or_no_identity(
     serve_with_listener_tls_inner(listener, matching, tls, no_identity).await
 }
 
-type NativeGrpcService = crate::matching_native_status::RawStatusService<
-    cadence_proto::native_service::matching_api_server::MatchingApiServer<
-        crate::matching_transport_native::SharedNativeMatching,
-    >,
->;
-
-fn native_grpc_service(
-    native: Arc<dyn cadence_proto::native::NativeMatchingApi>,
-    limit: usize,
-) -> NativeGrpcService {
-    crate::matching_native_status::RawStatusService::new(
-        cadence_proto::native_service::matching_api_server::MatchingApiServer::new(
-            crate::matching_transport_native::SharedNativeMatching(native),
-        )
-        .max_decoding_message_size(limit),
-    )
-}
-
-/// Dispatch Frontend polls through the native gRPC service on the same runtime.
-/// The generated client and server still apply protobuf and gRPC status semantics.
-pub struct LocalMatchingGrpc {
-    service: CallerTypeScope<NativeGrpcService>,
-    tchannel: String,
-    grpc: String,
-    first_poll: std::sync::Once,
-}
-
-impl LocalMatchingGrpc {
-    pub(crate) fn new(
-        matching: &Matching,
-        tchannel: std::net::SocketAddr,
-        port: u16,
-    ) -> Option<Self> {
-        let native = matching.native_service()?.clone();
-        let limit = matching.frontend.state.grpc_max_message_size;
-        Some(Self {
-            service: CallerTypeScope(native_grpc_service(native, limit)),
-            tchannel: tchannel.to_string(),
-            grpc: std::net::SocketAddr::new(tchannel.ip(), port).to_string(),
-            first_poll: std::sync::Once::new(),
-        })
-    }
-
-    pub fn is_peer(&self, tchannel: &str, grpc: Option<&str>) -> bool {
-        self.tchannel == tchannel && grpc == Some(self.grpc.as_str())
-    }
-
-    fn client(
-        &self,
-    ) -> m::matching_api_client::MatchingApiClient<CallerTypeScope<NativeGrpcService>> {
-        self.first_poll.call_once(|| {
-            eprintln!("Frontend dispatched a poll through co-located Matching gRPC");
-        });
-        m::matching_api_client::MatchingApiClient::new(self.service.clone())
-            .max_decoding_message_size(64 << 20)
-            .max_encoding_message_size(64 << 20)
-    }
-
-    pub async fn poll_for_decision_task(
-        &self,
-        request: Request<m::PollForDecisionTaskRequest>,
-        timeout: std::time::Duration,
-    ) -> Result<Response<m::PollForDecisionTaskResponse>, Status> {
-        let mut client = self.client();
-        run_local_poll(timeout, async move {
-            client.poll_for_decision_task(request).await
-        })
-        .await
-    }
-
-    pub async fn poll_for_activity_task(
-        &self,
-        request: Request<m::PollForActivityTaskRequest>,
-        timeout: std::time::Duration,
-    ) -> Result<Response<m::PollForActivityTaskResponse>, Status> {
-        let mut client = self.client();
-        run_local_poll(timeout, async move {
-            client.poll_for_activity_task(request).await
-        })
-        .await
-    }
-}
-
-async fn run_local_poll<T: Send + 'static>(
-    timeout: std::time::Duration,
-    poll: impl std::future::Future<Output = Result<Response<T>, Status>> + Send + 'static,
-) -> Result<Response<T>, Status> {
-    struct AbortOnDrop(tokio::task::AbortHandle);
-
-    impl Drop for AbortOnDrop {
-        fn drop(&mut self) {
-            self.0.abort();
-        }
-    }
-
-    // The network path runs Matching on a separate task. Keep its stack and
-    // task-local context separate from the Frontend request here as well.
-    let task = tokio::spawn(poll);
-    let _abort = AbortOnDrop(task.abort_handle());
-    tokio::time::timeout(timeout, task)
-        .await
-        .map_err(|_| Status::cancelled("Timeout expired"))?
-        .map_err(|error| Status::unknown(error.to_string()))?
-}
-
 async fn serve_with_listener_tls_inner(
     listener: tokio::net::TcpListener,
     matching: Matching,
@@ -4274,7 +4169,12 @@ async fn serve_with_listener_tls_inner(
                 .max_decoding_message_size(limit),
         );
     let server = if let Some(native) = native {
-        server.add_service(native_grpc_service(native, limit))
+        server.add_service(crate::matching_native_status::RawStatusService::new(
+            cadence_proto::native_service::matching_api_server::MatchingApiServer::new(
+                crate::matching_transport_native::SharedNativeMatching(native),
+            )
+            .max_decoding_message_size(limit),
+        ))
     } else {
         server.add_service(
             m::matching_api_server::MatchingApiServer::new(matching)

@@ -113,7 +113,6 @@ pub struct GrpcOutbound {
     history_port: u16,
     matching_port: u16,
     channels: Arc<Mutex<HashMap<String, Channel>>>,
-    local_matching: Option<Arc<cadence_matching::grpc_matching::LocalMatchingGrpc>>,
 }
 
 impl std::fmt::Debug for GrpcOutbound {
@@ -127,10 +126,6 @@ impl std::fmt::Debug for GrpcOutbound {
 
 fn internal(message: impl Into<String>) -> CadenceError {
     CadenceError::Internal(InternalServiceError::new(message.into()))
-}
-
-fn matching_status(status: tonic::Status) -> CadenceError {
-    cadence_service_core::frontend_remote_grpc::error_from_status_typed(&status)
 }
 
 fn thrift_err<E: std::fmt::Debug>(what: &str, e: E) -> CadenceError {
@@ -148,16 +143,7 @@ impl GrpcOutbound {
             history_port,
             matching_port,
             channels: Default::default(),
-            local_matching: None,
         }
-    }
-
-    pub(crate) fn with_local_matching(
-        mut self,
-        matching: Option<cadence_matching::grpc_matching::LocalMatchingGrpc>,
-    ) -> Self {
-        self.local_matching = matching.map(Arc::new);
-        self
     }
 
     pub fn transport(&self) -> OutboundTransport {
@@ -302,12 +288,8 @@ impl GrpcOutbound {
             }
             _ => {
                 let target = resolve_grpc_target(addr, member_grpc, self.matching_port);
-                let local = self
-                    .local_matching
-                    .as_deref()
-                    .filter(|local| local.is_peer(addr, member_grpc));
                 let r = self
-                    .matching(&target, method, envelope, timeout, &forwarded, local)
+                    .matching(&target, method, envelope, timeout, &forwarded)
                     .await;
                 (target, r)
             }
@@ -560,18 +542,16 @@ impl GrpcOutbound {
         env: &Struct,
         timeout: Duration,
         fwd: &[(String, String)],
-        local: Option<&cadence_matching::grpc_matching::LocalMatchingGrpc>,
     ) -> Result<Struct, CadenceError> {
-        let client = || {
-            self.channel(target)
-                .map(|channel| crate::matching_client::generated(channel, 64 << 20))
-        };
+        let mut client = crate::matching_client::generated(self.channel(target)?, 64 << 20);
         macro_rules! r {
             ($p:expr) => {
                 Self::request("cadence-matching", $p, timeout, fwd)
             };
         }
-
+        let st_err = |s: tonic::Status| {
+            cadence_service_core::frontend_remote_grpc::error_from_status_typed(&s)
+        };
         match method {
             "CancelOutstandingPoll" => {
                 let task_list: Option<ty::TaskList> =
@@ -588,10 +568,10 @@ impl GrpcOutbound {
                         .map_or(0, |t| t + 1),
                     task_list: task_list.map(convert::task_list_out),
                 };
-                client()?
+                client
                     .cancel_outstanding_poll(r!(msg))
                     .await
-                    .map_err(matching_status)?;
+                    .map_err(st_err)?;
                 Ok(Struct::default())
             }
             "RespondQueryTaskCompleted" => {
@@ -606,10 +586,10 @@ impl GrpcOutbound {
                         .map_err(|e| thrift_err("task id", e))?
                         .unwrap_or_default(),
                 };
-                client()?
+                client
                     .respond_query_task_completed(r!(msg))
                     .await
-                    .map_err(matching_status)?;
+                    .map_err(st_err)?;
                 Ok(Struct::default())
             }
             "DescribeTaskList" => {
@@ -618,10 +598,10 @@ impl GrpcOutbound {
                     request: Some(convert::describe_task_list_request_out(desc)),
                     domain_id: domain_of(env)?,
                 };
-                let resp = client()?
+                let resp = client
                     .describe_task_list(r!(msg))
                     .await
-                    .map_err(matching_status)?
+                    .map_err(st_err)?
                     .into_inner();
                 let public =
                     convert::describe_task_list_in(cadence_proto::api::DescribeTaskListResponse {
@@ -636,46 +616,42 @@ impl GrpcOutbound {
             "ListTaskListPartitions" => {
                 let req = tk::ListTaskListPartitionsRequest::from_thrift(env)
                     .map_err(|e| thrift_err("ListTaskListPartitions request", e))?;
-                let resp = client()?
+                let resp = client
                     .list_task_list_partitions(r!(convert::list_task_list_partitions_request_out(
                         req,
                     )))
                     .await
-                    .map_err(matching_status)?
+                    .map_err(st_err)?
                     .into_inner();
                 Ok(convert::list_task_list_partitions_in(resp).to_thrift())
             }
             "GetTaskListsByDomain" => {
                 let req = tk::GetTaskListsByDomainRequest::from_thrift(env)
                     .map_err(|e| thrift_err("GetTaskListsByDomain request", e))?;
-                let resp = client()?
+                let resp = client
                     .get_task_lists_by_domain(r!(convert::get_task_lists_by_domain_request_out(
                         req
                     )))
                     .await
-                    .map_err(matching_status)?
+                    .map_err(st_err)?
                     .into_inner();
                 Ok(convert::get_task_lists_by_domain_in(resp)
                     .map_err(|s| internal(s.to_string()))?
                     .to_thrift())
             }
             "PollForDecisionTask" => {
-                let request = r!(poll_decision_request(env)?);
-                let reply = match local {
-                    Some(local) => local.poll_for_decision_task(request, timeout).await,
-                    None => client()?.poll_for_decision_task(request).await,
-                }
-                .map_err(matching_status)?;
-                poll_decision_response(reply.into_inner()).map_err(matching_status)
+                let reply = client
+                    .poll_for_decision_task(r!(poll_decision_request(env)?))
+                    .await
+                    .map_err(st_err)?;
+                poll_decision_response(reply.into_inner()).map_err(st_err)
             }
             "PollForActivityTask" => {
-                let request = r!(poll_activity_request(env)?);
-                let reply = match local {
-                    Some(local) => local.poll_for_activity_task(request, timeout).await,
-                    None => client()?.poll_for_activity_task(request).await,
-                }
-                .map_err(matching_status)?;
-                poll_activity_response(reply.into_inner()).map_err(matching_status)
+                let reply = client
+                    .poll_for_activity_task(r!(poll_activity_request(env)?))
+                    .await
+                    .map_err(st_err)?;
+                poll_activity_response(reply.into_inner()).map_err(st_err)
             }
             other => Err(internal(format!("no gRPC mapping for Matching {other}"))),
         }
