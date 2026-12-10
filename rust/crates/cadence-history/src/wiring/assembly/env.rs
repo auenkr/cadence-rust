@@ -316,15 +316,17 @@ impl HistoryEnv {
                 anyhow::bail!("Cassandra persistence is unavailable in this build");
             }
             #[cfg(feature = "cassandra")]
-            (
-                c.executions,
-                c.history_v2,
-                Arc::new(
-                    crate::wiring::persistence::visibility::CassandraVisibilityWriter::new(
-                        c.visibility,
+            {
+                (
+                    c.executions,
+                    c.history_v2,
+                    Arc::new(
+                        crate::wiring::persistence::visibility::CassandraVisibilityWriter::new(
+                            c.visibility,
+                        ),
                     ),
-                ),
-            )
+                )
+            }
         } else {
             let backend = stores.history_sql_backend.clone().ok_or_else(|| {
                 anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store")

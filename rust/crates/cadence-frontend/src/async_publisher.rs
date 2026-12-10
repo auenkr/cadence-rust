@@ -18,9 +18,7 @@ use cadence_service_core::config::{
     AsyncWorkflowQueueProviderConfig, HISTORY_ASYNC_QUEUE_TYPE,
 };
 use cadence_service_core::matching_metrics::MetricSink;
-#[cfg(any(feature = "kafka", test))]
 use cadence_thrift::value::{write_struct, Struct, Value};
-#[cfg(any(feature = "kafka", test))]
 use cadence_thrift::Writer;
 use std::collections::HashMap;
 use std::future::Future;
@@ -41,7 +39,6 @@ pub struct ProducerMessage {
 }
 
 /// Versioned ThriftRW `sqlblobs.AsyncRequestMessage` (Go codec prefix 0x59).
-#[cfg(any(feature = "kafka", test))]
 pub(crate) fn encode_async_request_message(message: &ProducerMessage) -> Vec<u8> {
     let mut header_fields: Vec<(Value, Value)> = message
         .headers
