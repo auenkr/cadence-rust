@@ -571,3 +571,18 @@ The original benchmark was cancelled during the build before measurement.
 [Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48501493928) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
 [Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48501506704)
+
+The compiler-policy build compared two compact packages at Rust source
+`da97f8500a0b45c76318eed2692212b047e9e460` and workflow head
+`501f6fb549c4021807f7d46585760446c7b86d2e`. Optimizing History and
+Persistence with `opt-level=3` raised the installed ELF from 56,891,280
+to 77,870,096 bytes and the archive from 17,338,204 to 22,806,952 bytes.
+The package manifest records ELF SHA-256
+`587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e`
+for the size-optimized control and
+`470b8f204b72b33d648892a58bcdf283818ef000b4d2dc665044bcadd89f5b04`
+for the candidate. Fresh workspace CI passed, and the paired MySQL
+measurement and native SQLite recovery were still running.
+[Build manifests](https://github.com/auenkr/cadence-rust/actions/runs/48494427966/artifacts/16379104022) ·
+[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) ·
+[Benchmark and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48494427966)
