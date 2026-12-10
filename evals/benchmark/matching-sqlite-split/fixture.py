@@ -92,8 +92,12 @@ def sqlite_environment(root, out, env, cpus, data, tag, run, split=False):
             with matching:
                 for (ddl,) in tables:
                     matching.execute(ddl)
-        target.chmod(0o666)  # The SQLite runtime in the image runs as UID 1000.
         (data / ".matching-split-fixture").write_text("cadence matching split fixture v1\n")
+    # The read-only host inspection can leave WAL sidecars owned by the
+    # runner. SQLite requires the Cadence image user to write those sidecars.
+    databases = sorted(data.glob("*.db*"))
+    run(["sudo", "-n", "chown", "1000:1000", *databases], f"sqlite-owners-{tag}")
+    run(["stat", "-c", "%n %u:%g %a", *databases], f"sqlite-file-modes-{tag}")
     template_path = "/etc/cadence/config_template.yaml"
     base = (root / "go/docker/config_template.yaml").read_text()
     before, _, remainder = base.partition("\npersistence:\n")
