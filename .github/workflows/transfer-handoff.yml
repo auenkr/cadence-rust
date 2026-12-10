@@ -1,0 +1,59 @@
+name: Durable transfer handoff benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_run:
+        description: Run containing the exact-tree SQLite media runtime bundle
+        default: '48640697536'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: transfer-handoff-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: |
+          git fetch --no-tags --depth=1 origin b1a99c65a7d29914e82874ee1e85133b7677628b
+          scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        with:
+          name: sqlite-media-runtime
+          path: ${{ runner.temp }}/bundle
+          run-id: ${{ inputs.baseline_run }}
+          github-token: ${{ github.token }}
+      - name: Verify immutable baseline
+        run: |
+          mkdir -p out
+          bundle="$RUNNER_TEMP/bundle"
+          (cd "$bundle" && sha256sum -c runtime.sha256 && sha256sum -c driver.sha256)
+          git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > out/current-trees.txt
+          diff -u out/current-trees.txt <(tail -n +2 "$bundle/source-trees.txt")
+          zstd -dc "$bundle/runtime.tar.zst" | docker load
+          test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
+          runtime=$(docker create cadence-rust:ci)
+          docker cp "$runtime:/usr/local/bin/cadence" "$bundle/cadence"
+          docker rm "$runtime"
+          cp "$bundle"/*.sha256 "$bundle"/*.txt out/
+          git rev-parse HEAD > out/harness-head.txt
+          lscpu > out/lscpu.txt
+      - name: Count transfer and RPC work in both SDK workloads
+        run: |
+          status=0
+          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -70 out/runner.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: transfer-handoff-baseline
+          path: out/
+          retention-days: 3
