@@ -35,13 +35,16 @@ def load(out, filename):
         return module
 
 def collect_counts(media, cell, requests):
-    def marker(name):
-        ns = (cell.out / name).stat().st_mtime_ns
-        return f"{ns // 10**9}.{ns % 10**9:09d}"
-
+    # The driver rewrites the end marker after its post-measurement gap queries.
+    # Its result file preserves the original measured interval at nanosecond precision.
+    sdk = json.loads((cell.out / "sdk.json").read_text())
+    window = {key: sdk[key] for key in ("measured_start_utc", "measured_end_utc")}
+    if not all(window.values()):
+        raise RuntimeError(f"missing SDK timing boundaries: {window}")
     container = media.output(*cell.compose, "ps", "-q", "frontend")
     logs = subprocess.check_output(
-        ["docker", "logs", "--since", marker("ready"), "--until", marker("end"), container],
+        ["docker", "logs", "--since", window["measured_start_utc"],
+         "--until", window["measured_end_utc"], container],
         stderr=subprocess.STDOUT, text=True)
     counts = defaultdict(Counter)
     for line in logs.splitlines():
@@ -50,15 +53,22 @@ def collect_counts(media, cell, requests):
         kind = re.search(r"\bkind=(\w+)", line)[1]
         row = counts[kind]
         row["pages"] += 1
-        for key, value in re.findall(r"\b([a-z_]+)=(\d+)\b", line):
-            row[key] += int(value)
+        page = {key: int(value) for key, value in re.findall(r"\b([a-z_]+)=(\d+)\b", line)}
+        row.update(page)
+        row["entirely_repeated_pages"] += int(
+            0 < page["accepted_batches"] == page["repeated_batches"])
+        row["entirely_seen_in_decision_pages"] += int(
+            0 < page["accepted_batches"] == page["seen_in_decision_batches"])
     if not counts["DecisionPoll"]["pages"] or not (
             counts["CloseEvent"]["pages"] or counts["RawCloseEvent"]["pages"]):
         raise RuntimeError(f"incomplete decision / SDK result counts: {dict(counts)}")
     if any(row["skipped_keys"] for row in counts.values()):
         raise RuntimeError("the diagnostic deduplication tracker saturated")
-    return {kind: {"totals": row, "per_completion": {k: v / requests for k, v in row.items()}}
-            for kind, row in counts.items() if row["pages"]}
+    return {
+        "window": window,
+        "by_route": {kind: {"totals": row, "per_completion": {k: v / requests for k, v in row.items()}}
+                     for kind, row in counts.items() if row["pages"]},
+    }
 
 
 def main():

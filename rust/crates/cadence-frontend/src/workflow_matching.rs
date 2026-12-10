@@ -210,15 +210,14 @@ impl HistoryAccess {
         loop {
             let store = self.store.clone();
             let req = request.clone();
-            let response =
-                tokio::task::spawn_blocking(move || {
-                    let response = read_history_branch(store.as_ref(), &req)?;
-                    trace_history_page(kind, &req, &response);
-                    Ok(response)
-                })
-                    .await
-                    .map_err(|e| internal(format!("history read task failed: {e}")))?
-                    .map_err(read_error)?;
+            let response = tokio::task::spawn_blocking(move || {
+                let response = read_history_branch(store.as_ref(), &req)?;
+                trace_history_page(kind, &req, &response);
+                Ok(response)
+            })
+            .await
+            .map_err(|e| internal(format!("history read task failed: {e}")))?
+            .map_err(read_error)?;
             events.extend(response.batches.into_iter().flatten());
             if events.len() as i64 >= request.page_size || response.next_page_token.is_empty() {
                 return Ok((events, response.next_page_token));
@@ -251,15 +250,14 @@ impl HistoryAccess {
             next_page_token,
             shard_id,
         };
-        let response =
-            tokio::task::spawn_blocking(move || {
-                let response = read_history_branch(store.as_ref(), &request)?;
-                trace_history_page(kind, &request, &response);
-                Ok(response)
-            })
-                .await
-                .map_err(|e| internal(format!("history read task failed: {e}")))?
-                .map_err(read_error)?;
+        let response = tokio::task::spawn_blocking(move || {
+            let response = read_history_branch(store.as_ref(), &request)?;
+            trace_history_page(kind, &request, &response);
+            Ok(response)
+        })
+        .await
+        .map_err(|e| internal(format!("history read task failed: {e}")))?
+        .map_err(read_error)?;
         let mut blobs: Vec<ty::DataBlob> = response
             .raw_blobs
             .into_iter()
