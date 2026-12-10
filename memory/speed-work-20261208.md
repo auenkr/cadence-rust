@@ -965,3 +965,24 @@ log records can share a physical flush while preserving Cadence's separate
 append and fenced mutation outcomes. Its first gate is fault injection,
 including targeted write failure and ambiguous flush failure, before replay
 throughput is used to decide whether to develop a runtime candidate.
+
+## Independent History log replay
+
+The replay at `90ec8acfe` passed 14 modeled fault and process-crash
+cases. A shared `fdatasync` returned the same EIO whether A's record
+survived or disappeared after B failed. Independent shard files let A
+acknowledge while B was still paused at an injected write or sync fault.
+The parallel replay recovered 351–416 completions/s on two logical CPUs
+across two alternating pairs, at 0.550–0.553 process CPU-ms and twelve
+sync calls per completion. The replay alone exceeds the full 0.513
+server CPU-ms budget at 3,899 SDK completions/s. Tail latency moved in
+both directions. The runner used ext4 `nobarrier`; recovery results
+cover SIGKILL and injected faults. The experiment stays in evaluation,
+with the production Rust tree unchanged.
+[Run](https://github.com/auenkr/cadence-rust/actions/runs/48613389014) ·
+[Report and raw measurements](https://github.com/auenkr/cadence-rust/blob/ab7377b8b/memory/evidence/independent-durable-append-20261210.md)
+
+The next History execution experiment investigates work repeated across
+full decision and activity mutations. It starts by measuring repeated
+mutable-state materialization or fetches within a single authorized
+mutation, with the existing append, fencing and acknowledgment boundaries.
