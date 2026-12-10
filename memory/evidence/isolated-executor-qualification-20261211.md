@@ -18,10 +18,10 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48648719003](https://github.com/auenkr/cadence-rust/actions/runs/48648719003) | `ffeec1bf5` | Initial stock build | Cancelled after finding the missing protobuf submodule checkout. |
 | [48648810043](https://github.com/auenkr/cadence-rust/actions/runs/48648810043) | `41b0d27ac` | Fixed stock build checkout | Cancelled so the stock crossover uses the corrected SDK measurement. |
 | [48648727690](https://github.com/auenkr/cadence-rust/actions/runs/48648727690) | `ffeec1bf5` | Queued signal recovery and startup fault | Success |
-| [48649052793](https://github.com/auenkr/cadence-rust/actions/runs/48649052793) | `8e6463910` | Corrected placement cohort | Saturation passed on four runners. One 120/s echo runner paced at 109.56/s and its fixed-rate job rejected it. Remaining cells running. |
+| [48649052793](https://github.com/auenkr/cadence-rust/actions/runs/48649052793) | `8e6463910` | Corrected placement cohort | Failure at workflow level, seven jobs succeeded. One 120/s echo runner paced at 109.56/s and its fixed-rate job rejected it. |
 | [48649059456](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) | `8e6463910` | Corrected stock crossover | Running |
 | [48649823129](https://github.com/auenkr/cadence-rust/actions/runs/48649823129) | `bb9810fef` | Saturation replication with stack CPU and I/O wait accounting | Success |
-| [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Running |
+| [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Success |
 | [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Running |
 
 ## Lifecycle and process scope
@@ -41,3 +41,10 @@ On the first diagnostic echo runner, split measured 115.45 and 145.05 workflows/
 
 
 The diagnostic ten-activity runner had nearly constant I/O pressure (2.10–2.39% full) and stack CPU occupancy (84.28–85.21%). It measured +4.39% then −0.14% full throughput and −3.81% then −0.95% CPU per completion. Its same-layout split spread was 8.73%. The small capacity effect is comparable to run variation even with similar reported I/O pressure. [Diagnostic run](https://github.com/auenkr/cadence-rust/actions/runs/48649823129) · [Retained cell measurements](isolated-executor-qualification-20261211/diagnostic.json)
+
+
+At 12 ten-activity starts/s, all four pairs reached the offered load. Isolated p99 changed +79.19%, −10.15%, +19.11%, and +110.93%. CPU per completion changed −1.79%, −2.46%, −4.60%, and +1.33%. At 120 echo starts/s on the runner that sustained the offered load, isolated p99 changed +23.18% and +108.97%, while CPU per completion fell 3.32% and 3.95%. The second 120/s runner missed the pacing tolerance at 109.56 starts/s on its first isolation cell, so its tail and CPU do not enter the fixed-rate comparisons. [Placement run](https://github.com/auenkr/cadence-rust/actions/runs/48649052793) · [Retained cells and pairs](isolated-executor-qualification-20261211/placement.json)
+
+## Live Go History peer
+
+The exact measured isolated ELF completed 2,400 SDK echoes with a separately managed Go History container on a distinct gRPC and TChannel address. The SDK workflow IDs map to 335 Rust-owned and 465 Go-owned successes before Go SIGKILL, 800 Rust-owned successes after failover, and 359 Rust-owned plus 441 Go-owned successes after rejoin. The gate verified full and disjoint ownership in each mixed phase and stable WAL mode and database inodes. Go source `1942827eba428917911824b8b701d0ff9861fb73` built live SHA-256 `713c0a1de793304b5cd51d0c667753809bab60bff3560faf4ef445b25feddb9c`, verified on both Go container lifetimes. The Rust server and Worker retained the same immutable hashes as the benchmark. The Go container shares the host and SQLite files while maintaining its own lifecycle and service address. The smoke exercises a remote member relative to the Rust process with real TCP service calls. Deployment across independent hosts and Go Frontend/Matching/Worker configurations would require a networked datastore and separate gates. [Mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48650002315/artifacts/16457361940) · [Retained live hashes and ownership](isolated-executor-qualification-20261211/mixed/)
