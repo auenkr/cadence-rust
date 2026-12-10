@@ -2,6 +2,7 @@
 """Summarize SQLite media comparisons and the optional syscall diagnostics."""
 import argparse
 from collections import defaultdict
+import gzip
 import json
 from pathlib import Path
 import re
@@ -9,6 +10,14 @@ import re
 TARGET = 3899
 BUDGET = 2000 / TARGET
 COUNTER = re.compile(r"^@(calls|elapsed_ns|off_cpu_ns|on_cpu_ns)\[(\d+), ([12])(?:, (-?\d+))?\]: (\d+)$")
+PERF_HEADER = re.compile(r"^\s*(\d+)/\d+\s+(\d+)\s+cpu-clock:")
+PERF_GROUPS = {
+    "sqlite_sync": re.compile(r"fdatasync|fsync|unixSync|sqlite3OsSync", re.I),
+    "sqlite_vm_btree_pager": re.compile(r"sqlite3(?:_step|Vdbe|Btree|Pager|Wal)|vdbeExec", re.I),
+    "http2_rpc": re.compile(r"h2::|hyper::|tonic::"),
+    "tchannel": re.compile(r"tchannel::|cadence_tchannel::"),
+    "scheduler_mutex": re.compile(r"futex|parking_lot|::scheduler::|sched_yield"),
+}
 
 
 def paired(path):
@@ -77,14 +86,60 @@ def waits(path):
     return results
 
 
+def perf(path):
+    results = {}
+    for record in json.loads((path / "summary.json").read_text()):
+        cell = path / record["cell"]
+        source = cell / "perf-stacks.log.gz"
+        if not source.is_file():
+            continue
+        manifest = json.loads((cell / "initial-runtime.json").read_text())
+        roles = {int(data["pid"]): name for name, data in manifest.items()}
+        by_role = defaultdict(lambda: defaultdict(int))
+        with gzip.open(source, "rt") as stream:
+            for stack in stream.read().split("\n\n"):
+                if not stack.strip():
+                    continue
+                header, *frames = stack.splitlines()
+                match = PERF_HEADER.match(header)
+                if not match:
+                    continue
+                pid, weight = map(int, match.groups())
+                if pid not in roles:
+                    continue
+                counts = by_role[roles[pid]]
+                counts["samples"] += 1
+                counts["period_ns"] += weight
+                if frames:
+                    counts["leaf_kernel_ns"] += weight if "[kernel.kallsyms]" in frames[0] else 0
+                    counts["leaf_unresolved_ns"] += weight if "[unknown]" in frames[0] else 0
+                for name, pattern in PERF_GROUPS.items():
+                    if any(pattern.search(frame) for frame in frames):
+                        counts[f"inclusive_{name}_ns"] += weight
+                    if frames and pattern.search(frames[0]):
+                        counts[f"leaf_{name}_ns"] += weight
+                if any(PERF_GROUPS["sqlite_vm_btree_pager"].search(frame) for frame in frames) and not any(
+                        PERF_GROUPS["sqlite_sync"].search(frame) for frame in frames):
+                    counts["inclusive_sqlite_without_sync_ns"] += weight
+        results[record["cell"]] = {
+            role: {**dict(counts), "represented_fraction_of_cgroup_cpu":
+                   counts["period_ns"] / (record["requests"] * record["cpu_ms"][role]["usage"] * 1e6)}
+            for role, counts in by_role.items()
+        }
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paired", type=Path)
     parser.add_argument("--profile", type=Path)
+    parser.add_argument("--waits", type=Path)
     args = parser.parse_args()
     result = {"target_echo_per_second": TARGET, "budget_cpu_ms": BUDGET, "paired": paired(args.paired)}
     if args.profile:
-        result["diagnostic_syscalls"] = waits(args.profile)
+        result["diagnostic_cpu"] = perf(args.profile)
+    if args.waits:
+        result["diagnostic_syscalls"] = waits(args.waits)
     print(json.dumps(result, indent=2))
 
 

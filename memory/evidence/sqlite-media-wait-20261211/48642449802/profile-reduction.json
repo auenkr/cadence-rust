@@ -1,0 +1,123 @@
+{
+  "echo-1-ext4": {
+    "frontend": {
+      "samples": 1682,
+      "period_ns": 17340205596,
+      "leaf_kernel_ns": 5845360626,
+      "leaf_unresolved_ns": 103092780,
+      "inclusive_tchannel_ns": 1567010256,
+      "leaf_tchannel_ns": 412371120,
+      "inclusive_scheduler_mutex_ns": 1917525708,
+      "inclusive_http2_rpc_ns": 1927834986,
+      "leaf_http2_rpc_ns": 1206185526,
+      "leaf_scheduler_mutex_ns": 432989676,
+      "inclusive_sqlite_vm_btree_pager_ns": 793814406,
+      "inclusive_sqlite_without_sync_ns": 793814406,
+      "leaf_sqlite_vm_btree_pager_ns": 154639170,
+      "represented_fraction_of_cgroup_cpu": 0.9645794706435054
+    },
+    "matching": {
+      "samples": 1032,
+      "period_ns": 10639174896,
+      "leaf_kernel_ns": 4494845208,
+      "leaf_unresolved_ns": 61855668,
+      "inclusive_http2_rpc_ns": 2577319500,
+      "leaf_http2_rpc_ns": 1587628812,
+      "inclusive_scheduler_mutex_ns": 1793814372,
+      "leaf_scheduler_mutex_ns": 484536066,
+      "inclusive_sqlite_vm_btree_pager_ns": 72164946,
+      "inclusive_sqlite_without_sync_ns": 72164946,
+      "inclusive_tchannel_ns": 10309278,
+      "leaf_sqlite_vm_btree_pager_ns": 30927834,
+      "inclusive_sqlite_sync_ns": 20618556,
+      "represented_fraction_of_cgroup_cpu": 0.943161336889493
+    },
+    "history": {
+      "samples": 195,
+      "period_ns": 2010309210,
+      "leaf_kernel_ns": 855670074,
+      "leaf_unresolved_ns": 0,
+      "inclusive_scheduler_mutex_ns": 391752564,
+      "inclusive_http2_rpc_ns": 195876282,
+      "leaf_http2_rpc_ns": 103092780,
+      "inclusive_sqlite_vm_btree_pager_ns": 154639170,
+      "inclusive_sqlite_without_sync_ns": 154639170,
+      "leaf_sqlite_vm_btree_pager_ns": 61855668,
+      "leaf_scheduler_mutex_ns": 41237112,
+      "inclusive_sqlite_sync_ns": 123711336,
+      "leaf_sqlite_sync_ns": 10309278,
+      "represented_fraction_of_cgroup_cpu": 0.058376412274096255
+    },
+    "worker": {
+      "samples": 9,
+      "period_ns": 92783502,
+      "leaf_kernel_ns": 51546390,
+      "leaf_unresolved_ns": 0,
+      "inclusive_scheduler_mutex_ns": 20618556,
+      "leaf_scheduler_mutex_ns": 10309278,
+      "inclusive_tchannel_ns": 10309278,
+      "represented_fraction_of_cgroup_cpu": 0.6985447057760645
+    }
+  },
+  "echo-1-tmpfs": {
+    "frontend": {
+      "samples": 1440,
+      "period_ns": 14845360320,
+      "leaf_kernel_ns": 4608247266,
+      "leaf_unresolved_ns": 72164946,
+      "inclusive_tchannel_ns": 1268041194,
+      "inclusive_http2_rpc_ns": 1721649426,
+      "inclusive_scheduler_mutex_ns": 1453608198,
+      "leaf_scheduler_mutex_ns": 268041228,
+      "leaf_tchannel_ns": 319587618,
+      "leaf_http2_rpc_ns": 1113402024,
+      "inclusive_sqlite_vm_btree_pager_ns": 711340182,
+      "leaf_sqlite_vm_btree_pager_ns": 175257726,
+      "inclusive_sqlite_without_sync_ns": 711340182,
+      "represented_fraction_of_cgroup_cpu": 0.9744121011365984
+    },
+    "matching": {
+      "samples": 965,
+      "period_ns": 9948453270,
+      "leaf_kernel_ns": 4608247266,
+      "leaf_unresolved_ns": 61855668,
+      "inclusive_http2_rpc_ns": 1989690654,
+      "inclusive_scheduler_mutex_ns": 1628865924,
+      "leaf_scheduler_mutex_ns": 360824730,
+      "leaf_http2_rpc_ns": 1226804082,
+      "inclusive_sqlite_vm_btree_pager_ns": 154639170,
+      "inclusive_sqlite_without_sync_ns": 154639170,
+      "inclusive_tchannel_ns": 10309278,
+      "leaf_tchannel_ns": 10309278,
+      "leaf_sqlite_vm_btree_pager_ns": 82474224,
+      "represented_fraction_of_cgroup_cpu": 0.9463945627219914
+    },
+    "history": {
+      "samples": 2413,
+      "period_ns": 24876287814,
+      "leaf_kernel_ns": 8154638898,
+      "leaf_unresolved_ns": 92783502,
+      "inclusive_http2_rpc_ns": 2958762786,
+      "leaf_http2_rpc_ns": 1690721592,
+      "inclusive_sqlite_vm_btree_pager_ns": 2237113326,
+      "leaf_sqlite_vm_btree_pager_ns": 979381410,
+      "inclusive_sqlite_without_sync_ns": 2226804048,
+      "inclusive_scheduler_mutex_ns": 4340206038,
+      "leaf_scheduler_mutex_ns": 608247402,
+      "inclusive_sqlite_sync_ns": 51546390,
+      "leaf_sqlite_sync_ns": 51546390,
+      "inclusive_tchannel_ns": 10309278,
+      "represented_fraction_of_cgroup_cpu": 0.9281198177778183
+    },
+    "worker": {
+      "samples": 6,
+      "period_ns": 61855668,
+      "leaf_kernel_ns": 30927834,
+      "leaf_unresolved_ns": 0,
+      "inclusive_tchannel_ns": 20618556,
+      "leaf_tchannel_ns": 20618556,
+      "inclusive_scheduler_mutex_ns": 10309278,
+      "represented_fraction_of_cgroup_cpu": 0.6475948322794087
+    }
+  }
+}
