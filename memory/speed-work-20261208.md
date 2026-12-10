@@ -1217,3 +1217,42 @@ after process loss. Physical power-loss durability was outside the test.
 [Cache pages](https://github.com/auenkr/cadence-rust/actions/runs/48651154068) ·
 [Tail reuse](https://github.com/auenkr/cadence-rust/actions/runs/48649236766) ·
 [Offer preparation](https://github.com/auenkr/cadence-rust/actions/runs/48657784007)
+
+## Go and Rust throughput and executable size, 2026-12-11
+
+The SDK capacity comparison used two server logical CPUs, separate
+client CPUs, MySQL, and a concurrency-32 closed-loop echo. With the
+unchanged Go SDK driver, Go completed 34.28 workflows/s at 1,719 ms p99
+and Rust completed 54.37 workflows/s at 807 ms p99. Both cells completed
+all 1,200 measured workflows. This is one matched runner. The frozen
+multi-runner comparison remains the evidence for repetition across
+concurrency levels and hardware.
+[Latest comparison](https://github.com/auenkr/cadence-rust/actions/runs/48594731723) ·
+[Exact source and results](https://github.com/auenkr/cadence-rust/blob/10bcf05af/memory/evidence/sdk-client-capacity-20261210.md) ·
+[Frozen comparison](evidence/frozen-benchmark-20261209.md)
+
+The successful hosted footprint job at
+`8303a62708fc1f4ceb08446e46c58757b35886ab` rebuilt the same Go server
+ELF. Its SHA-256
+`62018e9ee0ab8ad472a2540823d14cfe17ba592f427c7d636832c73b9e8813d1`
+matched the one in the MySQL comparison. The ZIP's SHA-256 matched
+GitHub's artifact digest
+`bd0363141b5f8099f1748d8bd7b616bb8d5d252e65072e1a095375d141ac6891`.
+All sizes below count only server executables on Linux amd64. The tar
+archives use the same deterministic metadata and `xz -T1 -6`.
+
+| Build | Installed bytes | Tool-free tar.xz bytes |
+| --- | ---: | ---: |
+| Pinned Go benchmark server | 165,156,402 | 53,043,536 |
+| Published Rust v0.5.1, three full-feature executables | 506,715,080 | 95,637,812 |
+| Published Rust v0.5.1 executables with symbols stripped for the packaging control | 355,732,296 | 83,272,260 |
+| Qualified opt-in Rust SQLite-only ELF | 46,668,048 | 14,182,280 |
+
+The Go server uses one executable for all service roles. The compact
+Rust archive has three launch names hardlinked to a single ELF and
+supports SQLite. The Go archive SHA-256 is
+`8bde95d0c2f7f174a3ef4114ea86c0df40b7601c32221077f175879c9b9a5d64`.
+[Go footprint run](https://github.com/auenkr/cadence-rust/actions/runs/48666427879) ·
+[Footprint artifact](https://github.com/auenkr/cadence-rust/actions/runs/48666427879/artifacts/16466110360) ·
+[Published Rust package control](evidence/compact-package-baseline-20261210/README.md) ·
+[Compact SQLite package](evidence/compact-sqlite-driver-pruning-20261210.md)
