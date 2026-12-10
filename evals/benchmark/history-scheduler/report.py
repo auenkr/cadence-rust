@@ -70,7 +70,7 @@ def perf_rows(path):
     return events
 
 
-def report(out):
+def report(out, both_arms=False):
     cells = read(out / "sql-backend-summary.json")
     for cell in cells:
         rep = cell["repetition"] - 1
@@ -86,7 +86,7 @@ def report(out):
             "switches_per_success": readings["context-switches"]["count"] / cell["successful"],
             "migrations_per_success": readings["cpu-migrations"]["count"] / cell["successful"],
         }
-        if arm == "rust":
+        if both_arms or arm == "rust":
             completion_ns = [
                 sample["start_unix_nano"] + round(sample["latency_ms"] * 1e6)
                 for sample in read(out / f"result-{tag}-samples.json")
@@ -102,8 +102,9 @@ def report(out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("bench_output", type=Path)
+    parser.add_argument("--both-arms", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(report(args.bench_output), indent=2))
+    print(json.dumps(report(args.bench_output, args.both_arms), indent=2))
 
 
 if __name__ == "__main__":

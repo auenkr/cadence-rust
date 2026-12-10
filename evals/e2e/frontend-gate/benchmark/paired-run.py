@@ -136,7 +136,8 @@ def main():
     sqlite_pair = args.database == "sqlite-compare"
     sqlite_ab = sqlite_pair and bool(args.control_image)
     scheduler_probe = os.environ.get("HISTORY_SCHEDULER_PROBE") == "true"
-    if scheduler_probe and not sqlite_ab:
+    executor_probe = os.environ.get("HISTORY_SQLITE_EXECUTOR_PROBE") == "true"
+    if (scheduler_probe or executor_probe) and not sqlite_ab:
         parser.error("History scheduler measurement requires a paired SQLite control")
     sql_pair = sqlite_pair or args.database == "sql-compare"
     if args.low_end_sql and not sql_pair:
@@ -303,10 +304,13 @@ def main():
                     arm_env = sql_backend_pair.sqlite_environment(ROOT, OUT, base_env, cpus, sqlite_data, tag, run)
                 else:
                     arm_env = dict(sql_envs[arm] if sql_pair else base_env)
-                if scheduler_probe and arm == "rust":
+                if executor_probe or (scheduler_probe and arm == "rust"):
                     probe_config = OUT / "history-scheduler.yaml"
                     probe_config.write_text("services:\n  history:\n    environment:\n"
                                             '      CADENCE_HISTORY_SCHEDULER_PROBE: "1"\n')
+                    if executor_probe and arm == "control":
+                        with probe_config.open("a") as config:
+                            config.write('      CADENCE_DIAGNOSTIC_DIRECT_SQLITE_READ: "1"\n')
                     arm_env["COMPOSE_FILE"] += os.pathsep + str(probe_config)
                 cleanup_env = arm_env
                 # Recreate the project and its database volume for every arm.
@@ -393,7 +397,7 @@ def main():
                             "--max-seconds", "1800", "--pids", *pids], stdout=(OUT / f"profile-{rep:02d}-{arm}-c{conc}.log").open("w"), stderr=subprocess.STDOUT)
                     monitor = subprocess.Popen(driver_prefix + collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
                     context_counter = None
-                    if scheduler_probe:
+                    if scheduler_probe or executor_probe:
                         pid = sql_backend_pair.inspect(identities["history"]["container_id"])["State"]["Pid"]
                         context_output = OUT / f"context-switches-{rep:02d}-{arm}-c{conc}.csv"
                         context_counter = subprocess.Popen(driver_prefix + [sys.executable,

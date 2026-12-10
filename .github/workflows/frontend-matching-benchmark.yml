@@ -98,7 +98,7 @@ on:
       trace_decision:
         description: Decision tracing, SQL backend comparison, or History scheduler diagnostics
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, sqlite-executor-ab]
+        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, sqlite-executor-ab, sqlite-executor-probe]
         default: 'false'
 concurrency:
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
@@ -289,16 +289,20 @@ jobs:
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
       - name: Add scheduler event counters to the diagnostic image
-        if: ${{ inputs.trace_decision == 'history-scheduler' }}
+        if: ${{ inputs.trace_decision == 'history-scheduler' || inputs.trace_decision == 'sqlite-executor-probe' }}
         run: |
           test "${{ inputs.database }}" = sqlite-compare
           test "${{ needs.build-control.outputs.same }}" = 1
           test "${{ inputs.profile }}" = 0
           probe=evals/benchmark/history-scheduler/instrument.py
+          mode=history
+          if [[ "${{ inputs.trace_decision }}" == sqlite-executor-probe ]]; then
+            mode="history sqlite-executor"
+          fi
           sha256sum "$probe" | tee out/history-scheduler-probe.sha256
-          sed -i '/^COPY rust \/src\/rust$/a COPY evals/benchmark/history-scheduler/instrument.py /scheduler-probe.py\nRUN apk add --no-cache python3 \&\& python3 /scheduler-probe.py history \&\& python3 /scheduler-probe.py tokio $(find /usr/local/cargo/registry/src -maxdepth 2 -type d -name tokio-1.53.3) \&\& cargo clean --release -p tokio' rust/Dockerfile
+          sed -i '/^COPY rust \/src\/rust$/a COPY evals/benchmark/history-scheduler/instrument.py /scheduler-probe.py\nRUN apk add --no-cache python3 \&\& python3 /scheduler-probe.py '"$mode"' \&\& python3 /scheduler-probe.py tokio $(find /usr/local/cargo/registry/src -maxdepth 2 -type d -name tokio-1.53.3) \&\& cargo clean --release -p tokio' rust/Dockerfile
       - name: Install perf for History context-switch counts
-        if: ${{ inputs.trace_decision == 'history-scheduler' }}
+        if: ${{ inputs.trace_decision == 'history-scheduler' || inputs.trace_decision == 'sqlite-executor-probe' }}
         run: |
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo perf --version
@@ -397,6 +401,7 @@ jobs:
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
           HISTORY_SCHEDULER_PROBE: ${{ inputs.trace_decision == 'history-scheduler' }}
+          HISTORY_SQLITE_EXECUTOR_PROBE: ${{ inputs.trace_decision == 'sqlite-executor-probe' }}
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
@@ -412,6 +417,12 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
           exit "$status"
+      - name: Reduce History call sites and handoffs per SDK completion
+        if: ${{ inputs.trace_decision == 'history-scheduler' || inputs.trace_decision == 'sqlite-executor-probe' }}
+        run: |
+          args=()
+          if [[ "${{ inputs.trace_decision }}" == sqlite-executor-probe ]]; then args+=(--both-arms); fi
+          python3 evals/benchmark/history-scheduler/report.py out/paired-benchmark "${args[@]}" > out/history-scheduler-summary.json
       - name: Repeat the SDK activity workload on the same control and candidate
         if: ${{ inputs.trace_decision == 'sqlite-executor-ab' }}
         env:

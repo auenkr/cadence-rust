@@ -58,6 +58,14 @@ if sys.argv[1] == "tokio":
            "                        if core.is_some() {\n"
            "                            scheduler_probe::event(&scheduler_probe::RECLAIMED);")
 else:
+    if len(sys.argv) == 3 and sys.argv[2] == "sqlite-executor":
+        anchor = "                    backend.clone().with_sqlite_read_executor()?,"
+        insert("crates/cadence-history/src/wiring/assembly/env.rs", anchor,
+               '                    if std::env::var_os("CADENCE_DIAGNOSTIC_DIRECT_SQLITE_READ").is_some() {\n'
+               "                        backend.clone()\n"
+               "                    } else {\n"
+               "                        backend.clone().with_sqlite_read_executor()?\n"
+               "                    },")
     backend = Path("crates/cadence-persistence/src/history_sql_backend.rs")
     for name in ("transaction", "autocommit", "autocommit_once"):
         anchor = f"    pub fn {name}<T>("
