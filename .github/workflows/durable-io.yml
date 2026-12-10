@@ -1,0 +1,36 @@
+name: Per-operation durable I/O replay
+on:
+  push:
+    branches: ["t3/durable-io-eval-lane"]
+    paths:
+      - ".github/workflows/durable-io.yml"
+      - "evals/benchmark/durable-io/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: durable-io-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.5'
+          cache: false
+      - name: Build and record runner
+        shell: bash
+        run: bash evals/benchmark/durable-io/hosted.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: durable-io
+          path: ${{ runner.temp }}/durable-io-evidence
+          retention-days: 3
