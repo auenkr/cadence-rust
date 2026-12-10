@@ -40,11 +40,13 @@ per-method entry counters via SIGUSR1 outside the measured interval.
 | [48610036800](https://github.com/auenkr/cadence-rust/actions/runs/48610036800) | `b883569d6` | Hosted formatting patch | Passed and applied |
 | [48610616907](https://github.com/auenkr/cadence-rust/actions/runs/48610616907) | `a4384688f` | Fresh workspace Clippy and tests | Clippy rejected a retry-function doc comment attached to a macro |
 | [48610666119](https://github.com/auenkr/cadence-rust/actions/runs/48610666119) | `193a9887d` | First benchmark attempt | Cancelled when superseded by corrected Worker feature selection |
-| [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads, diagnostic pair and same-file SIGKILL | Dispatched |
+| [48610801730](https://github.com/auenkr/cadence-rust/actions/runs/48610801730) | `b680e4983` | Release paired workloads, diagnostic pair and same-file SIGKILL | Build passed, measurements running |
 | [48610925485](https://github.com/auenkr/cadence-rust/actions/runs/48610925485) | `b680e4983` | Go History remote churn | Checkout treated the abbreviated SHA as a branch name |
 | [48611178760](https://github.com/auenkr/cadence-rust/actions/runs/48611178760) | `b680e4983`, Rust `a4384688f` | Go History remote churn with full source SHA | 312 checks passed |
 | [48612213689](https://github.com/auenkr/cadence-rust/actions/runs/48612213689) | `dc58086ed` | Fresh workspace retry after moving the doc comment | Passed |
 | [48614410600](https://github.com/auenkr/cadence-rust/actions/runs/48614410600) | `b40b3105b`, Rust `dc58086ed` | Go History remote churn with live executable checks | 320 checks passed |
+| [48619166785](https://github.com/auenkr/cadence-rust/actions/runs/48619166785) | `fe438a17d` | Thin-LTO diagnostic fallback | Cancelled after the release build completed |
+| [48621237542](https://github.com/auenkr/cadence-rust/actions/runs/48621237542) | `fe438a17d`, binary `b680e4983` | CPU diagnostic with hosted perf preflight and immutable release binaries | Dispatched |
 
 The release build and the first workspace run use Rust tree
 `7671d08796bbdb5468118878519b7fd1114056a0`. The workspace retry moves
@@ -75,6 +77,15 @@ History and Worker executable SHA-256 was
 before and after the second History restarted. The debug server built
 before and after the doc-comment move was byte-identical.
 [Live-hash mixed artifact, ZIP SHA-256 `d726904749e730d909db8a129d7470771365cd53b53c40de8eff9fc4a16835c2`](https://github.com/auenkr/cadence-rust/actions/runs/48614410600/artifacts/16439227230)
+
+The immutable release artifact completed in 51 minutes on a public
+standard Ubuntu runner. The co-located server SHA-256 is
+`8c0435197f82ddffb9554e8778363f13c4d8e238c1333af2ce9d25ed2e3f511c`,
+the Worker SHA-256 is
+`6cd9982fc5d1a1178f848742186433153398fb2e76321db20bf07da60ab0628a`,
+and the SDK driver SHA-256 is
+`e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`.
+[Build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16439299823) · [Immutable binary set](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16441112153)
 
 ## Reproduction
 
