@@ -319,7 +319,7 @@ impl HistoryEnv {
                 .unwrap_or_else(|| backend.clone());
             (
                 Arc::new(SqlWorkflowStore::new(
-                    backend.clone().with_sqlite_read_executor()?,
+                    backend.clone(),
                     Encoding::ThriftRW,
                     0,
                     0,

@@ -16,11 +16,7 @@ use rusqlite::{
     types::{ToSqlOutput, ValueRef},
     Connection, ToSql,
 };
-use std::{
-    borrow::Cow,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{borrow::Cow, sync::Mutex, time::Duration};
 
 /// Go mysql `minMySQLDateTime` (1000-01-01T00:00:00Z). The shared MySQL code
 /// binds it for zero times; Go's sqlite converter is a no-op, so the zero
@@ -35,71 +31,6 @@ const STATEMENT_CACHE_CAPACITY: usize = 64;
 /// the default `SetMaxOpenConns(1)`.
 pub struct SqlitePool {
     connection: Mutex<Connection>,
-}
-
-type ReadJob = Box<dyn FnOnce() + Send>;
-
-/// Runs one admitted mutable-state read on a dedicated thread. All other SQL
-/// callers still share the existing SQLite connection and mutex with this job.
-pub(crate) struct SqliteReadExecutor {
-    admission: Arc<tokio::sync::Semaphore>,
-    jobs: Option<std::sync::mpsc::SyncSender<ReadJob>>,
-    worker: Option<std::thread::JoinHandle<()>>,
-}
-
-impl SqliteReadExecutor {
-    pub(crate) fn start() -> std::io::Result<Self> {
-        let (jobs, receiver) = std::sync::mpsc::sync_channel::<ReadJob>(1);
-        let worker = std::thread::Builder::new()
-            .name("history-sqlite-read".into())
-            .spawn(move || {
-                while let Ok(job) = receiver.recv() {
-                    job();
-                }
-            })?;
-        Ok(Self {
-            admission: Arc::new(tokio::sync::Semaphore::new(1)),
-            jobs: Some(jobs),
-            worker: Some(worker),
-        })
-    }
-
-    pub(crate) async fn read<T: Send + 'static>(
-        &self,
-        read: impl FnOnce() -> Result<T, PersistenceError> + Send + 'static,
-    ) -> Result<T, PersistenceError> {
-        let slot = self
-            .admission
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(internal)?;
-        let (reply, result) = tokio::sync::oneshot::channel();
-        self.jobs
-            .as_ref()
-            .expect("executor owns its sender until drop")
-            .try_send(Box::new(move || {
-                let _slot = slot;
-                if !reply.is_closed() {
-                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read));
-                    let _ = reply.send(outcome);
-                }
-            }))
-            .map_err(internal)?;
-        match result.await.map_err(internal)? {
-            Ok(result) => result,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    }
-}
-
-impl Drop for SqliteReadExecutor {
-    fn drop(&mut self) {
-        drop(self.jobs.take());
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
 }
 
 impl std::fmt::Debug for SqlitePool {
@@ -377,60 +308,6 @@ impl SqlTx for SqliteTx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn cancelled_sqlite_reads_preserve_executor_admission() {
-        use std::{
-            future::{poll_fn, Future},
-            task::Poll,
-        };
-
-        let executor = Arc::new(SqliteReadExecutor::start().unwrap());
-        let reader = executor.clone();
-        let (started, running) = tokio::sync::oneshot::channel();
-        let (release, released) = std::sync::mpsc::channel();
-        let first = tokio::spawn(async move {
-            reader
-                .read(move || {
-                    started.send(()).unwrap();
-                    released.recv().map_err(internal)
-                })
-                .await
-        });
-        tokio::time::timeout(Duration::from_secs(5), running)
-            .await
-            .unwrap()
-            .unwrap();
-        first.abort();
-        assert!(first.await.unwrap_err().is_cancelled());
-
-        let (run_cancelled, cancelled_ran) = std::sync::mpsc::channel();
-        {
-            let mut waiting =
-                std::pin::pin!(executor.read(move || { run_cancelled.send(()).map_err(internal) }));
-            poll_fn(|cx| {
-                assert!(waiting.as_mut().poll(cx).is_pending());
-                Poll::Ready(())
-            })
-            .await;
-        }
-
-        release.send(()).unwrap();
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            executor.read(|| {
-                assert_eq!(std::thread::current().name(), Some("history-sqlite-read"));
-                Ok(())
-            }),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(
-            cancelled_ran.try_recv(),
-            Err(std::sync::mpsc::TryRecvError::Disconnected)
-        );
-    }
 
     #[test]
     fn rewrites_match_go_sqlite_overrides() {

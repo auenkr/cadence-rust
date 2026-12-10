@@ -31,30 +31,6 @@ fn key(shard: i32, info: &WorkflowExecutionInfo) -> Result<Vec<Value>, Persisten
     ])
 }
 impl SqlWorkflowStore {
-    fn get_with_range(
-        &self,
-        shard_id: i32,
-        domain_id: &str,
-        workflow_id: &str,
-        run_id: &str,
-        range_id: i64,
-    ) -> Result<WorkflowSnapshot, PersistenceError> {
-        let mut state = self.get(shard_id, domain_id, workflow_id, run_id)?;
-        if state.checksum.is_some() {
-            let rows = self.backend.autocommit(|tx| {
-                tx.query(
-                    &self.query("SELECT range_id FROM shards WHERE shard_id=?"),
-                    &[Value::I32(shard_id)],
-                    &[Column::I64],
-                )
-            })?;
-            if rows.first().ok_or_else(|| internal("shard missing"))?[0].integer()? != range_id {
-                state.checksum = None;
-            }
-        }
-        Ok(state)
-    }
-
     pub fn lock_shard(
         &self,
         tx: &mut dyn SqlTx,
@@ -1002,18 +978,20 @@ impl GoExecutionStore for SqlWorkflowStore {
         run_id: String,
         range_id: i64,
     ) -> Result<WorkflowSnapshot, PersistenceError> {
-        let Some((executor, backend)) = self.backend.sqlite_read_worker() else {
-            return self.get_with_range(shard_id, &domain_id, &workflow_id, &run_id, range_id);
-        };
-        let store = Self {
-            backend,
-            ..self.clone()
-        };
-        executor
-            .read(move || {
-                store.get_with_range(shard_id, &domain_id, &workflow_id, &run_id, range_id)
-            })
-            .await
+        let mut state = self.get(shard_id, &domain_id, &workflow_id, &run_id)?;
+        if state.checksum.is_some() {
+            let rows = self.backend.autocommit(|tx| {
+                tx.query(
+                    &self.query("SELECT range_id FROM shards WHERE shard_id=?"),
+                    &[Value::I32(shard_id)],
+                    &[Column::I64],
+                )
+            })?;
+            if rows.first().ok_or_else(|| internal("shard missing"))?[0].integer()? != range_id {
+                state.checksum = None;
+            }
+        }
+        Ok(state)
     }
     async fn update_workflow_execution(
         &self,

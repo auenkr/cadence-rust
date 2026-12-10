@@ -13,10 +13,7 @@ struct AssertSend<T>(T);
 // SAFETY: see `SqlBackend::transaction`; the value is only used while the owning thread is blocked.
 unsafe impl<T> Send for AssertSend<T> {}
 #[derive(Clone)]
-pub struct SqlBackend(
-    Backend,
-    Option<Arc<crate::history_sql_sqlite::SqliteReadExecutor>>,
-);
+pub struct SqlBackend(Backend);
 #[derive(Clone)]
 enum Backend {
     MySql(Arc<SyncConnectionPool>),
@@ -317,30 +314,13 @@ impl SqlBackend {
     }
 
     pub fn mysql(store: &MySqlTaskStore) -> Self {
-        Self(Backend::MySql(store.history_pool()), None)
+        Self(Backend::MySql(store.history_pool()))
     }
     pub fn postgres(store: &PostgresTaskStore) -> Self {
-        Self(Backend::Postgres(store.history_pool()), None)
+        Self(Backend::Postgres(store.history_pool()))
     }
     pub fn sqlite(pool: Arc<crate::history_sql_sqlite::SqlitePool>) -> Self {
-        Self(Backend::Sqlite(pool), None)
-    }
-    /// Opt in only on the History execution store. The worker uses the same
-    /// pool as the original backend, and carries no executor reference itself.
-    pub fn with_sqlite_read_executor(mut self) -> std::io::Result<Self> {
-        if self.is_sqlite() && self.1.is_none() {
-            self.1 = Some(Arc::new(
-                crate::history_sql_sqlite::SqliteReadExecutor::start()?,
-            ));
-        }
-        Ok(self)
-    }
-    pub(crate) fn sqlite_read_worker(
-        &self,
-    ) -> Option<(&crate::history_sql_sqlite::SqliteReadExecutor, Self)> {
-        self.1
-            .as_deref()
-            .map(|executor| (executor, Self(self.0.clone(), None)))
+        Self(Backend::Sqlite(pool))
     }
     pub fn is_sqlite(&self) -> bool {
         matches!(self.0, Backend::Sqlite(_))

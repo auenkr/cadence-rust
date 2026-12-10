@@ -29,9 +29,9 @@ Only 0.30–0.38% of stack CPU was directly attributed to scheduler frames under
 | Experiment | Head | Run | Conclusion |
 | --- | --- | --- | --- |
 | Baseline SQL-site counts and Tokio/Linux handoffs, alternating byte-identical arms | `789c94381721c928dc07a853b519d8da04cf7e8f` | [48566440511](https://github.com/auenkr/cadence-rust/actions/runs/48566440511) | Success |
-| Unprofiled durable echo and ten-activity workload, exact control binaries for all peers | `d9c2d058bcab7890dc2a8ac4245290db5f22138e` | [48567706330](https://github.com/auenkr/cadence-rust/actions/runs/48567706330) | Pending |
+| Unprofiled durable echo and ten-activity workload, exact control binaries for all peers | `d9c2d058bcab7890dc2a8ac4245290db5f22138e` | [48567706330](https://github.com/auenkr/cadence-rust/actions/runs/48567706330) | Echo passed. Job time limit during third activity pair |
 | Initial unprofiled comparison before limiting the candidate image to History | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274250](https://github.com/auenkr/cadence-rust/actions/runs/48567274250) | Cancelled before measurement |
-| Shorter unprofiled fallback, same exact control and candidate Rust tree | `a942893fecbea042cdbf96c11d1af6537d19c6b1` | [48585003235](https://github.com/auenkr/cadence-rust/actions/runs/48585003235) | Pending |
+| Shorter unprofiled fallback, same exact control and candidate Rust tree | `a942893fecbea042cdbf96c11d1af6537d19c6b1` | [48585003235](https://github.com/auenkr/cadence-rust/actions/runs/48585003235) | Cancelled after recovering completed full-size pairs |
 | Same-binary direct vs. executor SQL call-site counts, Tokio handoffs, and Linux context switches | `e783a1a4fcd6c3c175083249408465b8db247bbd` | [48567511513](https://github.com/auenkr/cadence-rust/actions/runs/48567511513) | Success |
 | Fresh target Clippy, then workspace tests | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274329](https://github.com/auenkr/cadence-rust/actions/runs/48567274329) | Success |
 | Same-file all-Rust SQLite SIGKILL recovery | `f485c6075e65bb714ff210320bf16fbd162e8593` | [48567274037](https://github.com/auenkr/cadence-rust/actions/runs/48567274037) | Success |
@@ -83,3 +83,35 @@ For the baseline trace dispatch the same benchmark with `control_ref=6953aabcc37
 For the qualification runs dispatch `rust-ci.yml` with `clean_target=true` and no package filter. Dispatch `sqlite-e2e.yml` separately with `sqlite_sigkill_restart=true`, `sqlite_v050_upgrade=true`, and both `mixed_go_peers=true` and `sqlite_sigkill_restart=true`. The mixed SQLite step compares the Go process identity across restart and records `/proc/<pid>/exe` SHA-256 for both History processes. All Cargo commands and live SDK runs execute on GitHub Actions `ubuntu-latest`.
 
 The shorter retry uses the same unprofiled dispatch with `requests=2800` and `repetitions=3`. The activity phase uses 700 requests per arm, three alternating pairs, 80 warmups, and the same 15 starts/s. The full-size run remains separate with 1,500 activity requests per arm.
+
+## Unprofiled durable workloads
+
+The AMD EPYC 7763 runner used two CPUs for the Cadence services, separate CPUs for the SDK and sampler, SQLite on ext4 with FULL WAL sync, and fresh database files per cell. All four 6,000-request echo pairs and two 1,500-request ten-activity pairs passed the workload and runtime checks. The 48,000 measured echoes and 6,000 measured ten-activity workflows had zero SDK errors. The 89-minute job limit stopped the third activity pair before its control arm produced a result. The archived activities data was reduced with the harness's existing `sql_backend_pair.write_summary` using the two completed pairs. The partial third pair is excluded. The shorter fallback was cancelled once sufficient planned-load pairs were recovered. [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48567706330/artifacts/16425181276) · [Retained benchmark results and per-cell binary hashes](history-sqlite-executor-20261210/unprofiled/)
+
+The archive matched SHA-256 `ec9e7bd73babd6f88d23c7057e837ced4b6cc2198d8f11457862742ac8cbd323`. The candidate History SHA-256 was `b81ea714fdac732aefd0555901b138afdde02584fcaf7edc7c4ccc4cd0759612` and the control History SHA-256 was `a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962`. Each completed cell verified that Frontend and Matching used `bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa` and Worker used `f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a`. Both workloads used Go SDK driver SHA-256 `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277`.
+
+### Echo
+
+| Pair and arm | Full wf/s | Middle wf/s | History CPU-ms/success | Stack CPU-ms/success | p95 ms | p99 ms | Peak stack MiB | History peak RSS MiB | SDK successes / errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 control | 111.72 | 110.75 | 7.92 | 14.75 | 1866.31 | 1969.70 | 355.88 | 175.00 | 6000 / 0 |
+| 1 candidate | 112.29 | 110.74 | 8.01 | 14.93 | 1996.86 | 2116.61 | 354.60 | 175.51 | 6000 / 0 |
+| 2 candidate | 114.21 | 112.76 | 7.85 | 14.63 | 1754.58 | 1825.80 | 356.38 | 177.52 | 6000 / 0 |
+| 2 control | 111.01 | 108.18 | 8.09 | 15.14 | 1718.76 | 1783.21 | 358.45 | 178.25 | 6000 / 0 |
+| 3 control | 114.06 | 113.29 | 7.89 | 14.72 | 1886.44 | 1947.41 | 359.07 | 179.48 | 6000 / 0 |
+| 3 candidate | 114.62 | 112.29 | 7.80 | 14.54 | 1917.98 | 2292.76 | 356.96 | 174.54 | 6000 / 0 |
+| 4 candidate | 113.84 | 113.85 | 7.89 | 14.69 | 1826.20 | 1916.22 | 355.16 | 176.42 | 6000 / 0 |
+| 4 control | 113.75 | 112.28 | 7.89 | 14.64 | 1936.92 | 2109.62 | 358.05 | 177.75 | 6000 / 0 |
+
+### Ten activities at 15 offered starts/s
+
+| Pair and arm | Full wf/s | Middle wf/s | History CPU-ms/success | Stack CPU-ms/success | p95 ms | p99 ms | Peak stack MiB | History peak RSS MiB | SDK successes / errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 control | 14.94 | 15.03 | 30.70 | 63.46 | 469.44 | 506.97 | 313.46 | 144.21 | 1500 / 0 |
+| 1 candidate | 14.96 | 15.06 | 31.76 | 65.69 | 477.91 | 525.91 | 316.04 | 147.59 | 1500 / 0 |
+| 2 candidate | 14.95 | 15.02 | 33.64 | 69.79 | 458.89 | 502.17 | 321.84 | 147.68 | 1500 / 0 |
+| 2 control | 14.94 | 14.96 | 33.91 | 70.28 | 461.42 | 503.18 | 314.61 | 145.52 | 1500 / 0 |
+
+Across the four echo pairs, the median change was +0.50% full throughput, +0.70% middle throughput, −0.64% History CPU and −0.46% stack CPU per success. Echo p95 rose 1.88% and p99 rose 4.92% at the paired median. At the fixed offered activity rate, the median changes were +0.07% full throughput, +0.26% middle throughput, +1.33% History CPU and +1.40% stack CPU per success, +0.63% p95 and +1.77% p99. The activity cases used 1.56% more stack peak memory and 1.92% more History peak RSS at the paired median.
+
+The asynchronous handoff reliably removed Tokio core transfers under instrumentation. The unprofiled sample showed little change in throughput and no consistent CPU or tail improvement across the two workloads. The added thread, admission queue, cancellation point and shutdown join do not justify retaining the performance patch. The tested implementation is archived at `f485c6075e65bb714ff210320bf16fbd162e8593`. The branch tip restores the original Rust tree.
