@@ -10,7 +10,7 @@ use crate::{
     },
     history_task_sql::{multi_row_insert, SqlHistoryTasks},
     sql_execution_store::{
-        decode_execution_info, snapshot_to_execution_row, validate_create_transition,
+        decode_execution_info, encode_execution_blob, validate_create_transition,
     },
 };
 
@@ -212,33 +212,41 @@ impl SqlWorkflowStore {
     fn execution_write(
         &self,
         tx: &mut dyn SqlTx,
-        shard: i32,
-        snapshot: &WorkflowSnapshot,
+        k: &[Value],
+        info: &WorkflowExecutionInfo,
+        start_version: i64,
+        last_write_version: i64,
+        version_histories: Option<&DataBlob>,
+        checksum: Option<&DataBlob>,
         insert: bool,
     ) -> Result<(), PersistenceError> {
-        let info = &snapshot.execution_info;
         validate_workflow_state_close(info, insert)?;
-        let mut snapshot = snapshot.clone();
-        if insert && snapshot.execution_info.start_time_unix_nanos == 0 {
-            snapshot.execution_info.start_time_unix_nanos = chrono::Utc::now()
+        let mut persisted = std::borrow::Cow::Borrowed(info);
+        if insert && info.start_time_unix_nanos == 0 {
+            persisted.to_mut().start_time_unix_nanos = chrono::Utc::now()
                 .timestamp_nanos_opt()
                 .ok_or_else(|| internal("creation timestamp out of range"))?;
         }
-        let row = snapshot_to_execution_row(&snapshot, shard, self.encoding)?;
-        let k = key(shard, info)?;
+        let blob = encode_execution_blob(
+            &persisted,
+            start_version,
+            version_histories,
+            checksum,
+            self.encoding,
+        )?;
         let mut values = vec![
-            Value::I64(row.next_event_id),
-            Value::I64(row.last_write_version),
-            Value::Bytes(row.data),
-            Value::Text(row.data_encoding),
+            Value::I64(info.next_event_id),
+            Value::I64(last_write_version),
+            Value::Bytes(blob.data),
+            Value::Text(blob.encoding),
         ];
         let statement = if insert {
-            let mut prefix = k;
+            let mut prefix = k.to_vec();
             prefix.extend(values);
             values = prefix;
             Statement::InsertExecution
         } else {
-            values.extend(k);
+            values.extend_from_slice(k);
             Statement::UpdateExecution
         };
         let result = tx.execute(self.backend.dialect().statement(statement), &values);
@@ -253,7 +261,7 @@ impl SqlWorkflowStore {
                     run_id: info.run_id.clone(),
                     state: info.state,
                     close_status: info.close_status,
-                    last_write_version: snapshot.last_write_version,
+                    last_write_version,
                 })
             }
             other => other?,
@@ -389,7 +397,16 @@ impl SqlWorkflowStore {
             ]);
             tx.execute(&self.query("INSERT INTO active_cluster_selection_policy(shard_id,domain_id,workflow_id,run_id,data,data_encoding) VALUES(?,?,?,?,?,?)"),&params)?;
         }
-        self.execution_write(tx, shard, snapshot, !reset)?;
+        self.execution_write(
+            tx,
+            &k,
+            &snapshot.execution_info,
+            snapshot.start_version,
+            snapshot.last_write_version,
+            snapshot.version_histories.as_ref(),
+            snapshot.checksum.as_ref(),
+            !reset,
+        )?;
         self.tasks(tx, shard, &snapshot.tasks_by_category)?;
         self.maps(
             tx,
@@ -457,15 +474,12 @@ impl SqlWorkflowStore {
         self.lock_condition(tx, &k, m.condition)?;
         self.execution_write(
             tx,
-            shard,
-            &WorkflowSnapshot {
-                execution_info: m.execution_info.clone(),
-                start_version: m.start_version,
-                last_write_version: m.last_write_version,
-                version_histories: m.version_histories.clone(),
-                checksum: m.checksum.clone(),
-                ..Default::default()
-            },
+            &k,
+            &m.execution_info,
+            m.start_version,
+            m.last_write_version,
+            m.version_histories.as_ref(),
+            m.checksum.as_ref(),
             false,
         )?;
         self.tasks(tx, shard, &m.tasks_by_category)?;

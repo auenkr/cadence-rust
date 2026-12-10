@@ -835,19 +835,21 @@ impl EngineExecutionContext {
         state.finish_transaction(history_size, last_event_task_id);
         // Go execution/context.go updateWorkflowExecutionWithNew: every successful
         // mutation wakes history long polls, including close and continue-as-new.
-        let info = state.get_execution_info();
-        self.core
-            .notify_history_event(crate::engine::runtime::HistoryNotification {
+        let notification = {
+            let g = state.inner.lock().unwrap();
+            crate::engine::runtime::HistoryNotification {
                 domain_id: self.domain_id.clone(),
                 workflow_id: self.execution.workflow_id.clone(),
                 run_id: self.execution.run_id.clone(),
-                last_first_event_id: state.get_last_first_event_id(),
-                next_event_id: state.get_next_event_id(),
-                previous_started_event_id: state.get_previous_started_event_id(),
-                workflow_state: info.state,
-                workflow_close_state: info.close_status,
-                version_histories: state.get_version_histories().unwrap_or_default(),
-            });
+                last_first_event_id: g.last_first_event_id,
+                next_event_id: g.next_event_id,
+                previous_started_event_id: g.last_processed_event,
+                workflow_state: g.exec.state,
+                workflow_close_state: g.exec.close_status,
+                version_histories: g.version_histories.clone().unwrap_or_default(),
+            }
+        };
+        self.core.notify_history_event(notification);
     }
 }
 
