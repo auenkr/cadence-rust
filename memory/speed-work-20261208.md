@@ -543,15 +543,20 @@ against the original MySQL control on the same host is needed to measure
 the end-to-end throughput ratio.
 [SQLite crash recovery](https://github.com/auenkr/cadence-rust/actions/runs/48486352703) ·
 [v0.5.0 data upgrade](https://github.com/auenkr/cadence-rust/actions/runs/48486356857) ·
-[SQLite adapter A/B](https://github.com/auenkr/cadence-rust/actions/runs/48500730417)
+[SQLite adapter A/B](https://github.com/auenkr/cadence-rust/actions/runs/48509172656)
 
 The first adapter benchmark stopped before measurement because the
 Compose fixture hardcoded the candidate image. Commit `0cb921fc3` fixed
 per-service image selection and verified the source revision of reused
-control binaries. The candidate Rust tree stayed the same.
+control binaries. The next preflight completed 20 SDK workflows per arm,
+then stopped before measurement because the report expected SDK CPU
+and sampled aggregate memory fields. Commit `e38ad09f3` restored the
+original collectors for both fields. The candidate Rust tree stayed the
+same across both harness fixes.
 [First attempt](https://github.com/auenkr/cadence-rust/actions/runs/48486433728) ·
-[History CPU profile retry](https://github.com/auenkr/cadence-rust/actions/runs/48500735788) ·
-[Activity-heavy retry](https://github.com/auenkr/cadence-rust/actions/runs/48500740942)
+[Second attempt](https://github.com/auenkr/cadence-rust/actions/runs/48500730417) ·
+[History CPU profile retry](https://github.com/auenkr/cadence-rust/actions/runs/48509178537) ·
+[Activity-heavy retry](https://github.com/auenkr/cadence-rust/actions/runs/48509184469)
 
 The [packaged tools experiment](evidence/packaged-tool-footprint-20261210.md)
 reduced the deterministic tooling archive from 94.3 MB to 48.6 MB. The
@@ -577,6 +582,9 @@ The mixed gate's Rust Frontend log recorded a Tokio worker stack
 overflow. Commit `a275680da86c3e8ec73f91e2a37fe5bdf0065749` runs the
 local handler on a separate cancellable Tokio task. The corrected
 candidate is under hosted validation.
+The mixed retry passed the SDK probes and reported three dynamic-config
+assertion failures involving database versioning and search-attribute
+persistence. Compatibility remains open pending a matched control.
 [First workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
 [Stack overflow logs](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117) ·
 [Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247) ·
@@ -607,3 +615,16 @@ and p99 rose 24.1%.
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) ·
 [First run and passing SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48494427966) ·
 [MySQL retry](https://github.com/auenkr/cadence-rust/actions/runs/48502444583)
+
+The separate persistence-only `opt-level=2` comparison at `b0b987c6c`
+completed 36,000 workflows with zero errors and passed native SQLite
+recovery and fresh workspace CI. Paired full throughput changed by
++6.8%, +13.0%, and −21.7%. The middle-half changes were +6.8%, +10.3%,
+and −22.3%. The third pair also raised p99 by 19.8% and system CPU per
+success by 8.7%. That result leaves a repeatable throughput gain
+unverified. The candidate measured 62,635,408 installed bytes and
+18,876,404 archive bytes. ELF SHA-256 was
+`3bf398932a55a2cb2f7243742c75b46d67aabccffcfc5f4b3b18fd1ffd4bb425`.
+[Benchmark and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48502653891) ·
+[Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16385174332) ·
+[Fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48502704194)
