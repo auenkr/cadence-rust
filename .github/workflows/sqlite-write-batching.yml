@@ -1,0 +1,29 @@
+name: History SQLite durable write replay
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlite-write-batching-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Build the pinned bundled SQLite and run the replay
+        working-directory: evals/benchmark/sqlite-write-batching
+        shell: bash
+        run: bash hosted.sh "$RUNNER_TEMP/sqlite-write-evidence" "$GITHUB_WORKSPACE"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: sqlite-write-replay
+          path: ${{ runner.temp }}/sqlite-write-evidence
+          retention-days: 3
