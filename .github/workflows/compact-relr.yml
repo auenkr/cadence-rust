@@ -2,7 +2,7 @@ name: Compact Cadence SQLite-only startup measurement
 
 on:
   push:
-    branches: [t3/compact-sqlite-only]
+    branches: [t3/compact-sqlite-only, t3/compact-sqlite-benchmark]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/Dockerfile
