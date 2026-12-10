@@ -35,7 +35,15 @@ jobs:
         run: |
           mkdir -p out bundle
           git rev-parse HEAD HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > bundle/source-trees.txt
-          docker build -f go/Dockerfile --target cadence-auto-setup -t cadence-go:ci go > out/go-image-build.log 2>&1 ||
+          gobuild="$RUNNER_TEMP/go-build"
+          mkdir -p "$gobuild"
+          rsync -a --exclude .git go/ "$gobuild/"
+          git -C "$gobuild" init -q -b ci
+          sed -i 's/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/' "$gobuild/scripts/get-ldflags.sh"
+          git -C "$gobuild" add -A
+          GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z \
+            git -C "$gobuild" -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker build -f "$gobuild/Dockerfile" --target cadence-auto-setup -t cadence-go:ci "$gobuild" > out/go-image-build.log 2>&1 ||
             { tail -80 out/go-image-build.log; exit 1; }
           docker buildx build -f rust/Dockerfile --no-cache --target binaries --output "type=local,dest=$RUNNER_TEMP/rustbin" . > out/rust-image-build.log 2>&1 ||
             { tail -80 out/rust-image-build.log; exit 1; }
