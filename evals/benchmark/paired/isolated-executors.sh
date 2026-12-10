@@ -163,8 +163,9 @@ start_cluster() {
         local arenas=2
         if [[ "$mode" == split-one-arena ]]; then arenas=1; fi
         for role in history matching frontend; do
-            grep -E "jemalloc.*set configuration option.*narenas:[[:space:]]*$arenas([^0-9]|$)" \
-                "$cell/$phase-$role.log" > "$cell/$phase-$role-arena.txt"
+            grep -F '<jemalloc>: -- Set conf value: narenas:' "$cell/$phase-$role.log" \
+                | tail -1 > "$cell/$phase-$role-arena.txt"
+            grep -Fxq "<jemalloc>: -- Set conf value: narenas:$arenas" "$cell/$phase-$role-arena.txt"
         done
     fi
 }
