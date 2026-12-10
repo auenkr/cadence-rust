@@ -1326,6 +1326,7 @@ mod tests {
     }
     struct RedirectHistory {
         redirect_owner: Option<String>,
+        next_event_id: i64,
     }
     #[tonic::async_trait]
     impl h::history_api_server::HistoryApi for RedirectHistory {
@@ -1378,32 +1379,84 @@ mod tests {
                 ))
             } else {
                 Ok(tonic::Response::new(h::GetMutableStateResponse {
-                    next_event_id: 77,
+                    next_event_id: self.next_event_id,
                     ..Default::default()
                 }))
             }
         }
     }
-    async fn start_redirect_history(redirect_owner: Option<String>) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            tonic::transport::Server::builder()
-                .add_service(h::history_api_server::HistoryApiServer::new(
-                    RedirectHistory { redirect_owner },
-                ))
-                .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+    struct RedirectPeer {
+        address: std::net::SocketAddr,
+        accepted: Arc<AtomicUsize>,
+        stop: tokio::sync::oneshot::Sender<()>,
+        server: tokio::task::JoinHandle<()>,
+    }
+
+    impl RedirectPeer {
+        async fn start(
+            address: impl tokio::net::ToSocketAddrs,
+            redirect_owner: Option<String>,
+            next_event_id: i64,
+        ) -> Self {
+            let listener = tokio::net::TcpListener::bind(address).await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let connections = accepted.clone();
+            let incoming = tokio_stream::StreamExt::map(
+                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                move |connection| {
+                    if connection.is_ok() {
+                        connections.fetch_add(1, Ordering::SeqCst);
+                    }
+                    connection
+                },
+            );
+            let (stop, stopped) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                tonic::transport::Server::builder()
+                    .add_service(h::history_api_server::HistoryApiServer::new(
+                        RedirectHistory {
+                            redirect_owner,
+                            next_event_id,
+                        },
+                    ))
+                    .serve_with_incoming_shutdown(incoming, async {
+                        let _ = stopped.await;
+                    })
+                    .await
+                    .unwrap();
+            });
+            Self {
+                address,
+                accepted,
+                stop,
+                server,
+            }
+        }
+
+        fn endpoint(&self) -> String {
+            format!("http://{}", self.address)
+        }
+
+        fn connections(&self) -> usize {
+            self.accepted.load(Ordering::SeqCst)
+        }
+
+        async fn shutdown(self) {
+            self.stop.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), self.server)
                 .await
+                .unwrap()
                 .unwrap();
-        });
-        format!("http://{address}")
+        }
     }
     #[tokio::test]
     async fn semaphore_grant_callback_uses_grpc_and_follows_history_ownership() {
         use cadence_proto::native as n;
 
-        let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;
-        let peer_b = start_redirect_history(None).await;
+        let peer_a =
+            RedirectPeer::start("127.0.0.1:0", Some("history-ring-b:7935".into()), 0).await;
+        let peer_b = RedirectPeer::start("127.0.0.1:0", None, 77).await;
         let resolver = MatchingHistoryPeerResolver::new(
             1024,
             NamedPort::Tchannel,
@@ -1411,12 +1464,12 @@ mod tests {
                 Host {
                     address: "history-ring-a:7935".into(),
                     identity: "a".into(),
-                    grpc_address: peer_a,
+                    grpc_address: peer_a.endpoint(),
                 },
                 Host {
                     address: "history-ring-b:7935".into(),
                     identity: "b".into(),
-                    grpc_address: peer_b,
+                    grpc_address: peer_b.endpoint(),
                 },
             ])),
         )
@@ -1446,18 +1499,19 @@ mod tests {
 
     #[tokio::test]
     async fn matching_history_redirects_between_two_tonic_peers_on_typed_owner_loss() {
-        let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;
-        let peer_b = start_redirect_history(None).await;
+        let peer_a =
+            RedirectPeer::start("127.0.0.1:0", Some("history-ring-b:7935".into()), 0).await;
+        let peer_b = RedirectPeer::start("127.0.0.1:0", None, 77).await;
         let hosts = vec![
             Host {
                 address: "history-ring-a:7935".into(),
                 identity: "a".into(),
-                grpc_address: peer_a,
+                grpc_address: peer_a.endpoint(),
             },
             Host {
                 address: "history-ring-b:7935".into(),
                 identity: "b".into(),
-                grpc_address: peer_b,
+                grpc_address: peer_b.endpoint(),
             },
         ];
         let resolver = Arc::new(
@@ -1479,16 +1533,11 @@ mod tests {
         let history = client()
             .with_peer_resolver(resolver)
             .with_metrics(sink.clone());
-        let response = history
-            .mutable_state(
-                "domain-id",
-                &p::WorkflowExecution {
-                    workflow_id,
-                    run_id: "run".into(),
-                },
-            )
-            .await
-            .unwrap();
+        let execution = p::WorkflowExecution {
+            workflow_id,
+            run_id: "run".into(),
+        };
+        let response = history.mutable_state("domain-id", &execution).await.unwrap();
         assert_eq!(
             response.next_event_id, 77,
             "the response must come from peer B after A redirects"
@@ -1499,6 +1548,29 @@ mod tests {
         assert_eq!(events[1].name, "cadence_client_latency");
         assert_eq!(events[2].name, "cadence_client_latency_ns");
         assert_eq!(events[0].tags["operation"], "HistoryClientGetMutableState");
+
+        let clone = history.clone();
+        let response = clone.mutable_state("domain-id", &execution).await.unwrap();
+        assert_eq!(response.next_event_id, 77);
+        assert_eq!(peer_a.connections(), 1);
+        assert_eq!(peer_b.connections(), 1);
+
+        let address = peer_b.address;
+        peer_b.shutdown().await;
+        let peer_b = RedirectPeer::start(address, None, 88).await;
+        let response = clone
+            .mutable_state_with_deadline(
+                "domain-id",
+                &execution,
+                Some(tokio::time::Instant::now() + Duration::from_secs(5)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.next_event_id, 88);
+        let response = history.mutable_state("domain-id", &execution).await.unwrap();
+        assert_eq!(response.next_event_id, 88);
+        assert_eq!(peer_a.connections(), 1);
+        assert_eq!(peer_b.connections(), 1);
     }
     #[tokio::test]
     async fn record_started_redirects_share_one_attempt_budget() {
