@@ -5,7 +5,12 @@ use cadence_common::{backoff::NO_INTERVAL, ExponentialRetryPolicy, Retrier};
 use cadence_persistence::matching_sqlite::AllocatedTask;
 use cadence_proto::{api as p, history as h, matching as m, shared};
 use prost::Message;
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    collections::VecDeque,
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tonic::{transport::Channel, Code, Request, Status};
 use uuid::Uuid;
 
@@ -123,6 +128,7 @@ pub(crate) fn service_busy(error: &Status) -> bool {
 pub struct MatchingHistoryClient {
     history: h::history_api_client::HistoryApiClient<Channel>,
     channel: Channel,
+    peer_channels: Arc<Mutex<VecDeque<HistoryPeerChannels>>>,
     /// Matching's default per-attempt budget for the two Record*Started RPCs.
     operation_timeout: Duration,
     /// Go factory History timeout, applied afresh for each resource retry.
@@ -143,6 +149,14 @@ pub struct MatchingHistoryClient {
         Option<Arc<crate::matching_history_peer_resolver::MatchingHistoryPeerResolver>>,
     metrics: crate::matching_metrics::MatchingMetrics,
 }
+const MAX_CACHED_HISTORY_PEERS: usize = 64;
+const HISTORY_CHANNELS_PER_PEER: usize = 4;
+
+struct HistoryPeerChannels {
+    address: String,
+    channels: Vec<Arc<Channel>>,
+}
+
 #[derive(Clone)]
 enum HistoryConnection {
     /// Typed client plus its configured channel, for native raw-byte calls.
@@ -169,6 +183,7 @@ impl MatchingHistoryClient {
     pub fn new(channel: Channel, operation_timeout: Duration, max_message_size: usize) -> Self {
         Self {
             channel: channel.clone(),
+            peer_channels: Arc::default(),
             history: h::history_api_client::HistoryApiClient::new(channel)
                 .max_decoding_message_size(max_message_size)
                 .max_encoding_message_size(max_message_size),
@@ -188,6 +203,7 @@ impl MatchingHistoryClient {
     #[must_use]
     pub fn with_tls(mut self, tls: Option<crate::grpc_tls::ClientTls>) -> Self {
         self.tls = tls;
+        self.peer_channels = Arc::default();
         self
     }
     /// Install a metrics sink. The default sink is a no-op to preserve existing behavior.
@@ -269,20 +285,49 @@ impl MatchingHistoryClient {
             .map(|resolver| resolver.host_address(address))
             .transpose()
     }
-    fn client_for_peer(
-        &self,
-        peer: &str,
-    ) -> Result<(h::history_api_client::HistoryApiClient<Channel>, Channel), Status> {
-        let channel =
-            crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref()).map_err(|error| {
-                Status::unavailable(format!("Invalid resolved History endpoint: {error}"))
-            })?;
-        Ok((
-            h::history_api_client::HistoryApiClient::new(channel.clone())
-                .max_decoding_message_size(self.max_message_size)
-                .max_encoding_message_size(self.max_message_size),
-            channel,
-        ))
+    fn connection_for_peer(&self, peer: &str) -> Result<(HistoryConnection, Arc<Channel>), Status> {
+        let slot = {
+            let mut peers = self.peer_channels.lock().expect("History peer channels");
+            let entry = match peers.iter().position(|entry| entry.address == peer) {
+                Some(index) => peers.remove(index).expect("cached History peer"),
+                None => {
+                    let channels = (0..HISTORY_CHANNELS_PER_PEER)
+                        .map(|_| {
+                            crate::grpc_tls::endpoint_channel(peer, self.tls.as_ref())
+                                .map(Arc::new)
+                                .map_err(|error| {
+                                    Status::unavailable(format!(
+                                        "Invalid resolved History endpoint: {error}"
+                                    ))
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if peers.len() == MAX_CACHED_HISTORY_PEERS {
+                        peers.pop_back();
+                    }
+                    HistoryPeerChannels {
+                        address: peer.to_owned(),
+                        channels,
+                    }
+                }
+            };
+            // The cache holds one reference per channel. Each call holds one
+            // additional reference through completion or cancellation. Take
+            // the least busy lane without adding a second admission queue.
+            let slot = entry
+                .channels
+                .iter()
+                .min_by_key(|channel| Arc::strong_count(channel))
+                .expect("History peer channels")
+                .clone();
+            peers.push_front(entry);
+            slot
+        };
+        let channel = Channel::clone(&slot);
+        let client = h::history_api_client::HistoryApiClient::new(channel.clone())
+            .max_decoding_message_size(self.max_message_size)
+            .max_encoding_message_size(self.max_message_size);
+        Ok((HistoryConnection::Grpc(Box::new(client), channel), slot))
     }
     fn initial_peer(&self, workflow_id: &[u8]) -> Result<Option<String>, Status> {
         self.peer_resolver
@@ -520,10 +565,13 @@ impl MatchingHistoryClient {
             (None, Some(operation)) => Some(operation),
             (None, None) => None,
         };
-        let mut connection = match (using_tchannel, initial_peer.as_deref()) {
-            (true, Some(peer)) => HistoryConnection::Tchannel(
-                crate::matching_history_tchannel::TChannelHistoryClient::new(peer.to_owned()),
-                self.history_rpc_timeout,
+        let (mut connection, mut slot) = match (using_tchannel, initial_peer.as_deref()) {
+            (true, Some(peer)) => (
+                HistoryConnection::Tchannel(
+                    crate::matching_history_tchannel::TChannelHistoryClient::new(peer.to_owned()),
+                    self.history_rpc_timeout,
+                ),
+                None,
             ),
             (true, None) => {
                 return Err(Status::unavailable(
@@ -531,12 +579,13 @@ impl MatchingHistoryClient {
                 ))
             }
             (false, Some(peer)) => {
-                let (client, channel) = self.client_for_peer(peer)?;
-                HistoryConnection::Grpc(Box::new(client), channel)
+                let (connection, slot) = self.connection_for_peer(peer)?;
+                (connection, Some(slot))
             }
-            (false, None) => {
-                HistoryConnection::Grpc(Box::new(self.history.clone()), self.channel.clone())
-            }
+            (false, None) => (
+                HistoryConnection::Grpc(Box::new(self.history.clone()), self.channel.clone()),
+                None,
+            ),
         };
         loop {
             let remaining =
@@ -566,6 +615,7 @@ impl MatchingHistoryClient {
             } else {
                 result.await
             };
+            drop(slot.take());
             match result {
                 Ok(result) => return Ok(result),
                 Err(error) => {
@@ -581,15 +631,16 @@ impl MatchingHistoryClient {
                         return Err(error);
                     };
                     let peer = resolver.host_address(&owner)?;
-                    connection = if using_tchannel {
-                        HistoryConnection::Tchannel(
+                    if using_tchannel {
+                        connection = HistoryConnection::Tchannel(
                             crate::matching_history_tchannel::TChannelHistoryClient::new(peer),
                             self.history_rpc_timeout,
-                        )
+                        );
                     } else {
-                        let (client, channel) = self.client_for_peer(&peer)?;
-                        HistoryConnection::Grpc(Box::new(client), channel)
-                    };
+                        let (next_connection, next_slot) = self.connection_for_peer(&peer)?;
+                        connection = next_connection;
+                        slot = Some(next_slot);
+                    }
                 }
             }
         }
@@ -1288,6 +1339,7 @@ mod tests {
     }
     struct RedirectHistory {
         redirect_owner: Option<String>,
+        next_event_id: i64,
     }
     #[tonic::async_trait]
     impl h::history_api_server::HistoryApi for RedirectHistory {
@@ -1340,32 +1392,84 @@ mod tests {
                 ))
             } else {
                 Ok(tonic::Response::new(h::GetMutableStateResponse {
-                    next_event_id: 77,
+                    next_event_id: self.next_event_id,
                     ..Default::default()
                 }))
             }
         }
     }
-    async fn start_redirect_history(redirect_owner: Option<String>) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            tonic::transport::Server::builder()
-                .add_service(h::history_api_server::HistoryApiServer::new(
-                    RedirectHistory { redirect_owner },
-                ))
-                .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+    struct RedirectPeer {
+        address: std::net::SocketAddr,
+        accepted: Arc<AtomicUsize>,
+        stop: tokio::sync::oneshot::Sender<()>,
+        server: tokio::task::JoinHandle<()>,
+    }
+
+    impl RedirectPeer {
+        async fn start(
+            address: impl tokio::net::ToSocketAddrs,
+            redirect_owner: Option<String>,
+            next_event_id: i64,
+        ) -> Self {
+            let listener = tokio::net::TcpListener::bind(address).await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let connections = accepted.clone();
+            let incoming = tokio_stream::StreamExt::map(
+                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                move |connection| {
+                    if connection.is_ok() {
+                        connections.fetch_add(1, Ordering::SeqCst);
+                    }
+                    connection
+                },
+            );
+            let (stop, stopped) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(async move {
+                tonic::transport::Server::builder()
+                    .add_service(h::history_api_server::HistoryApiServer::new(
+                        RedirectHistory {
+                            redirect_owner,
+                            next_event_id,
+                        },
+                    ))
+                    .serve_with_incoming_shutdown(incoming, async {
+                        let _ = stopped.await;
+                    })
+                    .await
+                    .unwrap();
+            });
+            Self {
+                address,
+                accepted,
+                stop,
+                server,
+            }
+        }
+
+        fn endpoint(&self) -> String {
+            format!("http://{}", self.address)
+        }
+
+        fn connections(&self) -> usize {
+            self.accepted.load(Ordering::SeqCst)
+        }
+
+        async fn shutdown(self) {
+            self.stop.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), self.server)
                 .await
+                .unwrap()
                 .unwrap();
-        });
-        format!("http://{address}")
+        }
     }
     #[tokio::test]
     async fn semaphore_grant_callback_uses_grpc_and_follows_history_ownership() {
         use cadence_proto::native as n;
 
-        let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;
-        let peer_b = start_redirect_history(None).await;
+        let peer_a =
+            RedirectPeer::start("127.0.0.1:0", Some("history-ring-b:7935".into()), 0).await;
+        let peer_b = RedirectPeer::start("127.0.0.1:0", None, 77).await;
         let resolver = MatchingHistoryPeerResolver::new(
             1024,
             NamedPort::Tchannel,
@@ -1373,12 +1477,12 @@ mod tests {
                 Host {
                     address: "history-ring-a:7935".into(),
                     identity: "a".into(),
-                    grpc_address: peer_a,
+                    grpc_address: peer_a.endpoint(),
                 },
                 Host {
                     address: "history-ring-b:7935".into(),
                     identity: "b".into(),
-                    grpc_address: peer_b,
+                    grpc_address: peer_b.endpoint(),
                 },
             ])),
         )
@@ -1408,18 +1512,19 @@ mod tests {
 
     #[tokio::test]
     async fn matching_history_redirects_between_two_tonic_peers_on_typed_owner_loss() {
-        let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;
-        let peer_b = start_redirect_history(None).await;
+        let peer_a =
+            RedirectPeer::start("127.0.0.1:0", Some("history-ring-b:7935".into()), 0).await;
+        let peer_b = RedirectPeer::start("127.0.0.1:0", None, 77).await;
         let hosts = vec![
             Host {
                 address: "history-ring-a:7935".into(),
                 identity: "a".into(),
-                grpc_address: peer_a,
+                grpc_address: peer_a.endpoint(),
             },
             Host {
                 address: "history-ring-b:7935".into(),
                 identity: "b".into(),
-                grpc_address: peer_b,
+                grpc_address: peer_b.endpoint(),
             },
         ];
         let resolver = Arc::new(
@@ -1441,14 +1546,12 @@ mod tests {
         let history = client()
             .with_peer_resolver(resolver)
             .with_metrics(sink.clone());
+        let execution = p::WorkflowExecution {
+            workflow_id,
+            run_id: "run".into(),
+        };
         let response = history
-            .mutable_state(
-                "domain-id",
-                &p::WorkflowExecution {
-                    workflow_id,
-                    run_id: "run".into(),
-                },
-            )
+            .mutable_state("domain-id", &execution)
             .await
             .unwrap();
         assert_eq!(
@@ -1461,6 +1564,65 @@ mod tests {
         assert_eq!(events[1].name, "cadence_client_latency");
         assert_eq!(events[2].name, "cadence_client_latency_ns");
         assert_eq!(events[0].tags["operation"], "HistoryClientGetMutableState");
+
+        let clone = history.clone();
+        let response = clone.mutable_state("domain-id", &execution).await.unwrap();
+        assert_eq!(response.next_event_id, 77);
+        assert_eq!(peer_a.connections(), 1);
+        assert_eq!(peer_b.connections(), 1);
+
+        let address = peer_b.address;
+        peer_b.shutdown().await;
+        let peer_b = RedirectPeer::start(address, None, 88).await;
+        let response = clone
+            .mutable_state_with_deadline(
+                "domain-id",
+                &execution,
+                Some(tokio::time::Instant::now() + Duration::from_secs(5)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.next_event_id, 88);
+        let response = history
+            .mutable_state("domain-id", &execution)
+            .await
+            .unwrap();
+        assert_eq!(response.next_event_id, 88);
+        assert_eq!(peer_a.connections(), 1);
+        assert_eq!(peer_b.connections(), 1);
+    }
+    #[tokio::test]
+    async fn busy_history_peer_uses_independent_connections_and_reuses_them() {
+        let peer = RedirectPeer::start("127.0.0.1:0", None, 77).await;
+        let history = client();
+        let mut slots = Vec::new();
+        for _ in 0..(HISTORY_CHANNELS_PER_PEER * 2) {
+            let (connection, slot) = history
+                .clone()
+                .connection_for_peer(&peer.endpoint())
+                .unwrap();
+            slots.push(slot);
+            let HistoryConnection::Grpc(mut client, _) = connection else {
+                panic!("expected gRPC");
+            };
+            let response = client
+                .get_mutable_state(h::GetMutableStateRequest::default())
+                .await
+                .unwrap();
+            assert_eq!(response.into_inner().next_event_id, 77);
+        }
+        assert_eq!(peer.connections(), HISTORY_CHANNELS_PER_PEER);
+        drop(slots);
+        let (connection, _slot) = history.connection_for_peer(&peer.endpoint()).unwrap();
+        let HistoryConnection::Grpc(mut client, _) = connection else {
+            panic!("expected gRPC");
+        };
+        client
+            .get_mutable_state(h::GetMutableStateRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(peer.connections(), HISTORY_CHANNELS_PER_PEER);
+        peer.shutdown().await;
     }
     #[tokio::test]
     async fn record_started_redirects_share_one_attempt_budget() {
