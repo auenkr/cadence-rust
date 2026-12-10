@@ -319,9 +319,7 @@ impl<C: postgres::GenericClient> SqlTx for PostgresTx<'_, C> {
                             .map(|value| Value::Bytes(value.unwrap_or_default()))
                             .map_err(internal),
                         Column::Text => row.try_get(i).map(Value::Text).map_err(internal),
-                        Column::Timestamp => {
-                            row.try_get(i).map(Value::Timestamp).map_err(internal)
-                        }
+                        Column::Timestamp => row.try_get(i).map(Value::Timestamp).map_err(internal),
                     })
                     .collect()
             })

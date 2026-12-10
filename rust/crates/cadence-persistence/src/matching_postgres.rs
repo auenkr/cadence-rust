@@ -266,9 +266,7 @@ pub(crate) struct PostgresLease {
 }
 
 impl PostgresLease {
-    pub(crate) fn history_connection(
-        &mut self,
-    ) -> (&mut Client, &mut HistoryStatements) {
+    pub(crate) fn history_connection(&mut self) -> (&mut Client, &mut HistoryStatements) {
         (
             self.client.as_mut().expect("PostgreSQL lease is active"),
             &mut self.history_statements,
