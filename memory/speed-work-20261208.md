@@ -486,14 +486,20 @@ installed target. The package passed native four-service SQLite SIGKILL
 and recovery, preserving both WAL database inodes, and the SDK completed
 20 fresh echo workflows. Fresh workspace CI passed 4,093 tests and the
 mixed Go/Rust gate passed all 299 single-cluster checks. The package
-evidence ZIP matched GitHub's SHA-256. Both pinned input builds passed,
-and the three-arm comparison reached the alternating c128 measurements.
+evidence ZIP matched GitHub's SHA-256. The three-arm comparison completed
+54,000 c128 workflows with zero errors. Compact SQLite delivered 62.98
+median workflows/s and 1.83–2.21× the paired MySQL control throughput.
+Full-feature SQLite delivered 61.05 median workflows/s and used less
+CPU per success than compact SQLite in all three rounds. The MySQL
+control matched the original executable and SDK hashes and measured
+30.49 median workflows/s on this runner.
 [Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48492381062/artifacts/16376612750) ·
 [Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) ·
 [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) ·
 [Pinned input builds](https://github.com/auenkr/cadence-rust/actions/runs/48492606403) ·
-[Throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48493670238)
+[Throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48493670238) ·
+[Per-cell data and hashes](evidence/compact-sqlite-benchmark-20261210.md)
 
 The final binary-size experiment compiled Kafka clients and the Cassandra,
 MySQL, and PostgreSQL drivers out of the opt-in SQLite package. The three
@@ -591,7 +597,12 @@ passed, including 20 fresh TChannel SDK echo workflows. The first MySQL
 job stopped before measurement when its image layout failed the
 hard-link assertion. Workflow head `2f0a978e7` installs the executable
 and creates the role links in one image layer. The retry downloads the
-original archives, skipping the package build.
+original archives, skipping the package build. The retry completed
+36,000 workflows without errors. Median paired throughput improved by
+10.5% over the full window and 11.2% over the middle half. Median p99
+fell 17.1%, and History CPU per success fell 8.0%. Full throughput
+rose in all three pairs. The first pair's middle-half rate fell 5.6%
+and p99 rose 24.1%.
 [Build manifests](https://github.com/auenkr/cadence-rust/actions/runs/48494427966/artifacts/16379104022) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) ·
 [First run and passing SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48494427966) ·
