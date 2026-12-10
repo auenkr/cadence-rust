@@ -5,8 +5,7 @@
 //! parallel production database or installs a partial schema.
 use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use cadence_persistence::{
-    matching_blob::BlobEncoding,
-    matching_sqlite::SqliteTaskStore,
+    matching_blob::BlobEncoding, matching_sqlite::SqliteTaskStore,
     matching_task_store::MatchingTaskStore,
 };
 #[cfg(feature = "remote-sql")]
