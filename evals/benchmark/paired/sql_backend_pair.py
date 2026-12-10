@@ -346,6 +346,7 @@ def write_summary(out, repetitions, concurrency, backends=tuple(IMAGES), *, sqli
                     "middle_half_workflows_per_second": (hi - lo) / (completions[hi] - completions[lo]),
                     "latency_ms": result["latency_ms"], "cpu_s_per_1000": cpu, "cpu_quota_counters": quota,
                     "system_cpu_ms_per_workflow": system_cpu,
+                    "runner_cpu_seconds": counters["runner_cpu_seconds"],
                     "io_pressure_usec": counters["io_pressure_usec"],
                     "peak_cgroup_anon_bytes": peak_anon,
                     "peak_total_sampled_cgroup_memory_bytes": resources["peak_total_sampled_cgroup_memory_bytes"],

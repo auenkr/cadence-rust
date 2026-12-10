@@ -2,6 +2,7 @@
 """Collect cumulative cgroup CPU and memory measurements for Docker containers."""
 import argparse
 import json
+import os
 import subprocess
 import time
 from collections import defaultdict
@@ -66,6 +67,15 @@ def io_pressure_total(path):
             (line.split(" ", 1) for line in path.read_text().splitlines())}
 
 
+def cpu_ticks():
+    # Aggregate and per-CPU accounting also include interrupt work outside
+    # the service cgroups. Ignore guest counters already included in user/nice.
+    modes = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
+    return {row[0]: dict(zip(modes, map(int, row[1:9])))
+            for row in (line.split() for line in Path("/proc/stat").read_text().splitlines())
+            if row and row[0].startswith("cpu")}
+
+
 def extra_snapshot(containers):
     """cpu.stat throttling counters and memory for every container (cgroup v2 only)."""
     out = {}
@@ -116,10 +126,12 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
     first = snapshot(selected)
     all_cgroups = _container_cgroups() if extra_output else {}
     extra_first = extra_snapshot(all_cgroups) if extra_output else None
-    pressure_paths = {"runner": Path("/proc/pressure/io"), **{
-        name: paths / "io.pressure" for name, (paths, version) in all_cgroups.items() if version == "v2"
-    }}
-    pressure_first = {name: io_pressure_total(path) for name, path in pressure_paths.items()}
+    if extra_output:
+        pressure_paths = {"runner": Path("/proc/pressure/io"), **{
+            name: paths / "io.pressure" for name, (paths, version) in all_cgroups.items() if version == "v2"
+        }}
+        pressure_first = {name: io_pressure_total(path) for name, path in pressure_paths.items()}
+        system_first = cpu_ticks()
     if ready_event:
         Path(ready_event).write_text(started_at, encoding="utf-8")
     memory_metrics = {"memory_bytes": "peak_cgroup_memory_bytes",
@@ -156,8 +168,15 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
         pressure = {name: {kind: total - pressure_first[name][kind]
                            for kind, total in io_pressure_total(path).items()}
                     for name, path in pressure_paths.items()}
+        seconds_per_tick = 1 / os.sysconf("SC_CLK_TCK")
+        system_cpu_seconds = {
+            cpu: {mode: (ticks - system_first[cpu][mode]) * seconds_per_tick
+                  for mode, ticks in values.items()}
+            for cpu, values in cpu_ticks().items()
+        }
         Path(extra_output).write_text(json.dumps({
-            "before": extra_first, "after": extra_last, "delta": delta, "io_pressure_usec": pressure,
+            "before": extra_first, "after": extra_last, "delta": delta,
+            "io_pressure_usec": pressure, "runner_cpu_seconds": system_cpu_seconds,
         }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     samples += 1
     record_peaks(last)
