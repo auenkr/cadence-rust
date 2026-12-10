@@ -1,0 +1,3 @@
+cadence-server-real: OK
+cadence-history: OK
+cadence-worker: OK

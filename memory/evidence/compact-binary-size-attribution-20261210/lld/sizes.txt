@@ -1,0 +1,4 @@
+variant: lld
+as-built ELF bytes: 65116816 (62.10 MiB)
+tool-free tar.xz bytes (3 hardlinked roles): 18972208
+sha256: b2f8d440b0ede3c3072c53f3e685b5f3e44f8a96710bebf505fdb5b145847d50
