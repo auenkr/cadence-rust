@@ -136,7 +136,7 @@ run_sdk() {
 report_calls() {
     local phase=$1 pid
     pid=$(cat "$cell/$phase-cadence-server.pid")
-    docker exec "$container" kill -USR1 "$pid"
+    docker exec "$container" /bin/bash -c 'kill -USR1 "$1"' report "$pid"
     for ((attempt = 0; attempt < 10; attempt++)); do
         if [[ $(grep -c '^local_history_calls ' "$cell/$phase-cadence-server.log" || true) -ge 6 ]]; then
             break

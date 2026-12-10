@@ -1,17 +1,22 @@
 name: Co-located History benchmark
 on:
   workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: Reuse a completed immutable binary build with the same Rust and Go sources
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: local-history-${{ github.ref }}
+  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || 'build' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.repository == 'auenkr/cadence-rust'
+    if: github.repository == 'auenkr/cadence-rust' && inputs.artifact_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 89
     env:
@@ -77,6 +82,7 @@ jobs:
 
   paired:
     needs: build
+    if: always() && github.repository == 'auenkr/cadence-rust' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.artifact_run_id != ''))
     strategy:
       fail-fast: false
       matrix:
@@ -92,12 +98,22 @@ jobs:
         with:
           name: local-history-binaries
           path: ${{ runner.temp }}/local-history-bin
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
       - name: Verify binaries and benchmark filesystem
         run: |
           temp="$RUNNER_TEMP/local-history-bin"
           (cd "$temp" && sha256sum -c local-history.tar.zst.sha256 && tar --zstd -xf local-history.tar.zst)
           (cd "$temp/release" && sha256sum -c ../out/rust-binaries.sha256 && sha256sum -c ../out/go-binaries.sha256)
-          test "$(cat "$temp/out/head.txt")" = "$(git rev-parse HEAD)"
+          source_sha=$(cat "$temp/out/head.txt")
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
+          if [ "$source_sha" != "$(git rev-parse HEAD)" ]; then
+            git fetch --no-tags --depth=1 origin "$source_sha"
+            for path in rust go go-overlay evals/e2e/frontend-gate; do
+              test "$(git rev-parse "$source_sha:$path")" = "$(git rev-parse "HEAD:$path")"
+            done
+          fi
+          git rev-parse HEAD > "$temp/out/harness-head.txt"
           mv "$temp/out" out
           for name in cadence-sql-tool cadence-cli sdk signalcounter; do ln -s "$temp/release/$name" "out/$name"; done
           lscpu > out/cpu.txt
