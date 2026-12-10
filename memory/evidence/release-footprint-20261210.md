@@ -1,5 +1,20 @@
 # Linux amd64 Cadence release footprint, 2026-12-10
 
+## Upstream Go server executable
+
+The upstream `ubercadence/server:v1.4.5` Linux amd64 manifest
+`sha256:3c9d66dd9375c0468ccf634f4e2aa71444699016d387d7b676c9c53ce7432bd9`
+ships one `usr/local/bin/cadence-server` executable for all four roles.
+It is **162,836,456 bytes (155.29 MiB)** and has SHA-256
+`e3d84dd64b6611ea55aba13ec84145b1b341a33d44c39361077baedc3bb5d136`.
+This comes from the tar member size and contents in the registry layer
+`sha256:6095653733ded97a232171383c4c48cc5dc30a3dbf62efe66adf8630f5af451b`.
+The 64,392,041-byte compressed layer matched that digest. This comparison
+uses shipped executable bytes, excluding base images, CLI utilities and
+schema tools. The Go benchmark uses a different, source-pinned build.
+[Upstream release](https://github.com/cadence-workflow/cadence/releases/tag/v1.4.5) ·
+[Container tags](https://hub.docker.com/r/ubercadence/server/tags?name=v1.4.5)
+
 ## Published v0.5.1 baseline
 
 The [published measurement job](https://github.com/auenkr/cadence-rust/actions/runs/48459743012)

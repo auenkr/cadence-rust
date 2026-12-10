@@ -883,3 +883,21 @@ cost per completion holds. Target-rate client capacity is still to be
 measured, and the unchanged-runtime SDK comparison is running.
 [Verified CPU intervention artifact](https://github.com/auenkr/cadence-rust/actions/runs/48591003531/artifacts/16427716799) ·
 [SDK comparison](https://github.com/auenkr/cadence-rust/actions/runs/48594731723)
+
+## Prioritize changes that remove repeated workflow work
+
+The two-CPU performance effort prioritizes durable write costs and
+internal service hops. The prior diagnostic used about 8.8 stack CPU-ms
+per echo, versus a 0.513 CPU-ms budget for 3,899 workflows/s. Individual
+timer, scheduling and transport tweaks did not yield consistent
+workflow-level improvements. The split-WAL comparison measures whether
+Matching and History can progress independently in the existing durable
+protocol. Next candidates should measure substantial changes to entire
+call paths or physical write costs. Keep each operation's visibility,
+fencing, failure and acknowledgment behavior, and keep remote Go and Rust
+peers on their supported transport. Evaluate gains at the SDK workflow and
+recovery level. Standalone cache and tuning experiments are secondary to
+this work.
+[Split-WAL benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48604605908) ·
+[Durable operation boundaries](evidence/history-mysql-durable-write-bound.md) ·
+[Earlier single-hop experiment](evidence/frontend-matching-local-poll-20261210.md)
