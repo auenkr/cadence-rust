@@ -32,7 +32,11 @@ The measured scheduler categories correspond to about 0.738 History CPU-ms per e
 
 | Lane | Head | Run |
 | --- | --- | --- |
-| Four alternating unprofiled SDK echo pairs and three activity-heavy pairs | `a4317b79934003a651fcf8747ce9b1bd330d9e4f` | [48538856564](https://github.com/auenkr/cadence-rust/actions/runs/48538856564) |
-| Workspace formatting, fresh Clippy, then workspace tests | `a4317b79934003a651fcf8747ce9b1bd330d9e4f` | [48538856529](https://github.com/auenkr/cadence-rust/actions/runs/48538856529) |
-| Same-file SQLite SDK recovery after all four Rust services receive SIGKILL | `a4317b79934003a651fcf8747ce9b1bd330d9e4f` | [48538856942](https://github.com/auenkr/cadence-rust/actions/runs/48538856942) |
-| Standalone Rust History with original Go peers, History and MySQL restart, TCP fallback | `a4317b79934003a651fcf8747ce9b1bd330d9e4f` | [48538856462](https://github.com/auenkr/cadence-rust/actions/runs/48538856462) |
+| Four alternating unprofiled SDK echo pairs and three activity-heavy pairs | `0a6708cb920fea4cc60d2ca513765c497e7a1389` | [48539609365](https://github.com/auenkr/cadence-rust/actions/runs/48539609365) |
+| Workspace formatting, fresh Clippy, then workspace tests | `0a6708cb920fea4cc60d2ca513765c497e7a1389` | [48539609517](https://github.com/auenkr/cadence-rust/actions/runs/48539609517) |
+| Same-file SQLite SDK recovery after all four Rust services receive SIGKILL | `0a6708cb920fea4cc60d2ca513765c497e7a1389` | [48539609106](https://github.com/auenkr/cadence-rust/actions/runs/48539609106) |
+| Standalone Rust History with original Go peers, History and MySQL restart, TCP fallback | `0a6708cb920fea4cc60d2ca513765c497e7a1389` | [48539609112](https://github.com/auenkr/cadence-rust/actions/runs/48539609112) |
+
+An earlier async-through-submission version changed the internal submission interface. I cancelled [benchmark 48538856564](https://github.com/auenkr/cadence-rust/actions/runs/48538856564), [workspace 48538856529](https://github.com/auenkr/cadence-rust/actions/runs/48538856529), [SQLite recovery 48538856942](https://github.com/auenkr/cadence-rust/actions/runs/48538856942), and [Go-peer recovery 48538856462](https://github.com/auenkr/cadence-rust/actions/runs/48538856462) on its head `a4317b799`. The one-file candidate keeps that interface and the blocking fallback for pending work.
+
+The unprofiled benchmark uses two shared CPUs for the four services, separate CPUs for the SDK and sampler, disk-backed SQLite WAL, stock FULL sync, a fresh database per arm and the original Go SDK over TChannel. The echo cells use 6,000 measured workflows, 200 warmups, concurrency 128 and no offered-rate cap. The same runner uses the same two images for the activity-heavy cells, with 1,500 measured workflows, 80 warmups, concurrency 128 and 15 starts/s. The activity rate cap allows direct comparisons of CPU per completion and tail latency at a fixed load. The exact image and live binary SHA256s, errors, CPU and memory measures, and resource limits are retained in the artifact.
