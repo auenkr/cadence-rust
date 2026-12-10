@@ -50,3 +50,21 @@ The service stack and command files show Rust Matching, Rust Frontend, one Go Hi
 ### Fresh workspace validation
 
 [Run 48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) passed formatting, then Clippy and workspace tests at `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The run selected the dedicated `/home/runner/work/_temp/cargo-target-final` directory and the cache step was skipped. The `rust-ci-logs` ZIP (artifact `16402844452`) matched the published SHA-256 `f4a4978f0510cf9a293108477fdf8314bd4873e57ccfe12579e36a619be70f01`. Clippy and tests exited zero. The test log reports 4,093 passes, zero failures and 45 ignored tests across 59 summaries. The `workspace-format` ZIP (artifact `16401255812`) matched the published SHA-256 `4e1592b031f5c101350e3569e73a8345ffd31449ed969aebca913796ecd5c64d` and records exit zero.
+
+### Release control build
+
+The control job in [run 48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990/job/149116637064) completed its fresh release build on hosted Ubuntu in 58 minutes. The downloaded `rust-control-binaries` ZIP (artifact `16404459277`) matched the registered SHA-256 `a37be56f6eadceed7e684c7ec58b1fcbe6f1aeb08c96800d7fe8dbb2521c7d13`. Its manifest pins `8701b9c02fc0aeb1bf8dac5f258500318622bb93`, whose Rust tree is identical to the profiled stock source at `ff4ffdf37`. The release archive's server, History and Worker executable SHA-256 values are `bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa`, `a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962` and `f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a`, respectively. An executable becomes benchmark evidence when the paired job confirms that its running process uses the expected bytes in each cell.
+
+### Validation dispatches
+
+To replay the exact candidate, use an isolated ref at `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. Run the commands on the public repository's hosted runners.
+
+```bash
+gh workflow run rust-ci.yml --ref "$CANDIDATE_REF" -f clean_target=true
+gh workflow run frontend-mixed-gate.yml --ref "$CANDIDATE_REF" \
+  -f rust_ref=abd777def31280f1c0cbd13ba2b61f56e0e7742b -f fresh=true \
+  -f database=mysql -f two_history=true -f outbound_transport=grpc
+gh workflow run rust-ci.yml --ref "$FIXTURE_REF" -f package=cadence-matching
+```
+
+Use `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` for the fixture ref. To verify a retained artifact, read the expected digest with `gh api repos/auenkr/cadence-rust/actions/artifacts/<id> --jq .digest`, save the ZIP returned by `gh api repos/auenkr/cadence-rust/actions/artifacts/<id>/zip`, then compare its `sha256sum` before extracting.
