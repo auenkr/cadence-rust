@@ -26,6 +26,8 @@ def load_media(out):
     spec.loader.exec_module(media)
     media.ROOT = ROOT
     media.PROJECT = "durable-transfer-handoff"
+    (out / "waits.bt").write_bytes(subprocess.check_output(
+        ["git", "show", f"{MEDIA_PIN}:evals/benchmark/sqlite-media/waits.bt"], cwd=ROOT))
     return media
 
 
@@ -68,6 +70,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--profile", action="store_true")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     media = load_media(args.out)
@@ -83,12 +86,14 @@ def main():
         media.save(args.out / "conditions.json", {"mount": mount, "cpus": cpus})
         cells = (("echo", 6000, False), ("activities", 1800, False),
                  ("echo", 1000, True), ("activities", 350, True))
+        if args.profile:
+            cells = (("echo", 6000, False), ("activities", 1800, False))
         for shape, requests, trace in cells:
             out = args.out / f"{shape}-{'trace' if trace else 'stock'}"
             out.mkdir()
             data = Path(work) / out.name
             data.mkdir()
-            cell = media.Cell(out, data, args.bundle, cpus[:2], cpus[2:], None)
+            cell = media.Cell(out, data, args.bundle, cpus[:2], cpus[2:], "perf" if args.profile else None)
             try:
                 cell.setup()
                 path = out / "compose.json"
@@ -108,7 +113,8 @@ def main():
                     media.save(out / "counts.json", result["counts"])
                 summary.append(result)
                 cell.verify("measured")
-                cell.recovery(identities, original, 1 if shape == "echo" else 10)
+                if not args.profile:
+                    cell.recovery(identities, original, 1 if shape == "echo" else 10)
                 media.save(args.out / "summary.json", summary)
                 print(json.dumps(summary[-1]), flush=True)
             finally:

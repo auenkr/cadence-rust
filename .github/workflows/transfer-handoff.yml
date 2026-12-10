@@ -1,7 +1,7 @@
-name: Durable transfer handoff benchmark
+name: Durable transfer queue CPU profile
 on:
   push:
-    branches: [t3/durable-transfer-handoff]
+    branches: [t3/durable-transfer-stock-profile]
     paths: [".github/workflows/transfer-handoff.yml", "evals/benchmark/transfer-handoff/**"]
   workflow_dispatch:
     inputs:
@@ -42,22 +42,37 @@ jobs:
           zstd -dc "$bundle/runtime.tar.zst" | docker load
           test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
           runtime=$(docker create cadence-rust:ci)
-          docker cp "$runtime:/usr/local/bin/cadence" "$bundle/cadence"
+          for name in cadence cadence-server-real cadence-history cadence-worker; do
+            docker cp "$runtime:/usr/local/bin/$name" "$bundle/$name"
+          done
           docker rm "$runtime"
           chmod +x "$bundle/cadence" "$bundle/cadence-benchmark"
           cp "$bundle"/*.sha256 "$bundle"/*.txt out/
           git rev-parse HEAD > out/harness-head.txt
           lscpu > out/lscpu.txt
-      - name: Count transfer and RPC work in both SDK workloads
+      - name: Install and verify perf on the hosted runner
+        run: |
+          if ! sudo perf stat -e cpu-clock -- true; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" ||
+              sudo apt-get install -y -q linux-tools-generic
+          fi
+          sudo perf stat -e cpu-clock -- true
+          for name in cadence-server-real cadence-history cadence-worker; do
+            sudo perf buildid-cache --add "$RUNNER_TEMP/bundle/$name"
+          done
+      - name: Profile History transfer and other roles in both SDK workloads
         run: |
           status=0
-          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" > out/runner.log 2>&1 || status=$?
+          python3 -u evals/benchmark/transfer-handoff/measure.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" --profile > out/runner.log 2>&1 || status=$?
           echo "$status" > out/runner.exit
           tail -70 out/runner.log
-          exit "$status"
+          if (( status != 0 )); then exit "$status"; fi
+          git show b1a99c65a7d29914e82874ee1e85133b7677628b:evals/benchmark/sqlite-media/report.py > out/pinned-report.py
+          python3 evals/benchmark/transfer-handoff/profile.py out > out/profile-summary.json
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: transfer-handoff-baseline
+          name: transfer-handoff-profile
           path: out/
           retention-days: 3
