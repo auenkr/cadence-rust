@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       service:
-        description: Isolated service to replace in SDK benchmark
+        description: Isolated service to replace in SDK benchmark (history also isolates SQLite A/B)
         type: choice
         options: [matching, frontend, history, all]
         default: matching
@@ -101,7 +101,7 @@ on:
         options: ['false', 'true', sql-digest-on, low-end-sql]
         default: 'false'
 concurrency:
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ (inputs.sdk_openloop || inputs.database == 'sqlite-compare') && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -367,6 +367,7 @@ jobs:
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
+            ${{ inputs.database == 'sqlite-compare' && inputs.service == 'history' && '--history-role-ab' || '' }} \
             --output-dir out/sql-preflight
       - name: Run paired workload
         env:
@@ -393,6 +394,7 @@ jobs:
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ inputs.database == 'sqlite-compare' && inputs.service == 'history' && '--history-role-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
