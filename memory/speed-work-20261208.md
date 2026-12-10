@@ -1170,3 +1170,24 @@ with matched blocking policy and across runners.
 [Release paired run](https://github.com/auenkr/cadence-rust/actions/runs/48646202806) ·
 [Mixed ownership](https://github.com/auenkr/cadence-rust/actions/runs/48646202395) ·
 [Report and exact identities](https://github.com/auenkr/cadence-rust/blob/980ddcc67/memory/evidence/shared-runtime-scheduling-20261210.md)
+
+The placement replication reused the exact release executable and
+completed 324,000 workflows in accepted cells. Saturated echo effects
+varied across runners. The largest apparent echo benefit coincided
+with a split cell that spent 13.5% of wall time in full I/O pressure,
+versus 6.2% in its repeat. At 12 ten-activity starts/s, isolated
+co-location raised p99 by 19–111% in three of four pairs. One echo
+runner missed the 120/s pacing gate and was excluded. Both 80/s
+repeat runners sustained their offered load. Direct tests of one
+jemalloc arena and a wider History blocking pool established no
+repeatable split-runtime improvement.
+
+The best durable echo cell reached 205.36/s. Exact-ELF crash/graceful
+recovery and Go History ownership passed. The experiment was archived
+and the normal split deployment retained. The separate gRPC lane now
+tests whether reusing a small set of channels can remove repeated
+Matching-to-History connections while preserving independent stream
+progress under load.
+[Qualification record](https://github.com/auenkr/cadence-rust/blob/06ecc265e/memory/evidence/isolated-executor-qualification-20261211.md) ·
+[Stock crossover](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) ·
+[80/s repeat](https://github.com/auenkr/cadence-rust/actions/runs/48650257521)
