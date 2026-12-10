@@ -1,9 +1,6 @@
 name: SQLite media wait
 run-name: SQLite media wait ${{ github.sha }}
 on:
-  push:
-    branches: [t3/sqlite-media-wait-experiment]
-    paths: [.github/workflows/sqlite-media-wait.yml]
   workflow_dispatch:
     inputs:
       binary_run:
@@ -13,11 +10,16 @@ on:
         description: Rebuild the stock Rust tree if the pinned control artifact has expired
         type: boolean
         default: false
+      mode:
+        description: Primary measurement and separate diagnostics, or syscall diagnostics only
+        type: choice
+        options: [all, waits]
+        default: all
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: sqlite-media-wait-${{ github.ref }}-${{ inputs.binary_run || 'build' }}
+  group: sqlite-media-wait-${{ github.ref }}-${{ inputs.binary_run || 'build' }}-${{ inputs.mode }}
   cancel-in-progress: true
 jobs:
   build:
@@ -106,7 +108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [paired, profile]
+        mode: ${{ fromJSON(inputs.mode == 'waits' && '["waits"]' || '["paired","profile","waits"]') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -140,10 +142,16 @@ jobs:
           uname -a > out/uname.txt
           python3 -m py_compile evals/benchmark/sqlite-media/run.py
       - name: Prepare optional on-CPU and syscall diagnostics
-        if: matrix.mode == 'profile'
+        if: matrix.mode != 'paired'
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -q bpftrace > out/bpf-install.log 2>&1 || tail -50 out/bpf-install.log
+          if [[ "$MODE" == waits ]]; then
+            sudo apt-get install -y -q bpftrace > out/bpf-install.log 2>&1 ||
+              { tail -50 out/bpf-install.log; exit 1; }
+            exit 0
+          fi
           if ! sudo perf stat -e cpu-clock -- true > out/perf-preflight.log 2>&1; then
             sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 ||
               sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1 || tail -50 out/perf-install.log
@@ -158,7 +166,8 @@ jobs:
           MODE: ${{ matrix.mode }}
         run: |
           flags=()
-          if [[ "$MODE" == profile ]]; then flags+=(--profile); fi
+          if [[ "$MODE" == profile ]]; then flags+=(--diagnostic perf); fi
+          if [[ "$MODE" == waits ]]; then flags+=(--diagnostic waits); fi
           status=0
           python3 -u evals/benchmark/sqlite-media/run.py --out "$PWD/out" --bundle "$RUNNER_TEMP/bundle" "${flags[@]}" > out/runner.log 2>&1 || status=$?
           echo "$status" > out/runner.exit

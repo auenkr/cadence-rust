@@ -32,11 +32,11 @@ tracepoint:syscalls:sys_exit_fsync,tracepoint:syscalls:sys_exit_fdatasync,tracep
 {
   $kind = @kind[tid];
   $elapsed = nsecs - @start[tid];
-  $away = @away[tid];
+  $away = (uint64)@away[tid];
   @calls[pid, $kind, args->ret] = count();
   @elapsed_ns[pid, $kind] = sum($elapsed);
-  @off_cpu_ns[pid, $kind] = sum($away);
-  @on_cpu_ns[pid, $kind] = sum($elapsed - $away);
+  @off_cpu_ns[pid, $kind] = sum((uint64)$away);
+  @on_cpu_ns[pid, $kind] = sum((uint64)($elapsed - $away));
   delete(@start[tid]);
   delete(@kind[tid]);
   delete(@away[tid]);

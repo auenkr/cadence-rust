@@ -91,9 +91,9 @@ def cmdline(pid):
 
 
 class Cell:
-    def __init__(self, out, data, bundle, stack_cpus, driver_cpus, profile):
+    def __init__(self, out, data, bundle, stack_cpus, driver_cpus, diagnostic):
         self.out, self.data, self.bundle = out, data, bundle
-        self.stack_cpus, self.driver_cpus, self.profile = stack_cpus, driver_cpus, profile
+        self.stack_cpus, self.driver_cpus, self.diagnostic = stack_cpus, driver_cpus, diagnostic
         self.cli = bundle / "cadence"
         self.expected = {Path(name).name: digest for digest, name in
                          (line.split() for line in (bundle / "image-binaries.sha256").read_text().splitlines())}
@@ -311,14 +311,16 @@ def start_profiles(cell, identities):
     configured = cell.out / "waits.bt"
     configured.write_text(program.replace("__TARGETS__", " || ".join(f"pid == {pid}" for pid in pids)))
     processes = {}
-    if shutil.which("bpftrace"):
+    if cell.diagnostic == "waits":
         with (cell.out / "waits.log").open("w") as log:
             processes["waits"] = subprocess.Popen(
                 ["sudo", "-n", "stdbuf", "-oL", "-eL", "bpftrace", str(configured)],
                 stdout=log, stderr=subprocess.STDOUT)
         wait_until(lambda: processes["waits"].poll() is not None or
                    "WAITS_READY" in (cell.out / "waits.log").read_text(), 20)
-    if shutil.which("perf"):
+        if processes["waits"].poll() is not None:
+            raise RuntimeError("the wait observer failed; see waits.log")
+    if cell.diagnostic == "perf" and shutil.which("perf"):
         with (cell.out / "perf.log").open("w") as log:
             processes["perf"] = subprocess.Popen(
                 ["sudo", "-n", "perf", "record", "-e", "cpu-clock", "-F", "97",
@@ -335,6 +337,8 @@ def stop_profiles(cell, processes):
             proc.send_signal(signal.SIGINT)
         exits[name] = proc.wait(timeout=30)
     save(cell.out / "profile-exit.json", exits)
+    if "waits" in exits and "@calls[" not in (cell.out / "waits.log").read_text():
+        raise RuntimeError("the wait observer produced no syscall data; see waits.log")
     data = cell.out / "perf.data"
     if not data.exists():
         return
@@ -375,7 +379,7 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
                     driver["affinity"] != cell.driver_cpus):
                 raise RuntimeError(f"unverified live driver: {driver}")
             save(cell.out / "driver.json", driver)
-            if cell.profile:
+            if cell.diagnostic:
                 profiles = start_profiles(cell, identities)
             first = extra_snapshot(groups)
             device_before = block_stats(cell.data) if not tmpfs else {}
@@ -396,9 +400,9 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
                         raise RuntimeError("SDK measurement budget exceeded")
             last = extra_snapshot(groups)
             device_after = block_stats(cell.data) if not tmpfs else {}
-            if cell.profile:
-                stop_profiles(cell, profiles)
-                profiles = {}
+            if profiles:
+                running, profiles = profiles, {}
+                stop_profiles(cell, running)
             if sdk.wait(timeout=180):
                 raise RuntimeError("SDK run failed; see sdk.log")
         finally:
@@ -449,7 +453,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--profile", action="store_true")
+    parser.add_argument("--diagnostic", choices=("perf", "waits"))
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
     cpus = sorted(os.sched_getaffinity(0))
@@ -475,10 +479,10 @@ def main():
                  "driver_cgroup": optional_text(cgroup_for(os.getpid()) / "cpu.max"),
                  "swaps": Path("/proc/swaps").read_text(), "host_memory": Path("/proc/meminfo").read_text()})
             shapes = [("echo", 6000), ("activities", 1800)]
-            if args.profile or args.smoke:
-                shapes = [("echo", 6000 if args.profile else 300)]
+            if args.diagnostic or args.smoke:
+                shapes = [("echo", 6000 if args.diagnostic else 300)]
             orders = [("ext4", "tmpfs"), ("tmpfs", "ext4")]
-            if args.profile or args.smoke:
+            if args.diagnostic or args.smoke:
                 orders = orders[:1]
             for shape, requests in shapes:
                 for pair, order in enumerate(orders, 1):
@@ -490,7 +494,7 @@ def main():
                         data = (ram if medium == "tmpfs" else work) / name
                         data.mkdir()
                         assert not any(data.iterdir()), f"expected fresh store: {data}"
-                        cell = Cell(out, data, args.bundle, cpus[:2], cpus[2:], args.profile)
+                        cell = Cell(out, data, args.bundle, cpus[:2], cpus[2:], args.diagnostic)
                         try:
                             save(out / "filesystem.json", find_mount(data))
                             cell.setup()
@@ -501,7 +505,7 @@ def main():
                             cell.verify("measured")
                             if cell.databases("measured") != original:
                                 raise RuntimeError("measurement changed database identity")
-                            if not args.profile:
+                            if not args.diagnostic:
                                 cell.recovery(identities, original, 1 if shape == "echo" else 10)
                             summary.append(result)
                             save(args.out / "summary.json", summary)
