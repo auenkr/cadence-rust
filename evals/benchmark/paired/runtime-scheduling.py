@@ -57,7 +57,7 @@ def sample_process(proc, cpus, counters=False):
         migrations = sched.get("se.nr_migrations")
         migrations = int(migrations) if migrations is not None else None
         runnable = int(status["State"].strip().startswith("R"))
-        tokio = int(status["Name"].strip().startswith("tokio-runtime"))
+        tokio = int(status["Name"] == "tokio-rt-worker")
         threads[tid] = (switches, migrations, runnable, tokio)
     return ticks, threads
 
@@ -195,6 +195,15 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
     }
     if perf is not None:
         data["stack_perf"] = finish_perf(perf, cell)
+    for role, process in data["processes"].items():
+        if role == "server" and cell.name.endswith("-shared-one"):
+            configured_workers = 1
+        elif role == "server" and cell.name.endswith("-isolated"):
+            configured_workers = 6
+        else:
+            configured_workers = 2
+        assert process["tokio_threads"] >= configured_workers, (role, process, configured_workers)
+        process["configured_async_workers"] = configured_workers
     (cell / "resources.json").write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
