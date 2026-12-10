@@ -1013,3 +1013,28 @@ has one release comparison for both echo and ten-activity workflows.
 [Guarded UPDATE evidence](https://github.com/auenkr/cadence-rust/blob/b89b733ec/memory/evidence/history-state-materialization-20261210.md) ·
 [Targeted CI](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) ·
 [Release comparison](https://github.com/auenkr/cadence-rust/actions/runs/48619797183)
+
+## Co-located History dispatch improved both saturated workloads
+
+The release echo and ten-activity jobs at harness `b680e4983` compared
+network dispatch and typed local dispatch with the same server and Worker
+binaries. Both workloads ran on two stack CPUs with two reverse-order
+pairs and fresh durable SQLite files. Across 30,000 successful SDK
+workflows, median paired full throughput improved 24.67% for echo and
+15.68% for ten activities. CPU per completion fell 20.16% and 21.45%,
+and SDK p99 fell 11.79% and 12.14%, respectively. The best echo cell
+reached 163.03 workflows/s. Local echo used 7.82–7.88 stack CPU-ms per
+completion against the target budget of 0.513.
+
+All six typed paths were exercised. The same-file SIGKILL gate resumed
+the same workflow and advanced its completed decision count from 1 to 2.
+The server SHA-256 before and after the kill was
+`8c0435197f82ddffb9554e8778363f13c4d8e238c1333af2ce9d25ed2e3f511c`.
+The separate remote Go History churn gate passed 320 checks and
+recorded live process hashes. The echo, activity, and mixed gate archives
+were verified against their registered SHA-256 digests. The candidate
+remains experimental pending the local dispatch semantics audit and
+profiling replay.
+[Echo evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16442816094) ·
+[Activity evidence](https://github.com/auenkr/cadence-rust/actions/runs/48610801730/artifacts/16440928976) ·
+[Mixed gate evidence](https://github.com/auenkr/cadence-rust/actions/runs/48614410600/artifacts/16439227230)
