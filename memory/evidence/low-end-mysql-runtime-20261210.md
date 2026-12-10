@@ -20,7 +20,9 @@ Full-window and middle-half successful workflows per second, p95/p99 latency and
 | Run | Head | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48459862965](https://github.com/auenkr/cadence-rust/actions/runs/48459862965) | `ee30505d7b9f228f50f60a61c9c4e827b264127d` | Fresh uncached optimized image and six-cell c128 comparison | In progress |
-| [48460714484](https://github.com/auenkr/cadence-rust/actions/runs/48460714484) | `7374b2f63` | Fresh MySQL mixed SDK gate with Go Worker, two Rust History hosts, the one-worker override, and database and service recovery | In progress |
-| [48460714497](https://github.com/auenkr/cadence-rust/actions/runs/48460714497) | `7374b2f63` | Fresh uncached workspace formatting, Clippy and tests | In progress |
+| [48460714484](https://github.com/auenkr/cadence-rust/actions/runs/48460714484) | `7374b2f63b39f033113973ce4eee6465c523d601` | Fresh MySQL mixed SDK gate with Go Worker, two Rust History hosts, the one-worker override, and database and service recovery | Success, 476 checks |
+| [48460714497](https://github.com/auenkr/cadence-rust/actions/runs/48460714497) | `7374b2f63b39f033113973ce4eee6465c523d601` | Fresh uncached workspace formatting, Clippy and tests | In progress |
 
 The compatibility gate tests the Tokio setting separately from CPU affinity and memory caps. It kills both History hosts, restarts MySQL, loses the primary History host, and kills Matching and Frontend while the SDK checks in-flight work. The image comparison exercises the Rust Worker. The mixed stack uses the Go Worker to check interoperation.
+
+The mixed-gate artifact records `TOKIO_WORKER_THREADS=1`, exit 0, 476 checks with zero failures, and successful recovery after all five faults. The built and launched SHA256 values match. Frontend and Matching used `38d513aba70ce79a105f851f1e17b12de811f6b93b7d9d373036470bbf164467`. History used `2b2499c4c02c095a104879051f3cdba5896234a20ce3db7dbb8a2b7461cdc0e4`. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48460714484/artifacts/16361054397)
