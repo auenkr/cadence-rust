@@ -1,0 +1,23 @@
+	Command being timed: "timeout 240 taskset -c 0,2 /home/runner/work/cadence-rust/cadence-rust/shard-owner-check-target/release/shard-owner-eval short-depth /home/runner/work/cadence-rust/cadence-rust/evals/benchmark/shard-owner/fixtures /home/runner/work/_temp/shard-owner.csQmkM2x/bench/short-frame-01-short 0,2 nvme0n1"
+	User time (seconds): 0.46
+	System time (seconds): 4.58
+	Percent of CPU this job got: 10%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:46.64
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 40376
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 10896
+	Voluntary context switches: 299840
+	Involuntary context switches: 862
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 625074208
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

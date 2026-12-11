@@ -1,0 +1,868 @@
+{
+  "target_sdk_workflows_per_s": 3899,
+  "target_records_per_s": 47396.244,
+  "slot_bytes": 4096,
+  "median_records_per_s": {
+    "padded": 19531.4,
+    "short": 19573.15
+  },
+  "median_short_to_padded_record_rate": 1.0021375835833581,
+  "cells": [
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39350272,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000005,
+      "drain_s": 0.002302,
+      "recovery_s": 0.3995,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19578,
+        19579,
+        19466,
+        19655,
+        19580,
+        19140,
+        20018,
+        19580,
+        19580,
+        19133
+      ],
+      "workflow_buckets": [
+        1612,
+        1612,
+        1600,
+        1620,
+        1607,
+        1576,
+        1645,
+        1612,
+        1613,
+        1569
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 57.074,
+      "latency_samples": 16066,
+      "recovered_workflows": 24618,
+      "recovered_records": 299258,
+      "recovered_tasks": 225404,
+      "recovered_fallback": 1921,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.216555,
+      "system_s": 2.2477,
+      "pair_busy_s": 2.5,
+      "pair_kernel_s": 2.27,
+      "guest_busy_s": 2.57,
+      "guest_kernel_s": 2.3,
+      "block_names": [
+        "nvme0n1"
+      ],
+      "userspace_write_bytes": 799985664,
+      "userspace_write_calls": 195309,
+      "block_start": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          145863,
+          20841,
+          19302683,
+          4083797,
+          0,
+          57856,
+          4103627,
+          357,
+          0,
+          4195104,
+          237,
+          22,
+          1
+        ]
+      ],
+      "block_end": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          341209,
+          21549,
+          20871115,
+          4378438,
+          0,
+          67464,
+          4398268,
+          359,
+          0,
+          4195120,
+          237,
+          22,
+          1
+        ]
+      ],
+      "name": "short-frame-00-padded",
+      "durable_records_per_s": 19530.9,
+      "replays_per_s": 1606.6,
+      "block_devices": {
+        "nvme0n1": {
+          "read_iops": 0.0,
+          "write_iops": 19534.590232704883,
+          "discard_iops": 0.19999990000005,
+          "flush_iops": 0.0,
+          "read_bytes_per_s": 0.0,
+          "write_bytes_per_s": 80303678.24816088,
+          "read_wait_ms": null,
+          "write_wait_ms": 1.5083032158324203,
+          "discard_wait_ms": 0.0,
+          "flush_wait_ms": null,
+          "avg_queue_depth": 29.46408526795737,
+          "busy_percent": 96.07995196002403,
+          "inflight_at_start_end": [
+            0,
+            0
+          ],
+          "write_requests_per_record": 1.000188943300354,
+          "write_bytes_per_record": 4111.622006572195
+        }
+      },
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19534.590232704883,
+        "discard_iops": 0.19999990000005,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80303678.24816088,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.5083032158324203,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.46408526795737,
+        "busy_percent": 96.07995196002403,
+        "inflight_at_start_end": [
+          0,
+          0
+        ],
+        "write_requests_per_record": 1.000188943300354,
+        "write_bytes_per_record": 4111.622006572195
+      },
+      "selected_cpu_busy_percent": 12.499993750003124,
+      "guest_busy_cores": 0.25699987150006426,
+      "peak_process_rss_kib": 40572,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.1533831549777864,
+          "remaining_cpu_ms_per_workflow": 0.1135688840065685,
+          "remaining_cores_at_target": 0.4428050787416106,
+          "remaining_cpu_ms_native_range": [
+            0.06756888400656852,
+            0.1155688840065685
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.15560803871533832,
+          "remaining_cpu_ms_per_workflow": 0.11134400026901659,
+          "remaining_cores_at_target": 0.4341302570488957,
+          "remaining_cpu_ms_native_range": [
+            0.0653440002690166,
+            0.11334400026901659
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.15996506379936778,
+          "remaining_cpu_ms_per_workflow": 0.10698697518498712,
+          "remaining_cores_at_target": 0.4171422162462648,
+          "remaining_cpu_ms_native_range": [
+            0.060986975184987136,
+            0.10898697518498712
+          ]
+        }
+      },
+      "arm": "padded",
+      "userspace_bytes_per_write": 4096.0
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39653376,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.999815,
+      "drain_s": 0.003028,
+      "recovery_s": 0.408364,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19952,
+        19580,
+        19578,
+        19772,
+        18888,
+        19580,
+        20080,
+        19682,
+        19729,
+        18827
+      ],
+      "workflow_buckets": [
+        1640,
+        1613,
+        1608,
+        1629,
+        1552,
+        1611,
+        1650,
+        1622,
+        1623,
+        1546
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 57.774,
+      "latency_samples": 16094,
+      "recovered_workflows": 24602,
+      "recovered_records": 299068,
+      "recovered_tasks": 225262,
+      "recovered_fallback": 1922,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.229616,
+      "system_s": 2.204939,
+      "pair_busy_s": 2.44,
+      "pair_kernel_s": 2.2,
+      "guest_busy_s": 2.49,
+      "guest_kernel_s": 2.23,
+      "block_names": [
+        "nvme0n1"
+      ],
+      "userspace_write_bytes": 313844517,
+      "userspace_write_calls": 195624,
+      "block_start": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          469315,
+          22100,
+          34286699,
+          8434215,
+          0,
+          102182,
+          8454099,
+          530,
+          0,
+          17098024,
+          292,
+          22,
+          1
+        ]
+      ],
+      "block_end": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          664908,
+          22100,
+          35851443,
+          8727776,
+          0,
+          111776,
+          8747660,
+          532,
+          0,
+          17098040,
+          292,
+          22,
+          1
+        ]
+      ],
+      "name": "short-frame-01-short",
+      "durable_records_per_s": 19566.8,
+      "replays_per_s": 1609.4,
+      "block_devices": {
+        "nvme0n1": {
+          "read_iops": 0.0,
+          "write_iops": 19559.661853744296,
+          "discard_iops": 0.20000370006845128,
+          "flush_iops": 0.0,
+          "read_bytes_per_s": 0.0,
+          "write_bytes_per_s": 80116374.95293663,
+          "read_wait_ms": null,
+          "write_wait_ms": 1.5008768207451186,
+          "discard_wait_ms": 0.0,
+          "flush_wait_ms": null,
+          "avg_queue_depth": 29.356643097897308,
+          "busy_percent": 95.94177492283606,
+          "inflight_at_start_end": [
+            0,
+            0
+          ],
+          "write_requests_per_record": 0.9996351909225983,
+          "write_bytes_per_record": 4094.505742018963
+        }
+      },
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19559.661853744296,
+        "discard_iops": 0.20000370006845128,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80116374.95293663,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.5008768207451186,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.356643097897308,
+        "busy_percent": 95.94177492283606,
+        "inflight_at_start_end": [
+          0,
+          0
+        ],
+        "write_requests_per_record": 0.9996351909225983,
+        "write_bytes_per_record": 4094.505742018963
+      },
+      "selected_cpu_busy_percent": 12.200225704175528,
+      "guest_busy_cores": 0.24900460658522186,
+      "peak_process_rss_kib": 40376,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.1512737691127589,
+          "remaining_cpu_ms_per_workflow": 0.11567826987159602,
+          "remaining_cores_at_target": 0.45102957422935286,
+          "remaining_cpu_ms_native_range": [
+            0.06967826987159603,
+            0.11767826987159602
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.15161210021344013,
+          "remaining_cpu_ms_per_workflow": 0.11533993877091481,
+          "remaining_cores_at_target": 0.44971042126779687,
+          "remaining_cpu_ms_native_range": [
+            0.06933993877091482,
+            0.11733993877091481
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.15471890554568274,
+          "remaining_cpu_ms_per_workflow": 0.1122331334386722,
+          "remaining_cores_at_target": 0.4375969872773829,
+          "remaining_cpu_ms_native_range": [
+            0.06623313343867221,
+            0.1142331334386722
+          ]
+        }
+      },
+      "arm": "short",
+      "userspace_bytes_per_write": 1604.3252208317997
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39456768,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000002,
+      "drain_s": 0.04638,
+      "recovery_s": 0.536774,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19580,
+        19524,
+        19635,
+        19580,
+        19578,
+        19580,
+        19349,
+        19738,
+        19651,
+        19580
+      ],
+      "workflow_buckets": [
+        1610,
+        1609,
+        1610,
+        1613,
+        1609,
+        1611,
+        1591,
+        1625,
+        1618,
+        1609
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 57.641,
+      "latency_samples": 16105,
+      "recovered_workflows": 24656,
+      "recovered_records": 299716,
+      "recovered_tasks": 225748,
+      "recovered_fallback": 1922,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.259297,
+      "system_s": 2.212416,
+      "pair_busy_s": 2.53,
+      "pair_kernel_s": 2.25,
+      "guest_busy_s": 2.62,
+      "guest_kernel_s": 2.32,
+      "block_names": [
+        "nvme0n1"
+      ],
+      "userspace_write_bytes": 314126430,
+      "userspace_write_calls": 195795,
+      "block_start": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          793478,
+          22611,
+          49270419,
+          12809593,
+          0,
+          146518,
+          12829739,
+          785,
+          0,
+          29695712,
+          553,
+          22,
+          1
+        ]
+      ],
+      "block_end": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          989276,
+          22612,
+          50836811,
+          13104115,
+          0,
+          156131,
+          13124262,
+          786,
+          0,
+          29695720,
+          553,
+          22,
+          1
+        ]
+      ],
+      "name": "short-frame-02-short",
+      "durable_records_per_s": 19579.5,
+      "replays_per_s": 1610.5,
+      "block_devices": {
+        "nvme0n1": {
+          "read_iops": 0.0,
+          "write_iops": 19579.796084040783,
+          "discard_iops": 0.099999980000004,
+          "flush_iops": 0.0,
+          "read_bytes_per_s": 0.0,
+          "write_bytes_per_s": 80199254.36014913,
+          "read_wait_ms": null,
+          "write_wait_ms": 1.50421352618515,
+          "discard_wait_ms": 0.0,
+          "flush_wait_ms": null,
+          "avg_queue_depth": 29.452294109541178,
+          "busy_percent": 96.12998077400384,
+          "inflight_at_start_end": [
+            0,
+            0
+          ],
+          "write_requests_per_record": 1.0000151221451408,
+          "write_bytes_per_record": 4096.082860141941
+        }
+      },
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.796084040783,
+        "discard_iops": 0.099999980000004,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80199254.36014913,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.50421352618515,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.452294109541178,
+        "busy_percent": 96.12998077400384,
+        "inflight_at_start_end": [
+          0,
+          0
+        ],
+        "write_requests_per_record": 1.0000151221451408,
+        "write_bytes_per_record": 4096.082860141941
+      },
+      "selected_cpu_busy_percent": 12.649997470000503,
+      "guest_busy_cores": 0.2619999476000105,
+      "peak_process_rss_kib": 40488,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.15347485288155846,
+          "remaining_cpu_ms_per_workflow": 0.11347718610279645,
+          "remaining_cores_at_target": 0.44244754861480334,
+          "remaining_cpu_ms_native_range": [
+            0.06747718610279646,
+            0.11547718610279645
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.1570940387457374,
+          "remaining_cpu_ms_per_workflow": 0.10985800023861753,
+          "remaining_cores_at_target": 0.4283363429303697,
+          "remaining_cpu_ms_native_range": [
+            0.06385800023861754,
+            0.11185800023861753
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.16268236423471621,
+          "remaining_cpu_ms_per_workflow": 0.10426967474963872,
+          "remaining_cores_at_target": 0.40654746184884133,
+          "remaining_cpu_ms_native_range": [
+            0.058269674749638734,
+            0.10626967474963872
+          ]
+        }
+      },
+      "arm": "short",
+      "userspace_bytes_per_write": 1604.363901018923
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39448576,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000002,
+      "drain_s": 0.004756,
+      "recovery_s": 0.409907,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19580,
+        19101,
+        19767,
+        19736,
+        18891,
+        19454,
+        19993,
+        19637,
+        20059,
+        19101
+      ],
+      "workflow_buckets": [
+        1606,
+        1574,
+        1625,
+        1625,
+        1552,
+        1605,
+        1642,
+        1614,
+        1648,
+        1574
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 58.073,
+      "latency_samples": 16065,
+      "recovered_workflows": 24618,
+      "recovered_records": 299260,
+      "recovered_tasks": 225406,
+      "recovered_fallback": 1922,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65680,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.272693,
+      "system_s": 2.313288,
+      "pair_busy_s": 2.6,
+      "pair_kernel_s": 2.32,
+      "guest_busy_s": 2.65,
+      "guest_kernel_s": 2.35,
+      "block_names": [
+        "nvme0n1"
+      ],
+      "userspace_write_bytes": 800026624,
+      "userspace_write_calls": 195319,
+      "block_start": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          1117838,
+          23128,
+          64255763,
+          17213612,
+          0,
+          191110,
+          17233937,
+          1016,
+          0,
+          42294488,
+          732,
+          22,
+          1
+        ]
+      ],
+      "block_end": [
+        [
+          21580,
+          12571,
+          1946462,
+          19591,
+          1313158,
+          23128,
+          65818323,
+          17506682,
+          0,
+          200744,
+          17527008,
+          1017,
+          0,
+          42294496,
+          733,
+          22,
+          1
+        ]
+      ],
+      "name": "short-frame-03-padded",
+      "durable_records_per_s": 19531.9,
+      "replays_per_s": 1606.5,
+      "block_devices": {
+        "nvme0n1": {
+          "read_iops": 0.0,
+          "write_iops": 19531.99609360078,
+          "discard_iops": 0.099999980000004,
+          "flush_iops": 0.0,
+          "read_bytes_per_s": 0.0,
+          "write_bytes_per_s": 80003055.9993888,
+          "read_wait_ms": null,
+          "write_wait_ms": 1.5004607823059595,
+          "discard_wait_ms": 1.0,
+          "flush_wait_ms": null,
+          "avg_queue_depth": 29.30709413858117,
+          "busy_percent": 96.33998073200385,
+          "inflight_at_start_end": [
+            0,
+            0
+          ],
+          "write_requests_per_record": 1.000004919828628,
+          "write_bytes_per_record": 4096.0201516180605
+        }
+      },
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19531.99609360078,
+        "discard_iops": 0.099999980000004,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80003055.9993888,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.5004607823059595,
+        "discard_wait_ms": 1.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.30709413858117,
+        "busy_percent": 96.33998073200385,
+        "inflight_at_start_end": [
+          0,
+          0
+        ],
+        "write_requests_per_record": 1.000004919828628,
+        "write_bytes_per_record": 4096.0201516180605
+      },
+      "selected_cpu_busy_percent": 12.99999740000052,
+      "guest_busy_cores": 0.26499994700001056,
+      "peak_process_rss_kib": 40440,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.16096984019943375,
+          "remaining_cpu_ms_per_workflow": 0.10598219878492121,
+          "remaining_cores_at_target": 0.4132245930624078,
+          "remaining_cpu_ms_native_range": [
+            0.059982198784921226,
+            0.10798219878492121
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.16184248241519478,
+          "remaining_cpu_ms_per_workflow": 0.10510955656916016,
+          "remaining_cores_at_target": 0.4098221610631555,
+          "remaining_cpu_ms_native_range": [
+            0.05910955656916017,
+            0.10710955656916016
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.1649548378462562,
+          "remaining_cpu_ms_per_workflow": 0.10199720113809874,
+          "remaining_cores_at_target": 0.397687087237447,
+          "remaining_cpu_ms_native_range": [
+            0.05599720113809875,
+            0.10399720113809874
+          ]
+        }
+      },
+      "arm": "padded",
+      "userspace_bytes_per_write": 4096.0
+    }
+  ]
+}
