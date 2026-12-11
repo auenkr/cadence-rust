@@ -1,0 +1,84 @@
+name: History gRPC inline mutation benchmark
+on:
+  push:
+    branches: [t3/history-inline-continuation]
+    paths:
+      - '.github/workflows/history-inline-benchmark.yml'
+      - 'evals/benchmark/history-inline/**'
+      - 'rust/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: history-inline-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/history-inline-target
+      CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Record source and build exact executables
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          lscpu > out/lscpu.txt
+          findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          test "$(findmnt -n -T "$RUNNER_TEMP" -o FSTYPE)" != tmpfs
+          go version > out/go-version.txt
+          (cd rust && rustc -vV) > out/rustc.txt
+          python3 -m py_compile evals/benchmark/history-inline/compare.py
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo build --manifest-path rust/Cargo.toml --locked --release \
+            -p cadence-server -p cadence-history -p cadence-worker \
+            --features jemalloc-default,cadence-history/jemalloc-default \
+            > out/rust-build.log 2>&1 || status=$?
+          echo "$status" > out/rust-build.exit
+          tail -35 out/rust-build.log
+          test "$status" = 0
+          (
+            cd go
+            go build -trimpath -o "$RUNNER_TEMP/cadence-sql-tool" ./cmd/tools/sql
+            go build -trimpath -o "$RUNNER_TEMP/cadence-cli" ./cmd/tools/cli
+          ) > out/go-tools.log 2>&1
+          (
+            cd evals/e2e/frontend-gate
+            go list -m go.uber.org/cadence
+            go build -trimpath -o "$RUNNER_TEMP/sdk-benchmark" ./benchmark
+            go build -trimpath -tags sdkcapacity -o "$RUNNER_TEMP/sdk-capacity" ./benchmark
+          ) > out/go-sdk.log 2>&1
+          sha256sum "$CARGO_TARGET_DIR"/release/cadence-{server,history,worker} \
+            "$RUNNER_TEMP"/{cadence-sql-tool,cadence-cli,sdk-benchmark,sdk-capacity} | tee out/binaries.sha256
+      - name: Count handoffs and compare both workloads in reverse order
+        run: |
+          status=0
+          python3 -u evals/benchmark/history-inline/compare.py \
+            "$CARGO_TARGET_DIR/release" "$RUNNER_TEMP" out \
+            > out/comparison.log 2>&1 || status=$?
+          echo "$status" > out/comparison.exit
+          tail -80 out/comparison.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-inline-benchmark
+          retention-days: 3
+          path: out/
