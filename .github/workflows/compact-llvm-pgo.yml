@@ -1,8 +1,8 @@
-name: Compact SQLite LLVM PGO
+name: Compact SQLite LLVM PGO sizing
 
 on:
   push:
-    branches: [t3/evaluate-llvm-pgo]
+    branches: [t3/llvm-pgo-size-tuning]
     paths:
       - .github/workflows/compact-llvm-pgo.yml
       - evals/benchmark/compact-pgo/**
@@ -27,6 +27,7 @@ env:
   # Recover the training-only failure using the original verified build inputs.
   BUILD_INPUTS_RUN: ${{ github.event_name == 'push' && '48711002256' || inputs.build_inputs_run }}
   PROFILE_RUN: ${{ github.event_name == 'push' && '48715375353' || inputs.profile_run }}
+  PREVIOUS_PGO_RUN: '48716449261'
   COMPACT_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
   RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
   TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
@@ -146,7 +147,7 @@ jobs:
           path: ${{ runner.temp }}/profile-input
       - name: Build and seal the non-instrumented candidate
         run: |
-          evals/benchmark/compact-pgo/build.sh pgo "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
+          evals/benchmark/compact-pgo/build.sh pgo-sized "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
           cmp "$RUNNER_TEMP/profile-input/rustc.txt" "$RUNNER_TEMP/package/rustc.txt"
           cp "$RUNNER_TEMP/profile-input/"{profile.sha256,generator.sha256,training-drivers.sha256} "$RUNNER_TEMP/package/"
       - uses: actions/upload-artifact@v5
@@ -186,6 +187,12 @@ jobs:
         with:
           name: package-pgo
           path: ${{ runner.temp }}/pgo
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.PREVIOUS_PGO_RUN }}
+          name: package-pgo
+          path: ${{ runner.temp }}/previous-pgo
       - name: Compare fixed workloads in reverse order on the same runner
         id: comparison
         working-directory: compact-source
@@ -193,16 +200,28 @@ jobs:
           scripts="$GITHUB_WORKSPACE/evals/benchmark/compact-pgo"
           control="$RUNNER_TEMP/control"
           pgo="$RUNNER_TEMP/pgo"
+          previous="$RUNNER_TEMP/previous-pgo"
           test "$(head -1 "$control/source.txt")" = "$COMPACT_SOURCE"
           for record in source.txt base-image.txt rustc.txt cargo.txt linker.txt apk.txt recipe.Dockerfile; do
             cmp "$control/$record" "$pgo/$record"
+            cmp "$previous/$record" "$pgo/$record"
           done
+          for record in profile.sha256 generator.sha256 training-drivers.sha256; do
+            cmp "$previous/$record" "$pgo/$record"
+          done
+          test "$(cut -d' ' -f1 "$control/elf.sha256")" = ab7a044a7f70d0313a4da190d3fb19c72d2f1629ce4055afe74bee86f1896155
+          test "$(cut -d' ' -f1 "$control/archive.sha256")" = 67bcbb9906f18fd7284aac164e8bc9435850be6b707e4ad5aedb749a560fbdec
+          test "$(cut -d' ' -f1 "$previous/elf.sha256")" = e1c7ebca7e2f84a3a6e0c9d2c72fa4f67ccc7682c4ceeb26e29a649bf64212af
+          test "$(cut -d' ' -f1 "$pgo/profile.sha256")" = 4132f8372441030272bf68b8942d2a448c0a22f4451c4423a00e47ae6aa104c0
           test "$(cut -d' ' -f1 "$control/elf.sha256")" != "$(cut -d' ' -f1 "$pgo/elf.sha256")"
+          test "$(cut -d' ' -f1 "$previous/elf.sha256")" != "$(cut -d' ' -f1 "$pgo/elf.sha256")"
           scripts/go-overlay.sh
           "$scripts/runtime.sh" setup
           cmp out/drivers.sha256 "$pgo/training-drivers.sha256"
           "$scripts/runtime.sh" image control "$control"
           "$scripts/runtime.sh" image rust "$pgo"
+          python3 "$scripts/sections.py" "$control" "$previous" "$pgo" > out/sections.json
+          cat out/sections.json
           export TMPDIR="$RUNNER_TEMP"
           for shape in echo activities; do
             requests=4000
@@ -213,7 +232,7 @@ jobs:
               --requests "$requests" --warmup 200 --concurrency "$concurrency" --repetitions 4 \
               --output-dir "out/$shape"
           done
-          python3 "$scripts/decision.py" out "$control" "$pgo"
+          python3 "$scripts/decision.py" out "$control" "$pgo" "$previous"
       - uses: actions/upload-artifact@v5
         if: always()
         with:

@@ -12,10 +12,10 @@ def load(path):
     return json.loads(path.read_text())
 
 
-def main(out, control, pgo):
+def main(out, control, pgo, previous):
     sizes = {
         arm: [int(line.split()[0]) for line in (package / "sizes.txt").read_text().splitlines()]
-        for arm, package in (("control", control), ("pgo", pgo))
+        for arm, package in (("control", control), ("pgo", pgo), ("previous_pgo", previous))
     }
     keys = ("elf_bytes", "archive_bytes")
     package_growth = {key: after / before - 1
@@ -46,10 +46,10 @@ def main(out, control, pgo):
         ]
         center = {metric: median(row[metric] for row in changes) for metric in changes[0]}
         comparisons[shape] = {"pairs": pairs, "fractional_changes": changes, "median_change": center}
-        if center["stack_cpu_ms_per_success"] > -0.03 or any(
+        if center["stack_cpu_ms_per_success"] > -0.10 or any(
             row["stack_cpu_ms_per_success"] >= 0 for row in changes
         ):
-            reasons.append(f"{shape}: stack CPU savings below 3% median or inconsistent across pairs")
+            reasons.append(f"{shape}: stack CPU savings below 10% median or inconsistent across pairs")
         if center["rate"] < -0.03:
             reasons.append(f"{shape}: median completion rate fell over 3%")
         if any(center[metric] > 0.10 for metric in ("p95_ms", "p99_ms", "peak_sum_rss_bytes")):
@@ -58,6 +58,8 @@ def main(out, control, pgo):
                               for shape in comparisons.values()))
     if any(change > max(0, size_budget) for change in package_growth.values()):
         reasons.append("ELF or archive growth exceeded the smaller CPU gain or 10%, whichever is lower")
+    if any(size >= before for size, before in zip(sizes["pgo"], sizes["previous_pgo"], strict=True)):
+        reasons.append("Both installed ELF and archive must shrink compared with the previous PGO package")
     decision = {
         "qualify": not reasons, "archive_reasons": reasons,
         "package_sizes": {arm: dict(zip(keys, size, strict=True)) for arm, size in sizes.items()},

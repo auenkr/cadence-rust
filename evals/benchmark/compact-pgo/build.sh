@@ -33,9 +33,12 @@ mkdir -p "$profile"
 case "$lane" in
   control) ;;
   train) flags='-Cprofile-generate=/tmp/compact-pgo' ;;
-  pgo)
+  pgo-sized)
     (cd "$profile" && sha256sum -c profile.sha256)
     flags='-Cprofile-use=/pgo/merged.profdata -Cllvm-args=-pgo-warn-missing-function'
+    # LLVM 23.1.5 normally permits three promotions per site and a 5% total
+    # share. Keep one direct fast path for a target that dominates the site.
+    flags+=' -Cllvm-args=-icp-max-prom=1 -Cllvm-args=-icp-total-percent-threshold=80'
     ;;
   *) exit 2 ;;
 esac
@@ -51,6 +54,7 @@ docker buildx build --no-cache --progress=plain --platform linux/amd64 \
 echo "$status" > "$output/build.exit"
 grep -Ei 'warning:.*(profile|pgo)|hash mismatch' "$output/build.log" > "$output/profile-warnings.txt" || true
 test "$status" = 0
+test ! -s "$output/profile-warnings.txt"
 cd "$output/elf"
 elf=cadence-server-real
 readelf -hlWd "$elf" > ../elf-layout.txt
