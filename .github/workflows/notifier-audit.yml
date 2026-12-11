@@ -8,7 +8,7 @@ permissions:
   actions: read
   contents: read
 concurrency:
-  group: notifier-audit-${{ github.ref }}
+  group: notifier-wake-census-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   measure:

@@ -1,6 +1,7 @@
 //! Diagnostic timing trace for the decision scheduled -> started path.
 //! Enabled with `CADENCE_TRACE_DECISION=1`; a single once-initialized bool check when off.
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::Instant;
 
 static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -60,4 +61,64 @@ macro_rules! pump_trace {
             tracing::info!(target: "decision_trace", "DTRACE epoch_ns={} t_ms={:.3} stage={} wf=- run=- {}", $crate::decision_trace::epoch_ns(), $crate::decision_trace::now_ms(), $stage, format!($($arg)+));
         }
     };
+}
+
+/// Diagnostic only. Count actual callback invocations on a channel receiver,
+/// including channel closure and any cooperative-budget reschedules.
+pub struct ReceiverWakeProbe {
+    workflow_id: String,
+    run_id: String,
+    stage: &'static str,
+    wakers: Option<(Waker, Waker)>,
+}
+
+impl ReceiverWakeProbe {
+    pub fn new(workflow_id: &str, run_id: &str, stage: &'static str) -> Option<Self> {
+        enabled().then(|| Self {
+            workflow_id: workflow_id.to_owned(),
+            run_id: run_id.to_owned(),
+            stage,
+            wakers: None,
+        })
+    }
+
+    pub fn poll<T>(
+        &mut self,
+        cx: &mut Context<'_>,
+        poll_recv: impl FnOnce(&mut Context<'_>) -> Poll<T>,
+    ) -> Poll<T> {
+        if self
+            .wakers
+            .as_ref()
+            .is_none_or(|(upstream, _)| !upstream.will_wake(cx.waker()))
+        {
+            let upstream = cx.waker().clone();
+            let probe = Waker::from(Arc::new(ReceiverWake {
+                workflow_id: self.workflow_id.clone(),
+                run_id: self.run_id.clone(),
+                stage: self.stage,
+                upstream: upstream.clone(),
+            }));
+            self.wakers = Some((upstream, probe));
+        }
+        poll_recv(&mut Context::from_waker(&self.wakers.as_ref().unwrap().1))
+    }
+}
+
+struct ReceiverWake {
+    workflow_id: String,
+    run_id: String,
+    stage: &'static str,
+    upstream: Waker,
+}
+
+impl Wake for ReceiverWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        crate::decision_trace!(self.stage, self.workflow_id, self.run_id);
+        self.upstream.wake_by_ref();
+    }
 }

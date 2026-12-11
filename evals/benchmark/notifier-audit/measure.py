@@ -19,6 +19,7 @@ OPERATIONS = (
     "dispatches", "dispatches_without_subscribers", "global_enqueue_attempts",
     "subscriber_send_attempts", "subscriber_messages", "adapter_receive_messages",
     "adapter_messages", "poll_received_messages",
+    "forward_receiver_wake_callbacks", "poll_receiver_wake_callbacks",
 )
 
 
@@ -59,6 +60,10 @@ def add_event(counts, stage, values):
         counts["adapter_messages"] += values["sent"]
     elif stage == "notifier_poll_receive":
         counts["poll_received_messages"] += 1
+    elif stage == "notifier_forward_wake":
+        counts["forward_receiver_wake_callbacks"] += 1
+    elif stage == "notifier_poll_wake":
+        counts["poll_receiver_wake_callbacks"] += 1
     else:
         raise RuntimeError(f"Unknown notifier stage: {stage}")
 
@@ -86,6 +91,10 @@ def count(media, cell, requests):
             add_event(by_workflow.setdefault((workflow, run), Counter()), stage, values)
     if len(by_workflow) != requests or any(counts["dispatches"] == 0 for counts in by_workflow.values()):
         raise RuntimeError("Some measured workflows lack a dispatch trace")
+    if measured["adapter_messages"] and not all(
+        measured[key] for key in ("forward_receiver_wake_callbacks", "poll_receiver_wake_callbacks")
+    ):
+        raise RuntimeError("Traffic did not exercise both wake probes")
     if any(counts["adapter_receive_messages"] > counts["subscriber_messages"]
            or counts["poll_received_messages"] > counts["adapter_messages"]
            for counts in (measured, process)):

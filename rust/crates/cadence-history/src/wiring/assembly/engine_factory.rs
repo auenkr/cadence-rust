@@ -57,13 +57,23 @@ impl HistoryEventNotifier for NotifierAdapter {
             .map_err(|e| HistoryError::internal(e.to_string()))?;
         let (tx, out) = tokio::sync::mpsc::unbounded_channel();
         crate::decision_trace!("notifier_watch", execution.workflow_id, execution.run_id);
-        let trace_id = crate::decision_trace::enabled().then(|| identifier(domain_id, execution));
+        let mut wake_probe = crate::decision_trace::ReceiverWakeProbe::new(
+            &execution.workflow_id,
+            &execution.run_id,
+            "notifier_forward_wake",
+        );
+        let trace_id = wake_probe.as_ref().map(|_| identifier(domain_id, execution));
         // Ends when `unwatch_history_event` drops the notifier's sender.
         tokio::spawn(async move {
             if let Some(id) = &trace_id {
                 crate::decision_trace!("notifier_forward_start", id.workflow_id, id.run_id);
             }
-            while let Some(n) = rx.recv().await {
+            while let Some(n) = std::future::poll_fn(|cx| match wake_probe.as_mut() {
+                Some(probe) => probe.poll(cx, |cx| rx.poll_recv(cx)),
+                None => rx.poll_recv(cx),
+            })
+            .await
+            {
                 let converted = HistoryNotification {
                     domain_id: n.id.domain_id.clone(),
                     workflow_id: n.id.workflow_id.clone(),
