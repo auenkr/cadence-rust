@@ -1,0 +1,28 @@
+mod bench;
+mod codec;
+mod faults;
+mod journal;
+mod owner;
+
+use std::path::Path;
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let [_, mode, fixtures, directory, rest @ ..] = args.as_slice() else {
+        panic!("usage: shard-owner-eval <faults|bench|crash> <fixtures> <work> [mode arguments]");
+    };
+    let fixtures = Path::new(fixtures);
+    let directory = Path::new(directory);
+    let sources = codec::load(fixtures).unwrap();
+    let local = codec::steps(&sources[0]).unwrap();
+    let matching = codec::steps(&sources[1]).unwrap();
+    let echoes = [local.as_slice(), matching.as_slice()];
+    assert_eq!(echoes.map(<[_]>::len), [6, 7]);
+    assert!(echoes.iter().flatten().all(|step| step.epoch == local[0].epoch));
+    match (mode.as_str(), rest) {
+        ("faults", []) => faults::run(directory, fixtures, echoes),
+        ("bench", [cpus]) => bench::run(directory, echoes, cpus),
+        ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
+        _ => panic!("unknown mode or arguments"),
+    }
+}

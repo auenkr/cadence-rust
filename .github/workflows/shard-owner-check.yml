@@ -1,0 +1,111 @@
+name: Shard owner journal check
+on:
+  push:
+    branches: [t3/shard-owner-poc]
+    paths: ['.github/workflows/shard-owner-check.yml', 'evals/benchmark/shard-owner/Cargo.*', 'evals/benchmark/shard-owner/src/**']
+  workflow_dispatch:
+    inputs:
+      fixture_run:
+        description: Workflow run ID for the pinned native replay export
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: shard-owner-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  journal:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: evals/benchmark/shard-owner
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/shard-owner-check-target
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Fresh format, Clippy, tests and optimized binary
+        run: |
+          out="$GITHUB_WORKSPACE/out"
+          mkdir -p "$out"
+          test ! -e "$CARGO_TARGET_DIR"
+          git rev-parse HEAD > "$out/head.txt"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$out/run-url.txt"
+          rustc -vV > "$out/rustc.txt"
+          record() {
+            local name="$1" status=0
+            shift
+            "$@" > "$out/$name.log" 2>&1 || status=$?
+            echo "$status" > "$out/$name.exit"
+            tail -80 "$out/$name.log"
+            return "$status"
+          }
+          record format cargo fmt --all
+          git diff -- src > "$out/format.patch"
+          record clippy cargo clippy --locked --workspace --all-targets -- -D warnings
+          record test cargo test --locked --workspace
+          record release cargo build --locked --release
+          sha256sum "$CARGO_TARGET_DIR/release/shard-owner-eval" > "$out/journal-binary.sha256"
+      - uses: actions/download-artifact@v5
+        if: inputs.fixture_run != ''
+        with:
+          name: shard-owner-fixtures
+          path: artifact
+          run-id: ${{ inputs.fixture_run }}
+          github-token: ${{ github.token }}
+      - name: One-shard differential, fault matrix and two-CPU comparison
+        if: inputs.fixture_run != ''
+        env:
+          FIXTURE_RUN: ${{ inputs.fixture_run }}
+        run: |
+          root="$GITHUB_WORKSPACE"
+          out="$root/out"
+          binary="$CARGO_TARGET_DIR/release/shard-owner-eval"
+          grep -Fx "https://github.com/auenkr/cadence-rust/actions/runs/$FIXTURE_RUN" "$root/artifact/run-url.txt"
+          grep -E '^064f932e1' "$root/artifact/native-head.txt"
+          sha256sum -c "$root/artifact/exporter.sha256" --ignore-missing --status --strict ||             (cd "$root" && sha256sum -c artifact/exporter.sha256)
+          # Verify fixture hashes as written by the export job.
+          sed 's@  out/fixtures/@  fixtures/@' "$root/artifact/fixtures.sha256" > "$root/artifact/check.sha256"
+          (cd "$root/artifact" && sha256sum -c check.sha256)
+          cp "$root/artifact/"{native-head.txt,native-binary.sha256,fixtures.sha256,export.log} "$out/"
+          cp "$root/artifact/run-url.txt" "$out/fixture-run-url.txt"
+          lscpu > "$out/lscpu.txt"
+          uname -a > "$out/uname.txt"
+          findmnt -T "$RUNNER_TEMP" > "$out/filesystem.txt"
+          cpus=$(python3 - <<'PY'
+          import os
+          from pathlib import Path
+          cores = {}
+          for cpu in sorted(os.sched_getaffinity(0)):
+              topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
+              key = tuple((topology / p).read_text().strip() for p in ("physical_package_id", "core_id"))
+              cores.setdefault(key, cpu)
+          assert len(cores) >= 2, cores
+          print(",".join(map(str, list(cores.values())[:2])))
+          PY
+          )
+          echo "$cpus" > "$out/affinity.txt"
+          work=$(mktemp -d "$RUNNER_TEMP/shard-owner.XXXXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          mkdir "$work/faults" "$work/bench"
+          status=0
+          timeout 60 taskset -c "$cpus" "$binary" faults "$root/artifact/fixtures" "$work/faults" > "$out/faults.log" 2>&1 || status=$?
+          echo "$status" > "$out/faults.exit"
+          cat "$out/faults.log"
+          test "$status" = 0
+          timeout 600 taskset -c "$cpus" "$binary" bench "$root/artifact/fixtures" "$work/bench" "$cpus" > "$out/bench.log" 2>&1 || status=$?
+          echo "$status" > "$out/bench.exit"
+          cat "$out/bench.log"
+          test "$status" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: shard-owner-check
+          path: out/
+          retention-days: 3
