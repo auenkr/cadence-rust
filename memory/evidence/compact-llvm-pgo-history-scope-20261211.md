@@ -71,3 +71,38 @@ CPU-ms respectively. These are sums of each role's median paired
 difference in the earlier test. The partial-profile comparison will
 measure how those roles behave with the narrower compiler scope.
 [Whole-build raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/artifacts/16492004524)
+
+## Paired benchmark result
+
+All 41,600 workflows completed with zero failures. The AMD EPYC 7763
+runner used CPUs 0–1 for the four server roles and 2–3 for the SDK and
+sampler. The benchmark verified all 128 live ELF hash observations.
+The original Go SDK driver SHA-256 was
+`0ff0c05279cde0029f6a6f5c108f771c9e38025806822f1149a77160e1cbbec8`.
+[Terminal run](https://github.com/auenkr/cadence-rust/actions/runs/48739635026) ·
+[Raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48739635026/artifacts/16500178684) ·
+[Reduced evidence](compact-llvm-pgo-history-scope-20261211.json)
+
+| Median paired change | Echo | Ten activities |
+| --- | ---: | ---: |
+| Stack CPU per completion | −6.02% | −6.01% |
+| Throughput | +4.36% | +2.14% |
+| p99 | +3.86% | +1.67% |
+
+Server CPU fell in every pair. History accounted for 0.743 CPU-ms of
+median paired savings per echo and 3.090 per ten-activity workflow.
+The fastest scoped echo cell sustained 112.37 workflows/s and used
+14.64 stack CPU-ms per completion. This is 2.9% of the durable
+throughput target and about 28.5× its CPU budget. Two echo pairs had
+p99 regressions above 10%, with the largest at 12.01%.
+
+The scoped package met the package growth criterion. The CPU gain
+fell below the experiment's 10% release-qualification threshold on
+both workloads, so workspace and exact-package qualification were
+skipped. The experiment remains archived. The two-crate scope avoids
+most of the whole-build code growth and captures only a fraction of
+the CPU gain. A much larger throughput increase still requires changing
+the amount of work per execution across storage and the service path.
+
+The benchmark ZIP matched SHA-256
+`cef8e6f88bd649a99a1b7a27d9dc03d7cb85f65459f8a00cf499e5d382dd7807`.
