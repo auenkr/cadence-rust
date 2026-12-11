@@ -24,7 +24,10 @@ impl DirectWrites {
         let actual = file.metadata()?;
         let expected = locked.metadata()?;
         if (actual.dev(), actual.ino()) != (expected.dev(), expected.ino()) {
-            return Err(io::Error::new(ErrorKind::InvalidData, "journal file changed"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "journal file changed",
+            ));
         }
         let fd = file.as_raw_fd();
         let mut stat = MaybeUninit::<libc::statx>::zeroed();
@@ -63,7 +66,10 @@ impl DirectWrites {
         }
         let required = libc::O_DIRECT | libc::O_DSYNC;
         if flags & required != required {
-            return Err(io::Error::new(ErrorKind::Unsupported, "direct flags missing"));
+            return Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "direct flags missing",
+            ));
         }
         Ok(Self {
             file,

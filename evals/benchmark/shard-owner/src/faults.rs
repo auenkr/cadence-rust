@@ -455,7 +455,6 @@ pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     slot_boundaries(directory);
 }
 
-
 pub fn direct(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     differential(directory, echoes[0], "direct", "local");
     differential(directory, echoes[1], "direct", "matching");

@@ -167,7 +167,7 @@ jobs:
               fi
             done < "$out/device-queue.txt"
             if [[ "$COMPARISON" == direct-io ]]; then
-              cells=(padded direct direct padded)
+              cells=(direct padded padded direct)
             else
               cells=(padded short short padded)
             fi

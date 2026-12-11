@@ -47,7 +47,14 @@ fn main() {
             depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short);
         }
         ("direct-depth", [cpus, devices @ ..]) => {
-            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Direct);
+            depth::run(
+                directory,
+                echoes,
+                cpus,
+                32,
+                devices,
+                journal::Layout::Direct,
+            );
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
         _ => panic!("unknown mode or arguments"),

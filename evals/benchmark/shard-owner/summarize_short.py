@@ -48,6 +48,8 @@ def summarize(root, treatment="short"):
     prefix = "short-frame" if treatment == "short" else "direct-io"
     order = ("padded", treatment, treatment, "padded")
     cells = [reduce_cell(log) for log in sorted(root.glob(f"{prefix}-*.log"))]
+    if treatment == "direct" and cells and cells[0]["name"].endswith("-direct"):
+        order = (treatment, "padded", "padded", treatment)
     assert len(cells) == len(order), root
     for index, (cell, arm) in enumerate(zip(cells, order, strict=True)):
         assert cell["name"] == f"{prefix}-{index:02d}-{arm}", cell
