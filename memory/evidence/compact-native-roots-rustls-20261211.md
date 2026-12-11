@@ -99,7 +99,20 @@ PostgreSQL contention checks each passed one test.
 [Workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48751418494) ·
 [Logs artifact](https://github.com/auenkr/cadence-rust/actions/runs/48751418494/artifacts/16504173819)
 
-The smaller package remains an evaluation because the HTTPS client
-backend changed and the outbound HTTPS compatibility matrix remains
-unverified. Echo throughput stayed near the baseline and one echo
-pair had a substantial tail-latency regression.
+The smaller package remains an evaluation. The focused outbound
+HTTPS check below covers Frontend startup against a local JWKS
+endpoint. Cloud archival, configured proxies and older TLS peers
+remain unverified. Echo throughput stayed near the baseline and
+one echo pair had a substantial tail-latency regression.
+
+## Outbound HTTPS parity
+
+[Run 48755523630](https://github.com/auenkr/cadence-rust/actions/runs/48755523630)
+passed at `ad4db3154644c83ffb57870a71d62e6a3083027d`. Both sealed
+packages started the real SQLite-backed History and Matching peers.
+Their Frontends rejected the untrusted certificate and the certificate
+with a mismatched hostname before the HTTPS server received a request.
+With the fixture CA supplied via `SSL_CERT_FILE`, each Frontend fetched
+the JWKS over TLS 1.3 and opened its local listener. Both successful
+Frontends matched the exact live ELF hashes from their archived packages.
+[Package hashes and startup logs](https://github.com/auenkr/cadence-rust/actions/runs/48755523630/artifacts/16507880219)
