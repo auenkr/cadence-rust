@@ -1481,3 +1481,20 @@ for storage, transport or scheduling. Verify replay output against the
 captured event and state invariants before using the result to select a
 structural change. The replay is a diagnostic, and the end-to-end goal
 still requires the fixed SDK on two CPUs with durable storage.
+
+The notification census measured one intermediary task and two channels
+per workflow, with 11.14 receiver wake callbacks for echo and 60.61 for
+ten activities. The detached forwarder accounted for 0.10% and 0.16%
+of sampled stock stack CPU. A direct receiver could drop messages that
+the existing relay would buffer. Both censuses passed all 2,700 SDK
+workflows and sampled same-file SIGKILL recovery. The lane ended without
+a runtime candidate. [Notifier report and binary identities](evidence/history-notifier-scheduling-20261211.md)
+
+Evaluate asynchronously submitting independent durable writes alongside
+the in-process replay. The previous synchronous `O_DSYNC` diagnostic
+peaked at 976 synthetic completions/s, 11,712 operations/s and used
+0.330–0.346 process CPU-ms per replay. An asynchronous implementation
+would need to lower CPU and increase operation rate while preserving
+per-file write order and individual durable completion. Keep the SDK
+target separate from replay rates and include system CPU in the bound.
+[Prior synchronous replay](https://github.com/auenkr/cadence-rust/blob/c132622ee/memory/evidence/durable-io-20261211.md)
