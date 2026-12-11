@@ -41,6 +41,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/history-transition-target
           RUSTFLAGS: -C force-frame-pointers=yes
+          CFLAGS: -fno-omit-frame-pointer
         run: |
           mkdir -p release build-evidence
           git rev-parse HEAD > build-evidence/head.txt
