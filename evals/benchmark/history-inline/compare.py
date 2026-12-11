@@ -170,7 +170,8 @@ def cell(schema, out, binaries, tools, affinities, hashes, pair, mode, shape, di
         for file in DATABASES:
             shutil.copyfile(schema / file, directory / file)
         processes = {}
-        for role, name in ROLES.items():
+        def launch_role(role):
+            name = ROLES[role]
             env = {**os.environ, "RUST_LOG": "warn",
                    "CADENCE_HISTORY_GRPC_INLINE_MUTATIONS": "1" if mode == "inline" else "0"}
             if role == "history" and diagnostic:
@@ -183,11 +184,19 @@ def cell(schema, out, binaries, tools, affinities, hashes, pair, mode, shape, di
                     stdout=log, stderr=subprocess.STDOUT)
             processes[role] = process
             cleanup.callback(stop, process)
+            return process
+
         try:
-            for role, port in (("history", 7834), ("matching", 7835), ("frontend", 7933)):
-                wait_for(lambda: listening(port), processes[role], f"{role} listener")
+            for role, port in (("history", 7834), ("matching", 7835), ("frontend", 7833)):
+                process = launch_role(role)
+                wait_for(lambda: listening(port), process, f"{role} listener")
+            # Worker registers the system domain at bootstrap. Serialize both writers on the
+            # fresh SQLite database to avoid a domain metadata compare-and-set race.
             run([tools / "cadence-cli", "--address", "127.0.0.1:7833", "--transport", "grpc",
                  "--domain", "benchmark", "domain", "register", "--rd", "1"])
+            worker = launch_role("worker")
+            wait_for(lambda: Path(f"/proc/{worker.pid}/exe").resolve() == binaries / ROLES["worker"],
+                     worker, "Worker executable")
             before = verify_processes(processes, stack_cpus, binaries, hashes)
             stores = database_state(directory)
             if shape == "fixed-echo":
@@ -205,8 +214,9 @@ def cell(schema, out, binaries, tools, affinities, hashes, pair, mode, shape, di
                 stop(process)
             for role in ROLES:
                 log = directory / f"{role}.log"
-                output = subprocess.check_output(["tail", "-n", "100", log])
-                (logs / f"{role}.log").write_bytes(output)
+                if log.exists():
+                    output = subprocess.check_output(["tail", "-n", "100", log])
+                    (logs / f"{role}.log").write_bytes(output)
         if diagnostic:
             counts = Counter({name: 0 for name in HANDOFF_MESSAGES})
             with (directory / "history.log").open() as log:
