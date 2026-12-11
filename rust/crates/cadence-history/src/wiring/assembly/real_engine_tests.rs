@@ -181,9 +181,9 @@ async fn shared_shard_lease_fences_inflight_create() {
         let state = successor.execs.inner.lock().unwrap();
         assert!(state.current.is_empty());
         assert!(state.runs.is_empty());
-        assert!(state.timer.is_empty());
     }
     assert!(successor.execs.transfer_types().is_empty());
+    assert!(successor.execs.timer_types().is_empty());
     assert_last_append_is_readable(&successor).await;
     let run = start(&successor).await;
     assert_eq!(successor.execs.current_run(WF).unwrap().run_id, run);
@@ -348,6 +348,138 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
     let remaining = queue.get_history_tasks(query).await.unwrap();
     assert_eq!(remaining.tasks.len(), 1);
     assert_eq!(remaining.tasks[0].get_task_id(), expected[1].0);
+}
+
+#[tokio::test]
+async fn timer_queue_matches_sqlite_across_shard_handoff() {
+    use cadence_persistence::history_contract;
+    use cadence_persistence::history_sql_backend::SqlBackend;
+    use cadence_persistence::history_sql_sqlite::SqlitePool;
+    use cadence_persistence::history_task_sql::{HistoryTaskQuery, SqlHistoryTasks};
+    use cadence_persistence::sqlblobs::Encoding;
+
+    use crate::queuev2::deps::{
+        unix_nano_time, ExecutionManager, GetHistoryTasksRequest, HistoryTaskCategory,
+        HistoryTaskKey, RangeCompleteHistoryTaskRequest,
+    };
+    use crate::wiring::persistence::queues::SqlExecutionManager;
+
+    let original = Harness::with_shared_shard_lease();
+    let old_run = start(&original).await;
+    let successor = original.acquire_as("successor");
+    let mut request = start_req("new-workflow");
+    request.start_request.as_mut().unwrap().workflow_id = "wf-2".into();
+    let new_run = successor
+        .engine
+        .start_workflow_execution(&request)
+        .await
+        .unwrap()
+        .run_id;
+
+    let shard_id = successor.core.shard.shard_id();
+    let backend = SqlBackend::sqlite(std::sync::Arc::new(
+        SqlitePool::open("", "rwc", std::time::Duration::from_secs(1), "memory").unwrap(),
+    ));
+    let schema = include_str!("../../../../../../go/schema/sqlite/cadence/schema.sql");
+    let timer_schema = schema
+        .split(';')
+        .find(|statement| statement.contains("CREATE TABLE timer_tasks"))
+        .unwrap();
+    backend.autocommit(|tx| tx.execute(timer_schema, &[])).unwrap();
+    let sql = SqlHistoryTasks {
+        backend,
+        shard_id,
+        encoding: Encoding::ThriftRW,
+        target_cluster: CLUSTER.into(),
+    };
+    let category = history_contract::HistoryTaskCategory {
+        category_type: 2,
+        category_id: 2,
+    };
+    let mut expected = Vec::new();
+    for (workflow, run) in [(WF, old_run.as_str()), ("wf-2", new_run.as_str())] {
+        let snapshot = successor.execs.snapshot(workflow, run).unwrap();
+        let rows = &snapshot.tasks_by_category[&category];
+        assert!(!rows.is_empty());
+        sql.create(shard_id, category.clone(), rows).unwrap();
+        expected.extend(rows.iter().map(|row| {
+            (row.visibility_timestamp_unix_nanos, row.task_id, workflow, run)
+        }));
+    }
+    expected.sort_unstable();
+    assert_eq!(expected[0].0, expected[1].0, "exercise a same-timestamp continuation");
+
+    let queue = SqlExecutionManager::new(successor.execs.clone(), shard_id);
+    let query = GetHistoryTasksRequest {
+        task_category: HistoryTaskCategory::TIMER,
+        inclusive_min_task_key: HistoryTaskKey::new(unix_nano_time(expected[0].0), i64::MAX),
+        exclusive_max_task_key: HistoryTaskKey::new(unix_nano_time(i64::MAX), 0),
+        page_size: 1,
+        next_page_token: None,
+        shard_id: None,
+    };
+    let mut sql_query = HistoryTaskQuery {
+        shard_id,
+        category,
+        min_timestamp_unix_nanos: expected[0].0,
+        max_timestamp_unix_nanos: i64::MAX,
+        page_size: 1,
+        ..Default::default()
+    };
+    let mut next_page_token = None;
+    for (position, &(timestamp, id, workflow, run)) in expected.iter().enumerate() {
+        let persisted = sql.get_page(&sql_query).unwrap();
+        let page = queue
+            .get_history_tasks(GetHistoryTasksRequest {
+                next_page_token,
+                ..query.clone()
+            })
+            .await
+            .unwrap();
+        assert_eq!(persisted.tasks.len(), 1);
+        assert_eq!(page.tasks.len(), 1);
+        assert_eq!(page.tasks[0].get_task_key(), HistoryTaskKey::new(unix_nano_time(timestamp), id));
+        assert_eq!(persisted.tasks[0].task_id, id);
+        assert_eq!(persisted.tasks[0].visibility_timestamp_unix_nanos, timestamp);
+        assert_eq!(page.tasks[0].get_workflow_id(), workflow);
+        assert_eq!(page.tasks[0].get_run_id(), run);
+        assert_eq!(page.next_page_token.as_deref().unwrap_or_default(), persisted.next_page_token);
+        assert_eq!(page.next_page_token.is_some(), position + 1 < expected.len());
+        sql_query.next_page_token = persisted.next_page_token;
+        next_page_token = page.next_page_token;
+    }
+
+    let exclusive = queue
+        .get_history_tasks(GetHistoryTasksRequest {
+            exclusive_max_task_key: query.inclusive_min_task_key,
+            ..query.clone()
+        })
+        .await
+        .unwrap();
+    assert!(exclusive.tasks.is_empty());
+
+    let complete = RangeCompleteHistoryTaskRequest {
+        task_category: HistoryTaskCategory::TIMER,
+        inclusive_min_task_key: query.inclusive_min_task_key,
+        exclusive_max_task_key: query.exclusive_max_task_key,
+        page_size: 1,
+        shard_id: None,
+    };
+    let wrong_shard = queue
+        .range_complete_history_task(RangeCompleteHistoryTaskRequest {
+            shard_id: Some(shard_id + 1),
+            ..complete.clone()
+        })
+        .await
+        .unwrap();
+    assert_eq!(wrong_shard.tasks_completed, 0);
+    assert_eq!(queue.range_complete_history_task(complete).await.unwrap().tasks_completed, 1);
+    sql_query.next_page_token.clear();
+    assert_eq!(sql.range_complete(&sql_query).unwrap(), 1);
+    let remaining = queue.get_history_tasks(query).await.unwrap();
+    let persisted = sql.get_page(&sql_query).unwrap();
+    assert_eq!(remaining.tasks[0].get_task_id(), expected[1].1);
+    assert_eq!(remaining.tasks[0].get_task_id(), persisted.tasks[0].task_id);
 }
 
 fn token(run: &str, schedule_id: i64) -> Vec<u8> {

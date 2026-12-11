@@ -44,7 +44,7 @@ pub type PersistencePause = (Arc<Notify>, Arc<Notify>);
 pub struct Inner {
     shard_lease: Option<ShardInfoData>,
     // Present for the single-shard, lease-fenced test mode.
-    transfer_index: Option<BTreeMap<i64, pc::Task>>,
+    queue_index: Option<TaskIndex>,
     pub runs: HashMap<RunKey, pc::WorkflowSnapshot>,
     pub current: HashMap<(String, String), pc::CurrentExecution>,
     pub transfer: Vec<pc::Task>,
@@ -88,38 +88,129 @@ const TRANSFER_CATEGORY: pc::HistoryTaskCategory = pc::HistoryTaskCategory {
     category_id: 1,
 };
 
-fn index_transfer_tasks<'a>(
-    index: &mut Option<BTreeMap<i64, pc::Task>>,
+const TIMER_CATEGORY: pc::HistoryTaskCategory = pc::HistoryTaskCategory {
+    category_type: 2,
+    category_id: 2,
+};
+
+#[derive(Default)]
+struct TaskIndex {
+    transfer: BTreeMap<i64, pc::Task>,
+    timer: BTreeMap<(i64, i64), pc::Task>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TimerCursor {
+    #[serde(rename = "TaskID")]
+    task_id: i64,
+    #[serde(rename = "Timestamp")]
+    timestamp: chrono::DateTime<chrono::Utc>,
+}
+
+fn stage_task<K: Ord + Copy>(
+    persisted: &BTreeMap<K, pc::Task>,
+    staged: &mut BTreeMap<K, pc::Task>,
+    key: K,
+    task: &pc::Task,
+) -> Result<(), PersistenceError> {
+    if persisted.contains_key(&key) || staged.insert(key, task.clone()).is_some() {
+        return Err(PersistenceError::Internal(format!(
+            "duplicate history task {}",
+            task.task_id
+        )));
+    }
+    Ok(())
+}
+
+fn index_tasks<'a>(
+    index: &mut Option<TaskIndex>,
     batches: impl IntoIterator<Item = &'a BTreeMap<pc::HistoryTaskCategory, Vec<pc::Task>>>,
 ) -> Result<(), PersistenceError> {
     let Some(index) = index else {
         return Ok(());
     };
-    let mut staged = BTreeMap::new();
-    for task in batches
-        .into_iter()
-        .filter_map(|categories| categories.get(&TRANSFER_CATEGORY))
-        .flatten()
-    {
-        if index.contains_key(&task.task_id) || staged.insert(task.task_id, task.clone()).is_some()
-        {
-            return Err(PersistenceError::Internal(format!(
-                "duplicate transfer task {}",
-                task.task_id
-            )));
+    let mut staged = TaskIndex::default();
+    for (category, tasks) in batches.into_iter().flatten() {
+        for task in tasks {
+            match *category {
+                TRANSFER_CATEGORY => stage_task(
+                    &index.transfer, &mut staged.transfer, task.task_id, task,
+                )?,
+                TIMER_CATEGORY => stage_task(
+                    &index.timer, &mut staged.timer,
+                    (task.visibility_timestamp_unix_nanos, task.task_id), task,
+                )?,
+                _ => {}
+            }
         }
     }
-    index.extend(staged);
+    index.transfer.extend(staged.transfer);
+    index.timer.extend(staged.timer);
     Ok(())
+}
+
+fn timer_page(
+    index: &BTreeMap<(i64, i64), pc::Task>,
+    query: &HistoryTaskQuery,
+) -> Result<HistoryTaskPage, PersistenceError> {
+    let min = if query.next_page_token.is_empty() {
+        (query.min_timestamp_unix_nanos, i64::MIN)
+    } else {
+        let cursor: TimerCursor = serde_json::from_slice(&query.next_page_token)
+            .map_err(|error| PersistenceError::Internal(error.to_string()))?;
+        let nanos = cursor.timestamp.timestamp_nanos_opt().ok_or_else(|| {
+            PersistenceError::Internal("timer continuation timestamp out of range".into())
+        })?;
+        (nanos, cursor.task_id)
+    };
+    // SQL uses only the timestamp at the exclusive upper bound.
+    let max = (query.max_timestamp_unix_nanos, i64::MIN);
+    if min >= max {
+        return Ok(HistoryTaskPage::default());
+    }
+
+    let mut rows = index.range(min..max);
+    let tasks = rows
+        .by_ref()
+        .take(query.page_size.max(0) as usize)
+        .map(|(_, task)| task.clone())
+        .collect();
+    let next_page_token = match rows.next() {
+        Some((&(nanos, task_id), _)) => serde_json::to_vec(&TimerCursor {
+            task_id,
+            timestamp: chrono::DateTime::from_timestamp_nanos(nanos),
+        })
+        .map_err(|error| PersistenceError::Internal(error.to_string()))?,
+        None => Vec::new(),
+    };
+    Ok(HistoryTaskPage { tasks, next_page_token })
+}
+
+fn complete_range<K: Ord + Copy>(
+    index: &mut BTreeMap<K, pc::Task>,
+    min: K,
+    max: K,
+    limit: usize,
+) -> u64 {
+    if min >= max {
+        return 0;
+    }
+    let ids: Vec<_> = index.range(min..max).take(limit).map(|(id, _)| *id).collect();
+    for id in &ids {
+        index.remove(id);
+    }
+    ids.len() as u64
 }
 
 fn store_tasks(inner: &mut Inner, tasks: &BTreeMap<pc::HistoryTaskCategory, Vec<pc::Task>>) {
     for (cat, ts) in tasks {
         match cat.category_type {
-            1 if cat != &TRANSFER_CATEGORY || inner.transfer_index.is_none() => {
+            1 if cat != &TRANSFER_CATEGORY || inner.queue_index.is_none() => {
                 inner.transfer.extend(ts.iter().cloned())
             }
-            2 => inner.timer.extend(ts.iter().cloned()),
+            2 if cat != &TIMER_CATEGORY || inner.queue_index.is_none() => {
+                inner.timer.extend(ts.iter().cloned())
+            }
             _ => {}
         }
     }
@@ -257,19 +348,17 @@ impl MemExecutions {
     }
     pub fn transfer_types(&self) -> Vec<i32> {
         let inner = self.inner.lock().unwrap();
-        match &inner.transfer_index {
-            Some(index) => index.values().map(|task| task.task_type).collect(),
+        match &inner.queue_index {
+            Some(index) => index.transfer.values().map(|task| task.task_type).collect(),
             None => inner.transfer.iter().map(|task| task.task_type).collect(),
         }
     }
     pub fn timer_types(&self) -> Vec<i32> {
-        self.inner
-            .lock()
-            .unwrap()
-            .timer
-            .iter()
-            .map(|t| t.task_type)
-            .collect()
+        let inner = self.inner.lock().unwrap();
+        match &inner.queue_index {
+            Some(index) => index.timer.values().map(|task| task.task_type).collect(),
+            None => inner.timer.iter().map(|task| task.task_type).collect(),
+        }
     }
 }
 
@@ -333,7 +422,7 @@ impl pc::GoExecutionStore for MemExecutions {
                 "no current run".into(),
             ));
         }
-        index_transfer_tasks(&mut g.transfer_index, [&s.tasks_by_category])?;
+        index_tasks(&mut g.queue_index, [&s.tasks_by_category])?;
         store_tasks(&mut g, &s.tasks_by_category);
         if !matches!(r.mode, pc::CreateWorkflowMode::Zombie) {
             Self::set_current(&mut g, &info, s.start_version, s.last_write_version);
@@ -413,8 +502,8 @@ impl pc::GoExecutionStore for MemExecutions {
                 snap.execution_info.next_event_id, m.condition
             )));
         }
-        index_transfer_tasks(
-            &mut g.transfer_index,
+        index_tasks(
+            &mut g.queue_index,
             std::iter::once(&m.tasks_by_category).chain(
                 r.new_workflow_snapshot
                     .iter()
@@ -537,8 +626,8 @@ impl pc::GoExecutionStore for MemExecutions {
                 _ => {}
             }
         }
-        index_transfer_tasks(
-            &mut g.transfer_index,
+        index_tasks(
+            &mut g.queue_index,
             std::iter::once(&reset.tasks_by_category)
                 .chain(cur_wf.iter().map(|mutation| &mutation.tasks_by_category))
                 .chain(new_wf.iter().map(|next| &next.tasks_by_category)),
@@ -840,20 +929,28 @@ impl pc::GoExecutionStore for MemExecutions {
     ) -> Result<HistoryTaskPage, PersistenceError> {
         let inner = self.inner.lock().unwrap();
         let index = inner
-            .transfer_index
+            .queue_index
             .as_ref()
-            .filter(|_| query.category == TRANSFER_CATEGORY)
             .ok_or_else(|| PersistenceError::Internal("unsupported".into()))?;
+        if query.shard_id != 0 {
+            return Ok(HistoryTaskPage::default());
+        }
+        match query.category {
+            TIMER_CATEGORY => return timer_page(&index.timer, &query),
+            TRANSFER_CATEGORY => {}
+            _ => return Err(PersistenceError::Internal("unsupported".into())),
+        }
         let min = if query.next_page_token.is_empty() {
             query.min_task_id
         } else {
             decode_history_node_page_token(&query.next_page_token)
                 .map_err(|error| PersistenceError::Internal(error.to_string()))?
         };
-        if query.shard_id != 0 || min >= query.max_task_id {
+        if min >= query.max_task_id {
             return Ok(HistoryTaskPage::default());
         }
         let tasks: Vec<_> = index
+            .transfer
             .range(min..query.max_task_id)
             .take(query.page_size.max(0) as usize)
             .map(|(_, task)| task.clone())
@@ -882,28 +979,28 @@ impl pc::GoExecutionStore for MemExecutions {
         query: HistoryTaskQuery,
     ) -> Result<u64, PersistenceError> {
         let mut inner = self.inner.lock().unwrap();
-        let Some(index) = &mut inner.transfer_index else {
+        let Some(index) = &mut inner.queue_index else {
             return Ok(0);
         };
-        if query.category != TRANSFER_CATEGORY {
-            return Err(PersistenceError::Internal("unsupported".into()));
-        }
-        if query.shard_id != 0 || query.min_task_id >= query.max_task_id {
+        if query.shard_id != 0 {
             return Ok(0);
         }
         let limit = usize::try_from(query.page_size)
             .ok()
             .filter(|limit| *limit > 0)
             .unwrap_or(usize::MAX);
-        let ids: Vec<_> = index
-            .range(query.min_task_id..query.max_task_id)
-            .take(limit)
-            .map(|(id, _)| *id)
-            .collect();
-        for id in &ids {
-            index.remove(id);
+        match query.category {
+            TRANSFER_CATEGORY => Ok(complete_range(
+                &mut index.transfer, query.min_task_id, query.max_task_id, limit,
+            )),
+            TIMER_CATEGORY => Ok(complete_range(
+                &mut index.timer,
+                (query.min_timestamp_unix_nanos, i64::MIN),
+                (query.max_timestamp_unix_nanos, i64::MIN),
+                limit,
+            )),
+            _ => Err(PersistenceError::Internal("unsupported".into())),
         }
-        Ok(ids.len() as u64)
     }
     async fn create_failover_markers_with_range(
         &self,
@@ -1152,7 +1249,7 @@ impl Harness {
                 range_id: 1,
                 ..Default::default()
             });
-            inner.transfer_index = Some(BTreeMap::new());
+            inner.queue_index = Some(TaskIndex::default());
         }
         Self::build_engine(
             execs,
