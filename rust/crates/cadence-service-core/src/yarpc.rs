@@ -2660,7 +2660,7 @@ pub async fn dispatch_with_transport(
                     })
                 })
             })
-        .await?
+            .await?
         {
             return Ok(reply);
         }
