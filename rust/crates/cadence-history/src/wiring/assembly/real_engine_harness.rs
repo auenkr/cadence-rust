@@ -991,6 +991,14 @@ impl Harness {
         configure: impl FnOnce(&mut HistoryEngine),
         configure_config: impl FnOnce(&mut Config),
     ) -> Self {
+        Self::build_with_events_cache(configure, configure_config, false)
+    }
+
+    pub fn build_with_events_cache(
+        configure: impl FnOnce(&mut HistoryEngine),
+        configure_config: impl FnOnce(&mut Config),
+        cache_events: bool,
+    ) -> Self {
         let execs = Arc::new(MemExecutions::default());
         let history = Arc::new(MemHistory::default());
         let clock = Arc::new(TestClock(AtomicI64::new(1_700_000_000_000_000_000)));
@@ -1052,9 +1060,16 @@ impl Harness {
             state_params: {
                 let nodes: Arc<dyn cadence_persistence::history_reader::HistoryNodeStore> =
                     Arc::new(MemNodeStore(history.clone()));
+                let events_cache = cache_events.then(|| {
+                    crate::events::new_shard_events_cache(
+                        (config.events_cache_max_count)().max(0) as usize,
+                        (config.events_cache_ttl)(),
+                    )
+                });
                 Arc::new(move |_| StateParams {
                     retention_days: 1,
                     history_nodes: Some(nodes.clone()),
+                    events_cache: events_cache.clone(),
                     ..StateParams::default()
                 })
             },

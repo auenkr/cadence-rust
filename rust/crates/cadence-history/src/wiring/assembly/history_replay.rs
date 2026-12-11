@@ -209,9 +209,10 @@ impl Echo {
     }
 
     fn harness(&self) -> Harness {
-        Harness::build_with_config(
+        Harness::build_with_events_cache(
             |engine| engine.history_event_notifier = Arc::new(crate::engine::test_support::Nop),
             |config| config.enable_activity_local_dispatch_by_domain = Arc::new(|_| true),
+            std::env::var_os("HISTORY_REPLAY_CACHE_EVENTS").is_some(),
         )
     }
 

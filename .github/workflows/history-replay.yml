@@ -13,11 +13,15 @@ on:
         description: Sample user CPU stacks in the native replay
         type: boolean
         default: false
+      cache_events:
+        description: Enable the production shard event cache during replay
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
 concurrency:
-  group: history-replay-${{ github.ref }}
+  group: history-replay-${{ github.ref }}-${{ inputs.cache_events && 'cached' || 'uncached' }}
   cancel-in-progress: true
 jobs:
   capture:
@@ -99,6 +103,7 @@ jobs:
         run: |
           (cd rust && cargo fmt --package cadence-history)
           git diff -- rust/crates/cadence-history/src/wiring/assembly/history_replay.rs \
+            rust/crates/cadence-history/src/wiring/assembly/real_engine_harness.rs \
             rust/crates/cadence-history/src/wiring/assembly/mod.rs > out/format.patch
       - uses: actions/upload-artifact@v5
         with:
@@ -141,6 +146,11 @@ jobs:
       - name: Verify captured history, then measure two pinned workers
         run: |
           binary="$(cat "$RUNNER_TEMP/test-bin")"
+          cache_events="${{ inputs.cache_events }}"
+          echo "${cache_events:-false}" > out/cache-events.txt
+          if [[ "$cache_events" == "true" ]]; then
+            export HISTORY_REPLAY_CACHE_EVENTS=1
+          fi
           status=0
           "$binary" echo_replay_matches_captured_history --nocapture --test-threads=1 > out/verify.log 2>&1 || status=$?
           echo "$status" > out/verify.exit
@@ -162,7 +172,11 @@ jobs:
           echo "$cpus" > out/affinity.txt
           if [[ "${{ inputs.profile }}" == "true" ]]; then
             perf="$(cat "$RUNNER_TEMP/perf-bin")"
-            sudo env HISTORY_REPLAY_CPUS="$cpus" "$perf" record -F 997 -e cpu-clock:u \
+            cache_env=()
+            if [[ "$cache_events" == "true" ]]; then
+              cache_env+=(HISTORY_REPLAY_CACHE_EVENTS=1)
+            fi
+            sudo env HISTORY_REPLAY_CPUS="$cpus" "${cache_env[@]}" "$perf" record -F 997 -e cpu-clock:u \
               --call-graph fp -o "$RUNNER_TEMP/history-replay.perf" -- \
               taskset -c "$cpus" "$binary" echo_replay_cpu --ignored --nocapture --test-threads=1 \
               > out/replay.log 2>&1 || status=$?
