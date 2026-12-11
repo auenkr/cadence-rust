@@ -52,3 +52,40 @@ The prior stock transfer diagnostic [run 48647893720](https://github.com/auenkr/
 The new [hosted census 48675704788](https://github.com/auenkr/cadence-rust/actions/runs/48675704788) uses the same immutable SDK, CLI, Worker and SQLite image inputs as the prior run. It builds current Frontend and Matching and a release History with opt-in trace counters. It selects measured workflows by the exact workflow/run IDs recorded by the SDK. The main cells pass the existing `-sticky=false` argument. Separate diagnostic cells change only that argument to `true` to expose eager admission without changing activity definitions or retry options. The counts cover History-side Matching submissions and History starts. They exclude Matching partition forwarding, ordinary empty poll traffic, queue acknowledgments and unrelated workflows. CPU and timing from these traced cells measure the census workload, while the untraced stock profile above scopes CPU cost.
 
 A new execution writes its first event batch and execution creation through two commits. Each later nonempty active mutation appends its event node and applies the execution update in two separate commit boundaries on this SQLite backend. An update with buffered events can commit mutable state without an event append. These counts concern workflow mutations and their event batches. Queue-state transactions, visibility work, checkpoints and file sync syscalls have different boundaries. [New execution](../../rust/crates/cadence-history/src/wiring/assembly/engine_start.rs#L345) · [Execution updates](../../rust/crates/cadence-history/src/wiring/assembly/engine_cache.rs#L595) · [History store](../../rust/crates/cadence-persistence/src/sql_history_store.rs#L86) · [SQLite transactions](../../rust/crates/cadence-persistence/src/history_sql_sqlite.rs#L101)
+
+The run succeeded at `2e624b036586f8854ee4fccbd3c48ff7576fce38` with 2,700 SDK workflows and zero errors. Standard hosted Ubuntu ran the release build and census on an Intel Xeon 6975P-C, with all services on CPUs 0–1 and the SDK on CPUs 2–3. Frontend and Matching ran SHA-256 `d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b`, History `20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e`, Worker `f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a`, and the pinned driver `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`. The verified [artifact 16470499818](https://github.com/auenkr/cadence-rust/actions/runs/48675704788/artifacts/16470499818) matched SHA-256 `379d13d3a17579974e7ce5da584e0d9dd9a4e43ea141ea1c2dec22aa9d746929`. [Exact counts, live identities, and recovery evidence](local-activity-dispatch-20261211/census.json)
+
+| Whole operations | Fixed echo | Fixed ten activities | Sticky echo diagnostic | Sticky ten-activity diagnostic |
+| --- | ---: | ---: | ---: | ---: |
+| Successful workflows | 1,000 | 350 | 1,000 | 350 |
+| Local starts / activities | 922 / 1,000 | 1,857 / 3,500 | 995 / 1,000 | 2,169 / 3,500 |
+| `AddActivityTask` submissions | 78 | 1,643 | 5 | 1,331 |
+| `RecordActivityTaskStarted` calls reaching engine | 78 | 1,643 | 5 | 1,331 |
+| Decision completions | 2,000 | 2,610 | 2,000 | 2,536 |
+| Completion requests with `ReturnNewDecisionTask` | 0 | 0 | 2,000 | 2,536 |
+| Eager successor starts | 0 | 0 | 0 | 61 |
+| `AddDecisionTask` submissions and returned calls | 2,000 | 2,610 | 2,000 | 2,475 |
+| `RecordDecisionTaskStarted` received and returned | 2,000 | 2,610 | 2,000 | 2,475 |
+| Subsequent History update events | 9,000 | 18,330 | 9,000 | 18,108 |
+| Execution create/update commit boundaries | 6,078 | 10,713 | 6,005 | 10,192 |
+| Event append commit boundaries, including first batch | 6,078 | 10,579 | 6,005 | 10,094 |
+| Execution updates without a new event append | 0 | 134 | 0 | 98 |
+
+Fixed echo averaged 2.078 Matching submissions, 2.078 standalone start calls and 12.156 workflow commit boundaries. Fixed ten-activity averaged 12.151 Matching submissions, 12.151 standalone start calls and 60.834 workflow commit boundaries. Across all cells, the activity total reconciles to local starts plus the standalone Matching route. Decision completions reconcile to Matching starts plus eager starts. Every measured run produced the expected per-workflow route counts. Execution writes reconcile exactly to one creation per workflow, every decision completion, every standalone start, and every independent activity outcome. In the sticky ten-activity diagnostic, Rust handled 61 eligible eager starts within those completions, removing 61 Matching submissions and 61 standalone decision start calls relative to the number of decision completions in that same cell.
+
+In echo, the worker needs the activity result before a second decision can run. The SDK starts even a locally dispatched activity only after the first decision completion is acknowledged. The second decision completes the workflow. That ordering gave zero eager starts despite 2,000 requests in the sticky diagnostic. In ten activities, parallel activity outcomes can arrive while a decision is already running, which creates an eligible successor at completion. All observed eager starts in that diagnostic used the production inline path. The other activity starts correspond to ordinary SDK fallback for that cell's local admission capacity.
+
+| Diagnostic cell | Workflows/s | Stack CPU-ms/workflow | p95 / p99 ms | Peak stack MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed echo | 184.68 | 9.256 | 1,699 / 1,732 | 275.4 |
+| Fixed ten activities | 40.69 | 41.599 | 4,439 / 4,809 | 271.3 |
+| Sticky echo | 183.15 | 9.208 | 1,046 / 1,087 | 277.4 |
+| Sticky ten activities | 33.70 | 41.162 | 4,912 / 5,436 | 279.0 |
+
+The four cells ran in sequence with tracing enabled. Their timing is descriptive. Changing stickiness also changes decision history delivery, queue routing and batching, so the diagnostic rate differences cannot isolate eager dispatch. In all four cells the runner SIGKILLed the four services, reopened the same WAL database inodes and verified byte-identical completed history for a sampled run. The ext4 mount used `nobarrier`; the checks validate process-loss recovery for the sampled completed runs. The earlier interrupted-transfer evidence and timer source audit cover separate recovery conditions.
+
+## Disposition and rerun
+
+Stop at attribution. The fixed SDK already local-dispatches 92.2% of echo activities and 53.1% of ten-activity executions. Each observed fallback activity and normal decision accounted for one whole Matching submission and one standalone start. The fixed SDK disables eager requests, and the separate sticky diagnostic shows Rust exercising the existing eager path when the workload actually has an eligible successor. The measured RPCs and durable writes reconcile to existing admission and independent outcomes. This gives no high-frequency parity gap or duplicate whole operation to remove under the fixed workload.
+
+The branch retains this report and the verified count and profile reductions. The archived [census workflow](https://github.com/auenkr/cadence-rust/blob/2e624b036586f8854ee4fccbd3c48ff7576fce38/.github/workflows/local-dispatch-audit.yml) and [operation reducer](https://github.com/auenkr/cadence-rust/blob/2e624b036586f8854ee4fccbd3c48ff7576fce38/evals/benchmark/local-dispatch/measure.py) live at the hosted run's source head. After the media bundle expires, regenerate it using the [pinned media workflow](https://github.com/auenkr/cadence-rust/blob/b1a99c65a7d29914e82874ee1e85133b7677628b/.github/workflows/sqlite-media-wait.yml) and update the census workflow's download run ID while keeping its digest and tree checks.
