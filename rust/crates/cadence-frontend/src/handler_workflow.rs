@@ -211,6 +211,16 @@ pub trait WorkflowBackend: Send + Sync {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Result<Value, CadenceError>> + Send + 'a>>;
 
+    #[cfg(test)]
+    fn invoke_thrift<'a>(
+        &'a self,
+        _operation: WorkflowOperation,
+        _request: &'a Value,
+        _target_cluster: Option<&str>,
+    ) -> Option<ThriftFuture<'a>> {
+        None
+    }
+
     /// Forward a call to a selected Frontend cluster. Backends that do not
     /// support cross-cluster calls retain local behavior; production clients
     /// should attach Go's autoforwarding cluster header here.
@@ -324,7 +334,31 @@ pub trait ArchivedHistoryReader: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<Option<Value>, CadenceError>> + Send + 'a>>;
 }
 
-pub type WorkflowNext<'a> = Box<dyn FnMut(Option<String>) -> WorkflowFuture<'a> + Send + 'a>;
+pub enum WorkflowReply {
+    Json(Value),
+    #[cfg(test)]
+    Thrift(Box<dyn cadence_thrift::value::ToThrift + Send>),
+}
+
+impl WorkflowReply {
+    pub(crate) fn into_json(self) -> Value {
+        match self {
+            Self::Json(value) => value,
+            #[cfg(test)]
+            Self::Thrift(_) => unreachable!("a JSON caller cannot request a typed Thrift reply"),
+        }
+    }
+}
+
+pub type WorkflowReplyFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<WorkflowReply, CadenceError>> + Send + 'a>>;
+
+#[cfg(test)]
+pub type ThriftFuture<'a> = Pin<
+    Box<dyn Future<Output = Result<Box<dyn cadence_thrift::value::ToThrift + Send>, CadenceError>> + Send + 'a>,
+>;
+
+pub type WorkflowNext<'a> = Box<dyn FnMut(Option<String>) -> WorkflowReplyFuture<'a> + Send + 'a>;
 
 /// Outer cluster-redirection decorator. It can invoke `next` on the selected
 /// cluster and retry once on the active cluster after DomainNotActive, while
@@ -335,7 +369,7 @@ pub trait RequestRedirector: Send + Sync {
         operation: WorkflowOperation,
         request: &'a Value,
         next: WorkflowNext<'a>,
-    ) -> WorkflowFuture<'a>;
+    ) -> WorkflowReplyFuture<'a>;
 
     /// Like `invoke`, with the caller's inbound headers (lower-cased names) so
     /// the redirector can read Go's `cadence-client-feature-flags`
@@ -346,7 +380,7 @@ pub trait RequestRedirector: Send + Sync {
         request: &'a Value,
         headers: &'a std::collections::HashMap<String, String>,
         next: WorkflowNext<'a>,
-    ) -> WorkflowFuture<'a> {
+    ) -> WorkflowReplyFuture<'a> {
         let _ = headers;
         self.invoke(operation, request, next)
     }
@@ -987,8 +1021,9 @@ impl<B: WorkflowBackend> Handler<B> {
                 "unknown workflow operation: {operation}"
             )))
         })?;
-        self.dispatch_operation_with(operation, request, caller, None, true)
+        self.dispatch_operation_with(operation, request, caller, None, true, false)
             .await
+            .map(WorkflowReply::into_json)
     }
 
     pub async fn dispatch(&self, operation: &str, request: Value) -> Result<Value, CadenceError> {
@@ -1002,6 +1037,18 @@ impl<B: WorkflowBackend> Handler<B> {
         request: Value,
         caller: &'a CallerMetadata,
     ) -> Result<Value, CadenceError> {
+        self.dispatch_reply_with_metadata(operation, request, caller, false)
+            .await
+            .map(WorkflowReply::into_json)
+    }
+
+    pub(crate) async fn dispatch_reply_with_metadata(
+        &self,
+        operation: &str,
+        request: Value,
+        caller: &CallerMetadata,
+        thrift: bool,
+    ) -> Result<WorkflowReply, CadenceError> {
         let operation = WorkflowOperation::from_name(operation).ok_or_else(|| {
             CadenceError::BadRequest(BadRequestError::new(format!(
                 "unknown workflow operation: {operation}"
@@ -1019,7 +1066,7 @@ impl<B: WorkflowBackend> Handler<B> {
             // The redirector reads the request by reference; only the
             // dispatch continuation needs an owned copy.
             let next = |target_cluster| {
-                self.dispatch_metered(operation, request.clone(), caller, target_cluster)
+                self.dispatch_metered(operation, request.clone(), caller, target_cluster, thrift)
             };
             return redirector
                 .invoke_with_headers(
@@ -1030,7 +1077,7 @@ impl<B: WorkflowBackend> Handler<B> {
                 )
                 .await;
         }
-        self.dispatch_metered(operation, request, caller, None)
+        self.dispatch_metered(operation, request, caller, None, thrift)
             .await
     }
 
@@ -1040,7 +1087,8 @@ impl<B: WorkflowBackend> Handler<B> {
         request: Value,
         caller: &'a CallerMetadata,
         target_cluster: Option<String>,
-    ) -> WorkflowFuture<'a> {
+        thrift: bool,
+    ) -> WorkflowReplyFuture<'a> {
         Box::pin(async move {
             let start = std::time::Instant::now();
             let mut tags = crate::wrappers::metered::request_tags(operation.name(), &request);
@@ -1049,7 +1097,7 @@ impl<B: WorkflowBackend> Handler<B> {
             self.metrics
                 .increment_requests_tagged(operation.name(), &tags);
             let result = self
-                .dispatch_operation(operation, request, caller, target_cluster)
+                .dispatch_operation_with(operation, request, caller, target_cluster, false, thrift)
                 .await;
             let elapsed = start.elapsed();
             self.metrics
@@ -1151,17 +1199,6 @@ impl<B: WorkflowBackend> Handler<B> {
         }
     }
 
-    async fn dispatch_operation(
-        &self,
-        operation: WorkflowOperation,
-        request: Value,
-        caller: &CallerMetadata,
-        target_cluster: Option<String>,
-    ) -> Result<Value, CadenceError> {
-        self.dispatch_operation_with(operation, request, caller, target_cluster, false)
-            .await
-    }
-
     async fn dispatch_operation_with(
         &self,
         operation: WorkflowOperation,
@@ -1169,7 +1206,8 @@ impl<B: WorkflowBackend> Handler<B> {
         caller: &CallerMetadata,
         target_cluster: Option<String>,
         inner: bool,
-    ) -> Result<Value, CadenceError> {
+        _thrift: bool,
+    ) -> Result<WorkflowReply, CadenceError> {
         if !inner {
             validate_ratelimit_wrapper_request(operation, &request)?;
         }
@@ -1203,20 +1241,20 @@ impl<B: WorkflowBackend> Handler<B> {
         }
         if operation == WorkflowOperation::Health {
             let status = HealthStatus::from_byte(self.health_status.load(Ordering::Acquire));
-            return Ok(serde_json::json!({
+            return Ok(WorkflowReply::Json(serde_json::json!({
                 "ok": status == HealthStatus::Ok,
                 "msg": status.message()
-            }));
+            })));
         }
         // Go's GetClusterInfo is a local constant response and remains
         // available while the handler drains; it does not call History.
         if operation == WorkflowOperation::GetClusterInfo {
-            return Ok(serde_json::json!({
+            return Ok(WorkflowReply::Json(serde_json::json!({
                 "supportedClientVersions": {
                     "goSdk": "1.7.0",
                     "javaSdk": "1.5.0"
                 }
-            }));
+            })));
         }
         if operation == WorkflowOperation::GetSearchAttributes {
             if let Some(provider) = &self.search_attributes {
@@ -1224,6 +1262,7 @@ impl<B: WorkflowBackend> Handler<B> {
                     keys: Some(provider.valid_search_attributes()),
                 };
                 return serde_json::to_value(response)
+                    .map(WorkflowReply::Json)
                     .map_err(|error| CadenceError::Unknown(error.to_string()));
             }
         }
@@ -1234,7 +1273,9 @@ impl<B: WorkflowBackend> Handler<B> {
                 handler: self,
                 caller,
             };
-            return crate::handler_batch::run(&env, operation.name(), request).await;
+            return crate::handler_batch::run(&env, operation.name(), request)
+                .await
+                .map(WorkflowReply::Json);
         }
         if matches!(
             operation,
@@ -1261,7 +1302,7 @@ impl<B: WorkflowBackend> Handler<B> {
                     .transpose()?
                     .unwrap_or_default();
                 if let Some(response) = reader.get_if_archived(domain_id, request.clone()).await? {
-                    return Ok(response);
+                    return Ok(WorkflowReply::Json(response));
                 }
                 let typed: cadence_api::service_types::GetWorkflowExecutionHistoryRequest =
                     serde_json::from_value(request.clone()).map_err(|error| {
@@ -1290,7 +1331,7 @@ impl<B: WorkflowBackend> Handler<B> {
                 });
                 let mut response = reader.list_archived(archive_request).await?;
                 normalize_archived_execution_times(&mut response);
-                return Ok(response);
+                return Ok(WorkflowReply::Json(response));
             }
         }
         if matches!(
@@ -1384,7 +1425,8 @@ impl<B: WorkflowBackend> Handler<B> {
         if operation == WorkflowOperation::DiagnoseWorkflowExecution {
             return self
                 .diagnose_workflow_execution(request, caller, target_cluster)
-                .await;
+                .await
+                .map(WorkflowReply::Json);
         }
         if operation == WorkflowOperation::SignalWithStartWorkflowExecutionAsync
             && request
@@ -1417,7 +1459,7 @@ impl<B: WorkflowBackend> Handler<B> {
                     )))
                 })?;
                 publisher.publish(message).await?;
-                return Ok(serde_json::json!({}));
+                return Ok(WorkflowReply::Json(serde_json::json!({})));
             }
         }
         // Go: isRawHistoryEnabled = SendRawWorkflowHistory(domain) && client supports it.
@@ -1483,7 +1525,7 @@ impl<B: WorkflowBackend> Handler<B> {
                 .await
                 .unwrap_or(true);
             if !healthy {
-                return Ok(serde_json::json!({}));
+                return Ok(WorkflowReply::Json(serde_json::json!({})));
             }
         }
         if poll_domain.is_some()
@@ -1493,20 +1535,21 @@ impl<B: WorkflowBackend> Handler<B> {
         {
             // Go returns an empty poll result if its isolation wait exhausted
             // the long-poll budget.
-            return Ok(serde_json::json!({}));
+            return Ok(WorkflowReply::Json(serde_json::json!({})));
         }
         if let Some(remote) =
             self.backend
                 .invoke_remote_public(operation, &request, target_cluster.as_deref())
         {
-            return remote.await;
+            return remote.await.map(WorkflowReply::Json);
         }
         let public_request = request.clone();
         let request = self.prepare_backend_request(operation, request, caller)?;
         if operation == WorkflowOperation::RestartWorkflowExecution {
             return self
                 .restart_workflow_execution(request, target_cluster, caller)
-                .await;
+                .await
+                .map(WorkflowReply::Json);
         }
         self.check_respond_identity(operation, &public_request)?;
         let (backend_operation, request, heartbeat_overflow) =
@@ -1525,6 +1568,19 @@ impl<B: WorkflowBackend> Handler<B> {
         } else {
             None
         };
+        #[cfg(test)]
+        if _thrift {
+            if let Some(reply) =
+                self.backend
+                    .invoke_thrift(backend_operation, &request, target_cluster.as_deref())
+            {
+                let result = reply.await;
+                if let Some(guard) = poll_guard {
+                    guard.disarm();
+                }
+                return result.map(WorkflowReply::Thrift);
+            }
+        }
         let result = self
             .backend
             .invoke_on_cluster(backend_operation, request, target_cluster)
@@ -1534,13 +1590,13 @@ impl<B: WorkflowBackend> Handler<B> {
         }
         if heartbeat_overflow {
             result?;
-            return Ok(serde_json::json!({"cancelRequested": true}));
+            return Ok(WorkflowReply::Json(serde_json::json!({"cancelRequested": true})));
         }
         let response = result?;
         match operation {
-            WorkflowOperation::PollForActivityTask => Ok(shape_activity_poll_response(response)),
-            WorkflowOperation::PollForDecisionTask => Ok(shape_decision_poll_response(response)),
-            _ => Ok(response),
+            WorkflowOperation::PollForActivityTask => Ok(WorkflowReply::Json(shape_activity_poll_response(response))),
+            WorkflowOperation::PollForDecisionTask => Ok(WorkflowReply::Json(shape_decision_poll_response(response))),
+            _ => Ok(WorkflowReply::Json(response)),
         }
     }
 
@@ -3459,7 +3515,7 @@ mod tests {
             _: WorkflowOperation,
             _: &'a Value,
             mut next: WorkflowNext<'a>,
-        ) -> WorkflowFuture<'a> {
+        ) -> WorkflowReplyFuture<'a> {
             let target = self.0.to_owned();
             Box::pin(async move { next(Some(target)).await })
         }

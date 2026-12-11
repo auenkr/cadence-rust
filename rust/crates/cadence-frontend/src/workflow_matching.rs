@@ -2,6 +2,8 @@
 //! `WorkflowBackend` (Go `WorkflowHandler` poll/respond/history paths).
 #![allow(clippy::result_large_err)]
 
+use serde::Deserialize;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -726,6 +728,20 @@ impl ProductionBackend {
         &self,
         request: &serde_json::Value,
     ) -> Result<serde_json::Value, CadenceError> {
+        let response = self.poll_decision_typed(request).await?;
+        if response.workflow_execution.is_none() {
+            return Ok(match response.auto_config_hint {
+                Some(hint) => serde_json::json!({ "autoConfigHint": to_json(&hint)? }),
+                None => serde_json::json!({}),
+            });
+        }
+        to_json(&response)
+    }
+
+    pub(crate) async fn poll_decision_typed(
+        &self,
+        request: &serde_json::Value,
+    ) -> Result<tk::PollForDecisionTaskResponse, CadenceError> {
         let mut poll: tk::PollForDecisionTaskRequest = typed(request, "pollRequest")?;
         let root = poll.task_list.clone();
         let partition = self.pick_read_partition(
@@ -764,16 +780,13 @@ impl ProductionBackend {
             let hint = reply
                 .opt_struct::<ty::AutoConfigHint>(170)
                 .map_err(|e| thrift_err("Matching PollForDecisionTask response", e))?;
-            return Ok(match hint {
-                Some(h) => serde_json::json!({ "autoConfigHint": to_json(&h)? }),
-                None => serde_json::json!({}),
+            return Ok(tk::PollForDecisionTaskResponse {
+                auto_config_hint: hint,
+                ..Default::default()
             });
         };
-        let response = self
-            .decision_response(&str_field(request, "domainUUID"), task)
-            .await;
-        let response = response?;
-        to_json(&response)
+        self.decision_response(&str_field(request, "domainUUID"), task)
+            .await
     }
 
     pub(crate) async fn poll_activity(
@@ -822,6 +835,13 @@ impl ProductionBackend {
         &self,
         request: &serde_json::Value,
     ) -> Result<serde_json::Value, CadenceError> {
+        to_json(&self.respond_decision_completed_typed(request).await?)
+    }
+
+    pub(crate) async fn respond_decision_completed_typed(
+        &self,
+        request: &serde_json::Value,
+    ) -> Result<tk::RespondDecisionTaskCompletedResponse, CadenceError> {
         let complete: tk::RespondDecisionTaskCompletedRequest = typed(request, "completeRequest")?;
         let envelope = Struct {
             fields: vec![
@@ -872,7 +892,7 @@ impl ProductionBackend {
                     Some(self.decision_response(&token.domain_id, task).await?);
             }
         }
-        to_json(&response)
+        Ok(response)
     }
 
     pub(crate) async fn respond_query_completed(
@@ -1126,11 +1146,18 @@ impl ProductionBackend {
         &self,
         request: serde_json::Value,
     ) -> Result<serde_json::Value, CadenceError> {
+        to_json(&self.get_workflow_execution_history_typed(&request).await?)
+    }
+
+    pub(crate) async fn get_workflow_execution_history_typed(
+        &self,
+        request: &serde_json::Value,
+    ) -> Result<st::GetWorkflowExecutionHistoryResponse, CadenceError> {
         let raw_enabled = request
             .get("__rawHistory")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        let req: st::GetWorkflowExecutionHistoryRequest = serde_json::from_value(request)
+        let req = st::GetWorkflowExecutionHistoryRequest::deserialize(request)
             .map_err(|e| bad_request(format!("invalid request: {e}")))?;
         let domain_id = self.domain_id(&req.domain)?;
         let access = self.access()?;
@@ -1284,7 +1311,7 @@ impl ProductionBackend {
         let next_page_token = serialize_history_token(token_out.as_ref())
             .map_err(|e| internal(e.to_string()))?
             .unwrap_or_default();
-        to_json(&st::GetWorkflowExecutionHistoryResponse {
+        Ok(st::GetWorkflowExecutionHistoryResponse {
             history: Some(history),
             raw_history,
             next_page_token,

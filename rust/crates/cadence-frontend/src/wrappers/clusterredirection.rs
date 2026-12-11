@@ -451,7 +451,7 @@ where
         operation: crate::handler_workflow::WorkflowOperation,
         request: &'a serde_json::Value,
         next: crate::handler_workflow::WorkflowNext<'a>,
-    ) -> crate::handler_workflow::WorkflowFuture<'a> {
+    ) -> crate::handler_workflow::WorkflowReplyFuture<'a> {
         Box::pin(async move { self.route(operation.name(), request, None, next).await })
     }
 
@@ -461,7 +461,7 @@ where
         request: &'a serde_json::Value,
         headers: &'a std::collections::HashMap<String, String>,
         next: crate::handler_workflow::WorkflowNext<'a>,
-    ) -> crate::handler_workflow::WorkflowFuture<'a> {
+    ) -> crate::handler_workflow::WorkflowReplyFuture<'a> {
         Box::pin(async move {
             self.route(
                 operation.name(),

@@ -40,4 +40,5 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 
 [dev-dependencies]
+cadence-service-core = { path = "../cadence-service-core", features = ["frontend-dispatch-fixture"] }
 tokio = { version = "1", features = ["full", "test-util"] }

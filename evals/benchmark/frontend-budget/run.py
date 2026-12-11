@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pair the public TChannel and internal gRPC envelopes on one hosted runner."""
+"""Compare JSON and typed Frontend replies over the same inline peers."""
 import contextlib
 import json
 import os
@@ -15,8 +15,8 @@ FIXTURE = ROOT / "rust/crates/cadence-frontend/tests/fixtures/echo-history.json"
 COUNT = 20_000
 CONCURRENCY = 128
 EXPECTED = COUNT // 1000 * 7078
-ARMS = [("dispatch", "direct"), ("socket", "direct"),
-        ("dispatch", "grpc"), ("socket", "grpc")]
+ARMS = [("socket", "control"), ("socket", "typed"),
+        ("dispatch", "control"), ("dispatch", "typed")]
 
 
 def chosen_cpus():
@@ -165,9 +165,11 @@ def verify_socket(binary, sdk, server, root, clients, peer):
     (root / "cancellation-policy.json").write_text(json.dumps({"pending": pending, "done": done}))
 
 
-def measure(binary, sdk, plan, root, ingress, peer, servers, clients, verify):
+def measure(binary, sdk, plan, root, ingress, handler, servers, clients, verify):
     root.mkdir()
+    peer = "direct"
     extra = dict(FRONTEND_BUDGET_OUT=str(root), FRONTEND_BUDGET_PEER=peer,
+                 FRONTEND_BUDGET_HANDLER=handler,
                  FRONTEND_BUDGET_COUNT=str(COUNT), FRONTEND_BUDGET_CONCURRENCY=str(CONCURRENCY))
     if ingress == "dispatch":
         with child(servers, test_args(binary, "frontend_budget_dispatch"), root / "server.log", **extra) as process:
@@ -192,7 +194,7 @@ def measure(binary, sdk, plan, root, ingress, peer, servers, clients, verify):
     assert calls == EXPECTED, calls
     for log in root.glob("*.log"):
         assert "panicked at" not in log.read_text(), log
-    return {"ingress": ingress, "peer": peer, "calls": calls, "echoes": COUNT,
+    return {"ingress": ingress, "peer": peer, "handler": handler, "calls": calls, "echoes": COUNT,
             "start": start, "end": end, **cpu_result(start, end)}
 
 
@@ -212,31 +214,34 @@ def main(binary, sdk, root):
     subprocess.run(pin(clients, *test_args(binary, "frontend_budget_export_plan")), check=True,
                    env=os.environ | {"FRONTEND_BUDGET_PLAN": str(plan)})
     cells = []
-    for repeat, order in enumerate(([0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1])):
+    for repeat, order in enumerate(([0, 1, 2, 3], [3, 2, 1, 0], [2, 3, 1, 0], [1, 0, 3, 2])):
         for position in order:
-            ingress, peer = ARMS[position]
-            label = f"{repeat}-{ingress}-{peer}"
+            ingress, handler = ARMS[position]
+            label = f"{repeat}-{ingress}-{handler}"
             print(label, flush=True)
-            row = measure(binary, sdk, plan, root / label, ingress, peer, servers, clients, repeat == 0)
+            row = measure(binary, sdk, plan, root / label, ingress, handler,
+                          servers, clients, repeat == 0)
             cells.append(dict(row, repeat=repeat))
             (root / "cells.json").write_text(json.dumps(cells, indent=2))
     medians = {
-        f"{ingress}-{peer}": statistics.median(
-            r["cpu_ms_per_echo"] for r in cells if (r["ingress"], r["peer"]) == (ingress, peer)
+        f"{ingress}-{handler}": statistics.median(
+            r["cpu_ms_per_echo"] for r in cells if (r["ingress"], r["handler"]) == (ingress, handler)
         )
-        for ingress, peer in ARMS
+        for ingress, handler in ARMS
     }
     deltas = []
     for repeat in range(4):
-        a, b, c, d = [next(r["cpu_ms_per_echo"] for r in cells if
-                           (r["repeat"], r["ingress"], r["peer"]) == (repeat, ingress, peer))
-                      for ingress, peer in ARMS]
-        deltas.append({"public_direct_peer": b - a, "public_grpc_peer": d - c,
-                       "peer_dispatch_ingress": c - a, "peer_socket_ingress": d - b,
-                       "interaction": (d - c) - (b - a)})
+        socket_control, socket_typed, dispatch_control, dispatch_typed = [
+            next(r["cpu_ms_per_echo"] for r in cells if (r["repeat"], r["ingress"], r["handler"])
+                 == (repeat, ingress, handler))
+            for ingress, handler in ARMS
+        ]
+        deltas.append({"socket_saved": socket_control - socket_typed,
+                       "dispatch_saved": dispatch_control - dispatch_typed})
     (root / "summary.json").write_text(json.dumps({
         "server_cpus": servers, "driver_cpus": clients, "concurrency": CONCURRENCY,
         "target_cpu_ms_per_echo": 2000 / 3899, "durable": False,
+        "peer": "direct",
         "reference_counts_per_thousand": {"local": 922, "matching": 78, "public_and_peer_calls": 7078},
         "median_cpu_ms_per_echo": medians,
         "paired_delta_cpu_ms_per_echo": deltas,

@@ -788,6 +788,36 @@ impl WorkflowBackend for ProductionBackend {
     ) -> BackendFuture<'a> {
         Box::pin(self.dispatch(operation, request))
     }
+
+    #[cfg(test)]
+    fn invoke_thrift<'a>(
+        &'a self,
+        operation: WorkflowOperation,
+        request: &'a serde_json::Value,
+        _: Option<&str>,
+    ) -> Option<crate::handler_workflow::ThriftFuture<'a>> {
+        use WorkflowOperation as Op;
+        if !matches!(
+            operation,
+            Op::PollForDecisionTask | Op::RespondDecisionTaskCompleted | Op::GetWorkflowExecutionHistory
+        ) {
+            return None;
+        }
+        Some(Box::pin(async move {
+            let response: Box<dyn ToThrift + Send> = match operation {
+                Op::PollForDecisionTask => Box::new(self.poll_decision_typed(request).await?),
+                Op::RespondDecisionTaskCompleted => {
+                    Box::new(self.respond_decision_completed_typed(request).await?)
+                }
+                Op::GetWorkflowExecutionHistory => {
+                    Box::new(self.get_workflow_execution_history_typed(request).await?)
+                }
+                _ => unreachable!(),
+            };
+            Ok(response)
+        }))
+    }
+
 }
 
 /// `WorkflowApi` installed into the shared transports: the ported Go
@@ -887,14 +917,14 @@ impl std::fmt::Debug for HandlerApi {
 }
 
 impl HandlerApi {
-    fn call_with<'a>(
-        &'a self,
-        operation: &'a str,
+    async fn call_reply(
+        &self,
+        operation: &str,
         request: serde_json::Value,
         ctx: cadence_service_core::workflow_api::CallerContext,
         inner: bool,
-    ) -> cadence_service_core::workflow_api::ApiFuture<'a> {
-        Box::pin(async move {
+        thrift: bool,
+    ) -> Result<crate::handler_workflow::WorkflowReply, CadenceError> {
             let (isolation_group, partition_config) =
                 crate::production_hooks::context_from_headers(&ctx.headers)?;
             let caller = crate::handler_workflow::CallerMetadata {
@@ -923,9 +953,10 @@ impl HandlerApi {
                                 self.handler
                                     .dispatch_inner_with_metadata(operation, request, &caller)
                                     .await
+                                    .map(crate::handler_workflow::WorkflowReply::Json)
                             } else {
                                 self.handler
-                                    .dispatch_with_metadata(operation, request, &caller)
+                                    .dispatch_reply_with_metadata(operation, request, &caller, thrift)
                                     .await
                             }
                         },
@@ -933,7 +964,6 @@ impl HandlerApi {
                 ),
             )
             .await
-        })
     }
 }
 
@@ -1020,7 +1050,11 @@ impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
         request: serde_json::Value,
         ctx: cadence_service_core::workflow_api::CallerContext,
     ) -> cadence_service_core::workflow_api::ApiFuture<'a> {
-        self.call_with(operation, request, ctx, false)
+        Box::pin(async move {
+            self.call_reply(operation, request, ctx, false, false)
+                .await
+                .map(crate::handler_workflow::WorkflowReply::into_json)
+        })
     }
 
     fn call_inner<'a>(
@@ -1029,7 +1063,40 @@ impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
         request: serde_json::Value,
         ctx: cadence_service_core::workflow_api::CallerContext,
     ) -> cadence_service_core::workflow_api::ApiFuture<'a> {
-        self.call_with(operation, request, ctx, true)
+        Box::pin(async move {
+            self.call_reply(operation, request, ctx, true, false)
+                .await
+                .map(crate::handler_workflow::WorkflowReply::into_json)
+        })
+    }
+
+    #[cfg(test)]
+    fn fixture_uses_typed_reply(
+        &self,
+        operation: &str,
+        _: &cadence_service_core::workflow_api::CallerContext,
+    ) -> bool {
+        crate::frontend_budget::uses_typed_reply(operation)
+    }
+
+    #[cfg(test)]
+    fn fixture_thrift_response<'a>(
+        &'a self,
+        operation: &'a str,
+        request: serde_json::Value,
+        ctx: cadence_service_core::workflow_api::CallerContext,
+    ) -> cadence_service_core::workflow_api::FixtureThriftFuture<'a> {
+        use cadence_service_core::workflow_api::FixtureReply;
+        use crate::handler_workflow::WorkflowReply;
+
+        Box::pin(async move {
+            self.call_reply(operation, request, ctx, false, true)
+                .await
+                .map(|reply| match reply {
+                    WorkflowReply::Json(value) => FixtureReply::Json(value),
+                    WorkflowReply::Thrift(value) => FixtureReply::Typed(value),
+                })
+        })
     }
 
     fn redirect<'a>(

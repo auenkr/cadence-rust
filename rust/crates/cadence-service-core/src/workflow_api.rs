@@ -35,6 +35,16 @@ pub struct CallerContext {
 pub type ApiFuture<'a> =
     Pin<Box<dyn Future<Output = Result<serde_json::Value, CadenceError>> + Send + 'a>>;
 
+#[cfg(feature = "frontend-dispatch-fixture")]
+pub enum FixtureReply {
+    Json(serde_json::Value),
+    Typed(Box<dyn ToThrift + Send>),
+}
+
+#[cfg(feature = "frontend-dispatch-fixture")]
+pub type FixtureThriftFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<FixtureReply, CadenceError>> + Send + 'a>>;
+
 /// Failure of the Admin API access-control wrapper (Go
 /// `accesscontrolled.adminHandler`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,6 +239,21 @@ pub trait WorkflowApi: Send + Sync + std::fmt::Debug {
         request: serde_json::Value,
         ctx: CallerContext,
     ) -> ApiFuture<'a>;
+    #[cfg(feature = "frontend-dispatch-fixture")]
+    fn fixture_uses_typed_reply(&self, _operation: &str, _ctx: &CallerContext) -> bool {
+        false
+    }
+
+    #[cfg(feature = "frontend-dispatch-fixture")]
+    fn fixture_thrift_response<'a>(
+        &'a self,
+        operation: &'a str,
+        request: serde_json::Value,
+        ctx: CallerContext,
+    ) -> FixtureThriftFuture<'a> {
+        Box::pin(async move { self.call(operation, request, ctx).await.map(FixtureReply::Json) })
+    }
+
     /// Go's inner `WorkflowHandler` call used for nested operations (schedule
     /// scheduler-workflow start/signal/query/visibility reads, DeleteDomain
     /// execution check): skips the outer authorization, redirection, rate
@@ -379,9 +404,13 @@ fn decode_none(_: &Struct) -> Result<serde_json::Value, String> {
 
 fn encode_resp<T: DeserializeOwned + ToThrift>(v: serde_json::Value) -> Result<Struct, String> {
     let typed: T = serde_json::from_value(v).map_err(|e| e.to_string())?;
-    Ok(Struct {
-        fields: vec![(0, Value::Struct(typed.to_thrift()))],
-    })
+    Ok(thrift_success(&typed))
+}
+
+fn thrift_success(response: &(impl ToThrift + ?Sized)) -> Struct {
+    Struct {
+        fields: vec![(0, Value::Struct(response.to_thrift()))],
+    }
 }
 
 fn encode_void(_: serde_json::Value) -> Result<Struct, String> {
@@ -813,6 +842,14 @@ pub async fn dispatch_thrift(
     };
     let def = find_method(method).ok_or_else(|| format!("unknown method {method}"))?;
     let request = (codec.decode)(args)?;
+    #[cfg(feature = "frontend-dispatch-fixture")]
+    if !redirected && api.fixture_uses_typed_reply(method, &ctx) {
+        return match api.fixture_thrift_response(method, request, ctx).await {
+            Ok(FixtureReply::Typed(response)) => Ok(Some((thrift_success(&*response), None))),
+            Ok(FixtureReply::Json(response)) => Ok(Some(((codec.encode)(response)?, None))),
+            Err(error) => encode_call_error(def, error).map(Some),
+        };
+    }
     let result = if redirected {
         match api.redirect(name, &request, &ctx).await {
             Ok(None) => return Ok(None),

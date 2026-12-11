@@ -879,6 +879,19 @@ impl<B: WorkflowBackend> WorkflowBackend for ForwardingBackend<B> {
         })
     }
 
+    #[cfg(test)]
+    fn invoke_thrift<'a>(
+        &'a self,
+        operation: WorkflowOperation,
+        request: &'a Value,
+        target_cluster: Option<&str>,
+    ) -> Option<crate::handler_workflow::ThriftFuture<'a>> {
+        if target_cluster.is_some_and(|cluster| cluster != self.current_cluster) {
+            return None;
+        }
+        self.inner.invoke_thrift(operation, request, None)
+    }
+
     fn invoke_remote_public<'a>(
         &'a self,
         operation: WorkflowOperation,

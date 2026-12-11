@@ -1,4 +1,4 @@
-name: Frontend CPU budget
+name: Frontend typed reply budget
 on:
   workflow_dispatch:
     inputs:
@@ -55,7 +55,8 @@ jobs:
           (cd rust && rustc -vV) > out/rustc.txt
           (cd rust && cargo fmt -p cadence-frontend)
           gofmt -w evals/benchmark/frontend-budget/sdk.go
-          git diff -- rust/crates/cadence-frontend evals/benchmark/frontend-budget/sdk.go > out/format.patch
+          (cd rust && cargo fmt -p cadence-service-core)
+          git diff -- rust/crates/cadence-frontend rust/crates/cadence-service-core evals/benchmark/frontend-budget/sdk.go > out/format.patch
           (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/frontend-sdk" ../../benchmark/frontend-budget/sdk.go)
           sha256sum "$RUNNER_TEMP/frontend-sdk" > out/sdk-fixture-binary.sha256
       - name: Compile the optimized diagnostic

@@ -689,6 +689,14 @@ async fn serve_peer(fixture: Arc<Fixture>) {
         .unwrap();
 }
 
+pub(crate) fn uses_typed_reply(operation: &str) -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    matches!(
+        operation,
+        "PollForDecisionTask" | "RespondDecisionTaskCompleted" | "GetWorkflowExecutionHistory"
+    ) && *ENABLED.get_or_init(|| std::env::var("FRONTEND_BUDGET_HANDLER").as_deref() == Ok("typed"))
+}
+
 fn frontend(store: CapturedStore) -> AppState {
     use cadence_service_core::config::{Config, RpcConfig, ServiceConfig};
 
