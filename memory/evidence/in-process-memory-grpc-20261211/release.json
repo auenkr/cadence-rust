@@ -1,0 +1,1103 @@
+{
+  "artifacts": [
+    {
+      "digest": "sha256:74922d93ff2c394e12a2cdd2176f0c96b9c155434bf906f8b126004ab647a31c",
+      "id": 16482966620,
+      "name": "memory-transport-echo-false",
+      "size_in_bytes": 1867499
+    },
+    {
+      "digest": "sha256:9ca401c6e4da25cee0e8cf52e4151221468d2cfa40dcf7e249a7e6f5d1372c44",
+      "id": 16482359068,
+      "name": "memory-transport-activities-true",
+      "size_in_bytes": 571759
+    },
+    {
+      "digest": "sha256:5819035913ac5f48457cc59c273d61612018ab4dfcb7e8842450079b31506a5f",
+      "id": 16481837921,
+      "name": "memory-transport-build-evidence",
+      "size_in_bytes": 10631
+    },
+    {
+      "digest": "sha256:dc22f7e51f792396e81fe69d8ae89499baade787f80524da9bd1fc3b80f01224",
+      "id": 16481389276,
+      "name": "memory-transport-activities-false",
+      "size_in_bytes": 544559
+    },
+    {
+      "digest": "sha256:ad61cbcca7ebc1ec1dd285c40994ec9922f91b5de00244d58cf18436ac865853",
+      "id": 16481234012,
+      "name": "memory-transport-binaries",
+      "size_in_bytes": 141970337
+    },
+    {
+      "digest": "sha256:ee3c4133b99e047ab4ab46e568d9888cc4c53b08f269b5ad8b6636f1a43ec9b6",
+      "id": 16480799934,
+      "name": "memory-transport-echo-true",
+      "size_in_bytes": 1830837
+    }
+  ],
+  "binary_tar_sha256": "fb348a61c32847af2c3cc25b6a9c7ede2fa02ef959b4992ef680e43d292ae615",
+  "executables": {
+    "cadence-cli": "411d3ea7c0f035bfbb22a1d8f153bfa2e861d8429c0f6d83888787bed5bc95fb",
+    "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+    "cadence-sql-tool": "72dfa71a39c3ccccf1f621b85d5e395eb0232b2892e3f16f16ab923115300aef",
+    "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+    "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+  },
+  "go_source": "1942827eba428917911824b8b701d0ff9861fb73",
+  "run": 48697836811,
+  "rust_tree": "00dba386df9ede7f0a9fa74ad4c73e0d9a399484",
+  "source": "843c816ddee849e88898ac3bd8de1f9688aaa117",
+  "workloads": {
+    "activities": {
+      "best_memory_workflows_per_second": 40.431358381430854,
+      "best_rate_cell_cpu_ms": 34.917292,
+      "median_percent_change": {
+        "full_workflows_per_second": 16.44792699288873,
+        "middle_half_workflows_per_second": 21.568941273257614,
+        "p95_ms": -14.988513072952877,
+        "p99_ms": -12.025851348380728,
+        "stack_cpu_ms_per_success": -8.616203161950459,
+        "stack_system_cpu_ms_per_success": -23.366671928541933
+      },
+      "runners": [
+        {
+          "artifact": "memory-transport-activities-false",
+          "cells": {
+            "1-tcp": {
+              "context_switches_per_success": 507.3666666666667,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8548501 wal 0.1",
+                "cadence_visibility.db 66305 8548502 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 31.171608748629282,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 25275591680.0,
+              "middle_half_workflows_per_second": 29.67289587105721,
+              "migrations_per_success": 108.33533333333334,
+              "p95_ms": 6825.62389,
+              "p99_ms": 7804.884806,
+              "peak_memory_mib": 396.0625,
+              "peak_tokio_threads": 103,
+              "perf_cgroup_counts": true,
+              "runnable_average": 2.186046511627907,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 18404311,
+                "usage_usec": 57687751,
+                "user_usec": 39283440
+              },
+              "stack_cpu_ms_per_success": 38.458500666666666,
+              "stack_system_cpu_ms_per_success": 12.269540666666668,
+              "successful": 1500,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:51694->127.0.0.1:7834": 83822,
+                    "127.0.0.1:51704->127.0.0.1:7834": 22887,
+                    "127.0.0.1:51706->127.0.0.1:7834": 15004,
+                    "127.0.0.1:51710->127.0.0.1:7834": 10174,
+                    "127.0.0.1:51724->127.0.0.1:7834": 6075
+                  },
+                  "7835": {
+                    "127.0.0.1:57662->127.0.0.1:7835": 53751,
+                    "127.0.0.1:57676->127.0.0.1:7835": 28357
+                  }
+                }
+              }
+            },
+            "2-memory": {
+              "context_switches_per_success": 502.038,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8548605 wal 0.1",
+                "cadence_visibility.db 66305 8548606 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 38.95883581964692,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 19350778368.0,
+              "middle_half_workflows_per_second": 38.758130848124445,
+              "migrations_per_success": 111.25666666666666,
+              "p95_ms": 5490.364391,
+              "p99_ms": 6274.170356,
+              "peak_memory_mib": 418.09765625,
+              "peak_tokio_threads": 135,
+              "perf_cgroup_counts": true,
+              "runnable_average": 2.6785714285714284,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 13983667,
+                "usage_usec": 52626206,
+                "user_usec": 38642539
+              },
+              "stack_cpu_ms_per_success": 35.08413733333333,
+              "stack_system_cpu_ms_per_success": 9.322444666666666,
+              "successful": 1500,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 29471
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18237
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18237
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 18237
+                  }
+                }
+              }
+            },
+            "3-memory": {
+              "context_switches_per_success": 500.4993333333333,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8780880 wal 0.1",
+                "cadence_visibility.db 66305 8780881 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 40.431358381430854,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 18069524224.0,
+              "middle_half_workflows_per_second": 41.50635017848713,
+              "migrations_per_success": 108.75466666666667,
+              "p95_ms": 4771.591711,
+              "p99_ms": 5643.919295,
+              "peak_memory_mib": 412.0078125,
+              "peak_tokio_threads": 114,
+              "perf_cgroup_counts": true,
+              "runnable_average": 2.8384146341463414,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 13887183,
+                "usage_usec": 52375938,
+                "user_usec": 38488754
+              },
+              "stack_cpu_ms_per_success": 34.917292,
+              "stack_system_cpu_ms_per_success": 9.258122,
+              "successful": 1500,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 29344
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18272
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18272
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 18272
+                  }
+                }
+              }
+            },
+            "4-tcp": {
+              "context_switches_per_success": 492.862,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8780977 wal 0.1",
+                "cadence_visibility.db 66305 8780978 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 37.46625636276975,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 20331814912.0,
+              "middle_half_workflows_per_second": 36.88800056690187,
+              "migrations_per_success": 92.22266666666667,
+              "p95_ms": 5326.303454,
+              "p99_ms": 5906.117902,
+              "peak_memory_mib": 398.08203125,
+              "peak_tokio_threads": 103,
+              "perf_cgroup_counts": true,
+              "runnable_average": 2.815642458100559,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 17968500,
+                "usage_usec": 57215430,
+                "user_usec": 39246930
+              },
+              "stack_cpu_ms_per_success": 38.14362,
+              "stack_system_cpu_ms_per_success": 11.979,
+              "successful": 1500,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:59506->127.0.0.1:7834": 83864,
+                    "127.0.0.1:59518->127.0.0.1:7834": 22505,
+                    "127.0.0.1:59526->127.0.0.1:7834": 14668,
+                    "127.0.0.1:59532->127.0.0.1:7834": 10498,
+                    "127.0.0.1:59544->127.0.0.1:7834": 6516
+                  },
+                  "7835": {
+                    "127.0.0.1:51352->127.0.0.1:7835": 53771,
+                    "127.0.0.1:51368->127.0.0.1:7835": 28159
+                  }
+                }
+              }
+            }
+          },
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "cpu_affinity": [
+            "server=0,1",
+            "driver=2,3"
+          ],
+          "filesystem": [
+            "TARGET SOURCE         FSTYPE OPTIONS",
+            "/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+          ],
+          "pairs": [
+            {
+              "candidate": "2-memory",
+              "control": "1-tcp",
+              "percent_change": {
+                "full_workflows_per_second": 24.98179395813207,
+                "middle_half_workflows_per_second": 30.61795861296075,
+                "p95_ms": -19.562453491705647,
+                "p99_ms": -19.61226191094153,
+                "stack_cpu_ms_per_success": -8.774037663558776,
+                "stack_system_cpu_ms_per_success": -24.019611492111835
+              }
+            },
+            {
+              "candidate": "3-memory",
+              "control": "4-tcp",
+              "percent_change": {
+                "full_workflows_per_second": 7.9140600276453865,
+                "middle_half_workflows_per_second": 12.519923933554477,
+                "p95_ms": -10.414572654200105,
+                "p99_ms": -4.439440785819926,
+                "stack_cpu_ms_per_success": -8.458368660342142,
+                "stack_system_cpu_ms_per_success": -22.713732364972028
+              }
+            }
+          ],
+          "reverse": false
+        },
+        {
+          "artifact": "memory-transport-activities-true",
+          "cells": {
+            "1-memory": {
+              "context_switches_per_success": 626.4166666666666,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8548501 wal 0.1",
+                "cadence_visibility.db 66305 8548502 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 11.528428398749314,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 59189954816.0,
+              "middle_half_workflows_per_second": 12.671068973299214,
+              "migrations_per_success": 110.85733333333333,
+              "p95_ms": 17978.679656,
+              "p99_ms": 21045.992018,
+              "peak_memory_mib": 391.48828125,
+              "peak_tokio_threads": 107,
+              "perf_cgroup_counts": true,
+              "runnable_average": 0.9872013651877133,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 17441922,
+                "usage_usec": 78016091,
+                "user_usec": 60574168
+              },
+              "stack_cpu_ms_per_success": 52.010727333333335,
+              "stack_system_cpu_ms_per_success": 11.627948,
+              "successful": 1500,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 29367
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 17592
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18331
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 18452
+                  }
+                }
+              }
+            },
+            "2-tcp": {
+              "context_switches_per_success": 606.7726666666666,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8548605 wal 0.1",
+                "cadence_visibility.db 66305 8548606 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 12.727080707635386,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 58961620736.0,
+              "middle_half_workflows_per_second": 12.720138806192534,
+              "migrations_per_success": 111.07933333333334,
+              "p95_ms": 17004.735013,
+              "p99_ms": 20802.330006999997,
+              "peak_memory_mib": 411.1640625,
+              "peak_tokio_threads": 134,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.1143131604226706,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 21076431,
+                "usage_usec": 77946639,
+                "user_usec": 56870208
+              },
+              "stack_cpu_ms_per_success": 51.964425999999996,
+              "stack_system_cpu_ms_per_success": 14.050954,
+              "successful": 1500,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:43898->127.0.0.1:7834": 26835,
+                    "127.0.0.1:43908->127.0.0.1:7834": 14429,
+                    "127.0.0.1:43920->127.0.0.1:7834": 9361,
+                    "127.0.0.1:43930->127.0.0.1:7834": 4506,
+                    "127.0.0.1:50124->127.0.0.1:7834": 83590
+                  },
+                  "7835": {
+                    "127.0.0.1:34394->127.0.0.1:7835": 52415,
+                    "127.0.0.1:56224->127.0.0.1:7835": 31849
+                  }
+                }
+              }
+            },
+            "3-tcp": {
+              "context_switches_per_success": 567.9653333333333,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8780880 wal 0.1",
+                "cadence_visibility.db 66305 8780881 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 16.714356457398274,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 49627626496.0,
+              "middle_half_workflows_per_second": 15.11255026593807,
+              "migrations_per_success": 108.774,
+              "p95_ms": 12935.515178,
+              "p99_ms": 14957.761762,
+              "peak_memory_mib": 405.296875,
+              "peak_tokio_threads": 131,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.3345959595959596,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 20758537,
+                "usage_usec": 72241461,
+                "user_usec": 51482925
+              },
+              "stack_cpu_ms_per_success": 48.160973999999996,
+              "stack_system_cpu_ms_per_success": 13.839024666666667,
+              "successful": 1500,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:50726->127.0.0.1:7834": 83283,
+                    "127.0.0.1:50732->127.0.0.1:7834": 24266,
+                    "127.0.0.1:50736->127.0.0.1:7834": 14875,
+                    "127.0.0.1:50740->127.0.0.1:7834": 9409,
+                    "127.0.0.1:50742->127.0.0.1:7834": 5266
+                  },
+                  "7835": {
+                    "127.0.0.1:50840->127.0.0.1:7835": 52672,
+                    "127.0.0.1:51376->127.0.0.1:7835": 29647
+                  }
+                }
+              }
+            },
+            "4-memory": {
+              "context_switches_per_success": 540.4113333333333,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8780981 wal 0.1",
+                "cadence_visibility.db 66305 8780982 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 21.69759831438251,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 750,
+              "middle_half_elapsed_ns": 36942316032.0,
+              "middle_half_workflows_per_second": 20.301921497026296,
+              "migrations_per_success": 111.51333333333334,
+              "p95_ms": 9434.642006,
+              "p99_ms": 10700.267163999999,
+              "peak_memory_mib": 417.41015625,
+              "peak_tokio_threads": 145,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.6508972267536706,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 15641999,
+                "usage_usec": 64457715,
+                "user_usec": 48815716
+              },
+              "stack_cpu_ms_per_success": 42.97181,
+              "stack_system_cpu_ms_per_success": 10.427999333333334,
+              "successful": 1500,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 29216
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18003
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 18003
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 18035
+                  }
+                }
+              }
+            }
+          },
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "cpu_affinity": [
+            "server=0,1",
+            "driver=2,3"
+          ],
+          "filesystem": [
+            "TARGET SOURCE         FSTYPE OPTIONS",
+            "/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+          ],
+          "pairs": [
+            {
+              "candidate": "1-memory",
+              "control": "2-tcp",
+              "percent_change": {
+                "full_workflows_per_second": -9.418124520629156,
+                "middle_half_workflows_per_second": -0.38576491688464554,
+                "p95_ms": 5.727490856255191,
+                "p99_ms": 1.1713207651162794,
+                "stack_cpu_ms_per_success": 0.08910198167750849,
+                "stack_system_cpu_ms_per_success": -17.244423403563925
+              }
+            },
+            {
+              "candidate": "4-memory",
+              "control": "3-tcp",
+              "percent_change": {
+                "full_workflows_per_second": 29.81414133224678,
+                "middle_half_workflows_per_second": 34.33815696073788,
+                "p95_ms": -27.064041314365962,
+                "p99_ms": -28.463447043367886,
+                "stack_cpu_ms_per_success": -10.774624283969004,
+                "stack_system_cpu_ms_per_success": -24.64787378802272
+              }
+            }
+          ],
+          "reverse": true
+        }
+      ],
+      "successful_measured": 12000
+    },
+    "echo": {
+      "best_memory_workflows_per_second": 223.47429999112143,
+      "best_rate_cell_cpu_ms": 7.2238195,
+      "median_percent_change": {
+        "full_workflows_per_second": -5.174920339433175,
+        "middle_half_workflows_per_second": -1.5169645408831312,
+        "p95_ms": 5.5275338565139,
+        "p99_ms": 8.873345106144004,
+        "stack_cpu_ms_per_success": -1.8864313132828048,
+        "stack_system_cpu_ms_per_success": -16.329176897788827
+      },
+      "runners": [
+        {
+          "artifact": "memory-transport-echo-false",
+          "cells": {
+            "1-tcp": {
+              "context_switches_per_success": 138.44033333333334,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8545059 wal 0.1",
+                "cadence_visibility.db 66305 8545060 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 85.62883523290716,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 33992003328.0,
+              "middle_half_workflows_per_second": 88.25605160872736,
+              "migrations_per_success": 29.5885,
+              "p95_ms": 3405.125242,
+              "p99_ms": 4346.777,
+              "peak_memory_mib": 480.55078125,
+              "peak_tokio_threads": 214,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.745704467353952,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 19758657,
+                "usage_usec": 65180621,
+                "user_usec": 45421965
+              },
+              "stack_cpu_ms_per_success": 10.863436833333333,
+              "stack_system_cpu_ms_per_success": 3.2931095,
+              "successful": 6000,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:53898->127.0.0.1:7834": 82345,
+                    "127.0.0.1:53900->127.0.0.1:7834": 23967,
+                    "127.0.0.1:53902->127.0.0.1:7834": 12684,
+                    "127.0.0.1:53908->127.0.0.1:7834": 942,
+                    "127.0.0.1:53916->127.0.0.1:7834": 138
+                  },
+                  "7835": {
+                    "127.0.0.1:58344->127.0.0.1:7835": 37213,
+                    "127.0.0.1:58354->127.0.0.1:7835": 22551
+                  }
+                }
+              }
+            },
+            "2-memory": {
+              "context_switches_per_success": 138.64733333333334,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8545163 wal 0.1",
+                "cadence_visibility.db 66305 8545164 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 78.59755884524209,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 33413839104.0,
+              "middle_half_workflows_per_second": 89.78315812985606,
+              "migrations_per_success": 28.976333333333333,
+              "p95_ms": 3554.7055629999995,
+              "p99_ms": 4673.173078,
+              "peak_memory_mib": 423.18359375,
+              "peak_tokio_threads": 133,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.451708766716196,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 15556706,
+                "usage_usec": 59386535,
+                "user_usec": 43829829
+              },
+              "stack_cpu_ms_per_success": 9.897755833333333,
+              "stack_system_cpu_ms_per_success": 2.5927843333333334,
+              "successful": 6000,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 30126
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12495
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12452
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 12470
+                  }
+                }
+              }
+            },
+            "3-memory": {
+              "context_switches_per_success": 138.537,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8545260 wal 0.1",
+                "cadence_visibility.db 66305 8545261 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 80.64492495841891,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 40223625472.0,
+              "middle_half_workflows_per_second": 74.58303334910288,
+              "migrations_per_success": 28.275333333333332,
+              "p95_ms": 3557.083243,
+              "p99_ms": 6652.832549000001,
+              "peak_memory_mib": 433.875,
+              "peak_tokio_threads": 141,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.5685975609756098,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 15721300,
+                "usage_usec": 61662372,
+                "user_usec": 45941071
+              },
+              "stack_cpu_ms_per_success": 10.277062,
+              "stack_system_cpu_ms_per_success": 2.6202166666666664,
+              "successful": 6000,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 30170
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12470
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12510
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 12529
+                  }
+                }
+              }
+            },
+            "4-tcp": {
+              "context_switches_per_success": 135.07583333333332,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 66305 8545364 wal 0.1",
+                "cadence_visibility.db 66305 8545365 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 93.50345683771309,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 27185137920.0,
+              "middle_half_workflows_per_second": 110.35441529957852,
+              "migrations_per_success": 28.5735,
+              "p95_ms": 2864.3518390000004,
+              "p99_ms": 4136.5548,
+              "peak_memory_mib": 443.42578125,
+              "peak_tokio_threads": 144,
+              "perf_cgroup_counts": true,
+              "runnable_average": 1.987719298245614,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 19382994,
+                "usage_usec": 63601587,
+                "user_usec": 44218592
+              },
+              "stack_cpu_ms_per_success": 10.6002645,
+              "stack_system_cpu_ms_per_success": 3.230499,
+              "successful": 6000,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:39092->127.0.0.1:7834": 82176,
+                    "127.0.0.1:39108->127.0.0.1:7834": 23340,
+                    "127.0.0.1:39124->127.0.0.1:7834": 12744,
+                    "127.0.0.1:39128->127.0.0.1:7834": 907
+                  },
+                  "7835": {
+                    "127.0.0.1:40822->127.0.0.1:7835": 37133,
+                    "127.0.0.1:40828->127.0.0.1:7835": 21937
+                  }
+                }
+              }
+            }
+          },
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "cpu_affinity": [
+            "server=0,1",
+            "driver=2,3"
+          ],
+          "filesystem": [
+            "TARGET SOURCE         FSTYPE OPTIONS",
+            "/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+          ],
+          "pairs": [
+            {
+              "candidate": "2-memory",
+              "control": "1-tcp",
+              "percent_change": {
+                "full_workflows_per_second": -8.211341855276055,
+                "middle_half_workflows_per_second": 1.7303136649472473,
+                "p95_ms": 4.392799394131641,
+                "p99_ms": 7.508921621698095,
+                "stack_cpu_ms_per_success": -8.889277075160118,
+                "stack_system_cpu_ms_per_success": -21.26637959249963
+              }
+            },
+            {
+              "candidate": "3-memory",
+              "control": "4-tcp",
+              "percent_change": {
+                "full_workflows_per_second": -13.751932082694829,
+                "middle_half_workflows_per_second": -32.4149983970893,
+                "p95_ms": 24.184577975652786,
+                "p99_ms": 60.830277142708255,
+                "stack_cpu_ms_per_success": -3.0490041073975016,
+                "stack_system_cpu_ms_per_success": -18.89127138975538
+              }
+            }
+          ],
+          "reverse": false
+        },
+        {
+          "artifact": "memory-transport-echo-true",
+          "cells": {
+            "1-memory": {
+              "context_switches_per_success": 119.288,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 64512 8529923 wal 0.1",
+                "cadence_visibility.db 64512 8529924 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 220.34294911811716,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 13920209152.0,
+              "middle_half_workflows_per_second": 215.51400321948267,
+              "migrations_per_success": 20.496333333333332,
+              "p95_ms": 1033.845398,
+              "p99_ms": 1112.999925,
+              "peak_memory_mib": 451.04296875,
+              "peak_tokio_threads": 125,
+              "perf_cgroup_counts": true,
+              "runnable_average": 4.208163265306122,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 8475443,
+                "usage_usec": 43739335,
+                "user_usec": 35263892
+              },
+              "stack_cpu_ms_per_success": 7.289889166666667,
+              "stack_system_cpu_ms_per_success": 1.4125738333333333,
+              "successful": 6000,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 30165
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12477
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12477
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 12477
+                  }
+                }
+              }
+            },
+            "2-tcp": {
+              "context_switches_per_success": 117.2465,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 64512 8530165 wal 0.1",
+                "cadence_visibility.db 64512 8530166 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 225.1579492132628,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 13406285824.0,
+              "middle_half_workflows_per_second": 223.7756258060219,
+              "migrations_per_success": 20.294333333333334,
+              "p95_ms": 969.2700279999999,
+              "p99_ms": 1009.635753,
+              "peak_memory_mib": 451.93359375,
+              "peak_tokio_threads": 117,
+              "perf_cgroup_counts": true,
+              "runnable_average": 4.0041322314049586,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 9765509,
+                "usage_usec": 43890783,
+                "user_usec": 34125274
+              },
+              "stack_cpu_ms_per_success": 7.3151305,
+              "stack_system_cpu_ms_per_success": 1.6275848333333334,
+              "successful": 6000,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:33216->127.0.0.1:7834": 80825,
+                    "127.0.0.1:33228->127.0.0.1:7834": 21814,
+                    "127.0.0.1:33238->127.0.0.1:7834": 14400,
+                    "127.0.0.1:47796->127.0.0.1:7834": 822,
+                    "127.0.0.1:47798->127.0.0.1:7834": 156
+                  },
+                  "7835": {
+                    "127.0.0.1:41480->127.0.0.1:7835": 37137,
+                    "127.0.0.1:41496->127.0.0.1:7835": 21213
+                  }
+                }
+              }
+            },
+            "3-tcp": {
+              "context_switches_per_success": 116.96116666666667,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 64512 8530262 wal 0.1",
+                "cadence_visibility.db 64512 8530263 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 223.05493956391584,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 13467438336.0,
+              "middle_half_workflows_per_second": 222.75951262243078,
+              "migrations_per_success": 20.21,
+              "p95_ms": 1048.3732770000001,
+              "p99_ms": 1246.928249,
+              "peak_memory_mib": 456.6484375,
+              "peak_tokio_threads": 116,
+              "perf_cgroup_counts": true,
+              "runnable_average": 4.139344262295082,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 9710576,
+                "usage_usec": 43658946,
+                "user_usec": 33948370
+              },
+              "stack_cpu_ms_per_success": 7.276491000000001,
+              "stack_system_cpu_ms_per_success": 1.6184293333333333,
+              "successful": 6000,
+              "transport": {
+                "tcp_data_segments": {
+                  "7834": {
+                    "127.0.0.1:45890->127.0.0.1:7834": 80639,
+                    "127.0.0.1:45906->127.0.0.1:7834": 21954,
+                    "127.0.0.1:45922->127.0.0.1:7834": 14217,
+                    "127.0.0.1:45924->127.0.0.1:7834": 864,
+                    "127.0.0.1:45934->127.0.0.1:7834": 90
+                  },
+                  "7835": {
+                    "127.0.0.1:42598->127.0.0.1:7835": 37057,
+                    "127.0.0.1:42602->127.0.0.1:7835": 21008
+                  }
+                }
+              }
+            },
+            "4-memory": {
+              "context_switches_per_success": 119.27933333333333,
+              "cpuset_effective": "0-1",
+              "db_identity_wal_schema": [
+                "cadence.db 64512 8530366 wal 0.1",
+                "cadence_visibility.db 64512 8530367 wal 0.1"
+              ],
+              "errors": 0,
+              "full_workflows_per_second": 223.47429999112143,
+              "live_executables": {
+                "cadence-server": "0ea8bb8edb9a0549496b0dd75d27af00957d68259281c25e0a4effb55e74e8f6",
+                "cadence-worker": "5d1d3562ab24bd97ad1b84fbccf72855424b483d2620e59cffe57f2e6870078f",
+                "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+              },
+              "middle_half_completed": 3000,
+              "middle_half_elapsed_ns": 13379402752.0,
+              "middle_half_workflows_per_second": 224.22525546228508,
+              "migrations_per_success": 21.013,
+              "p95_ms": 973.556509,
+              "p99_ms": 1149.3031899999999,
+              "peak_memory_mib": 455.8125,
+              "peak_tokio_threads": 131,
+              "perf_cgroup_counts": true,
+              "runnable_average": 4.1570247933884295,
+              "stack_cpu": {
+                "nr_throttled": 0,
+                "system_usec": 8373713,
+                "usage_usec": 43342917,
+                "user_usec": 34969204
+              },
+              "stack_cpu_ms_per_success": 7.2238195,
+              "stack_system_cpu_ms_per_success": 1.3956188333333333,
+              "successful": 6000,
+              "transport": {
+                "memory": {
+                  "frontend->history": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 30169
+                  },
+                  "frontend->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12459
+                  },
+                  "history->matching": {
+                    "connections_after": 1,
+                    "connections_before": 1,
+                    "requests": 12459
+                  },
+                  "matching->history": {
+                    "connections_after": 4,
+                    "connections_before": 4,
+                    "requests": 12459
+                  }
+                }
+              }
+            }
+          },
+          "cpu": "Intel(R) Xeon(R) 6975P-C",
+          "cpu_affinity": [
+            "server=0,1",
+            "driver=2,3"
+          ],
+          "filesystem": [
+            "TARGET SOURCE               FSTYPE OPTIONS",
+            "/      /dev/mapper/cow-root ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+          ],
+          "pairs": [
+            {
+              "candidate": "1-memory",
+              "control": "2-tcp",
+              "percent_change": {
+                "full_workflows_per_second": -2.1384988235902957,
+                "middle_half_workflows_per_second": -3.691922458838637,
+                "p95_ms": 6.6622683188961584,
+                "p99_ms": 10.237768590589912,
+                "stack_cpu_ms_per_success": -0.3450565008147666,
+                "stack_system_cpu_ms_per_success": -13.21043275880449
+              }
+            },
+            {
+              "candidate": "4-memory",
+              "control": "3-tcp",
+              "percent_change": {
+                "full_workflows_per_second": 0.18800768457558625,
+                "middle_half_workflows_per_second": 0.6579933770723745,
+                "p95_ms": -7.136462712412317,
+                "p99_ms": -7.829244311233841,
+                "stack_cpu_ms_per_success": -0.723858519168108,
+                "stack_system_cpu_ms_per_success": -13.767082405822272
+              }
+            }
+          ],
+          "reverse": true
+        }
+      ],
+      "successful_measured": 48000
+    }
+  }
+}
