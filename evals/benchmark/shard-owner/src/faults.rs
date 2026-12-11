@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::FileExt;
 use std::os::unix::process::ExitStatusExt;
@@ -12,6 +12,7 @@ use crate::journal::{IoFault, WriteError};
 use crate::owner::{Checkpoint, Command, Commit, Notice, Owner, Rejection, Reply};
 
 const INSTANCE: i64 = 1;
+const LEASE: i64 = 1;
 const SMALL_EXTENT: u64 = 1024 * 1024;
 
 fn execute(owner: &mut Owner, command: Command<'_>) -> Reply {
@@ -22,7 +23,7 @@ fn execute(owner: &mut Owner, command: Command<'_>) -> Reply {
 }
 
 fn commit(owner: &mut Owner, step: Step<'_>) -> Commit {
-    let reply = execute(owner, Command::new(INSTANCE, step));
+    let reply = execute(owner, Command::new(INSTANCE, LEASE, step));
     let append = reply.append.unwrap();
     let commit = reply.mutation.unwrap().unwrap();
     assert!(append.0 < commit.receipt.0);
@@ -48,7 +49,7 @@ fn verify(owner: &Owner, played: &[Step<'_>]) {
 
 fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, route: &str) {
     let path = directory.join(format!("{route}-{mode}-differential"));
-    let mut owner = Owner::create(&path, echo[0].epoch, capacity).unwrap();
+    let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
     // Another writer must be excluded until this owner drops the descriptor.
     assert!(Owner::reopen(&path).is_err());
     for (index, &step) in echo.iter().enumerate() {
@@ -69,7 +70,7 @@ fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, 
     assert!(commit(&mut reopened, echo[echo.len() - 1]).duplicate);
     let mut conflict = echo[0];
     conflict.row = echo[1].row;
-    assert_eq!(execute(&mut reopened, Command::new(INSTANCE, conflict)).mutation,
+    assert_eq!(execute(&mut reopened, Command::new(INSTANCE, LEASE, conflict)).mutation,
         Some(Err(Rejection::ConflictingRetry)));
     println!("differential mode={mode} route={route} appends={} mutations={} tasks={} bytes={end} duplicate=true",
         counts.0, counts.1, counts.2);
@@ -85,17 +86,17 @@ fn fence_cases(
     let echo = echoes[1];
     let step = echo[2];
     assert!(!task_ids(Reader(step.tasks)).unwrap().is_empty());
-    for (case, invalid, rejection) in [
-        ("next-event", Step { expected: step.expected + 1, ..step }, Rejection::Condition),
-        ("stale-owner", Step { epoch: step.epoch - 1, ..step }, Rejection::StaleOwner),
-        ("current-run", echoes[0][2], Rejection::CurrentRun),
+    for (case, invalid, lease, rejection) in [
+        ("next-event", Step { expected: step.expected + 1, ..step }, LEASE, Rejection::Condition),
+        ("stale-owner", step, LEASE - 1, Rejection::StaleOwner),
+        ("current-run", echoes[0][2], LEASE, Rejection::CurrentRun),
     ] {
         let path = directory.join(format!("{mode}-{case}"));
-        let mut owner = Owner::create(&path, echo[0].epoch, capacity).unwrap();
+        let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
         for &prior in &echo[..2] {
             commit(&mut owner, prior);
         }
-        let reply = execute(&mut owner, Command::new(INSTANCE, invalid));
+        let reply = execute(&mut owner, Command::new(INSTANCE, lease, invalid));
         let appended = reply.append.unwrap();
         assert_eq!(reply.mutation, Some(Err(rejection)));
         verify(&owner, &echo[..2]);
@@ -106,7 +107,7 @@ fn fence_cases(
         let mut owner = Owner::reopen(&path).unwrap();
         verify(&owner, &echo[..2]);
         assert_eq!(owner.append(INSTANCE, invalid).unwrap().as_deref(), Some(invalid.batch));
-        let reply = execute(&mut owner, Command::new(INSTANCE, step));
+        let reply = execute(&mut owner, Command::new(INSTANCE, LEASE, step));
         if case != "current-run" {
             assert_eq!(reply.append.unwrap(), appended);
         }
@@ -126,8 +127,8 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
             ("full-unknown", IoFault::FullUnknown, Some(WriteError::Unknown)),
         ] {
             let path = directory.join(format!("{mode}-{phase}-{label}"));
-            let mut owner = Owner::create(&path, step.epoch, capacity).unwrap();
-            let mut command = Command::new(INSTANCE, step);
+            let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
+            let mut command = Command::new(INSTANCE, LEASE, step);
             if mutation { command.mutation_io = fault; } else { command.append_io = fault; }
             let reply = execute(&mut owner, command);
             match error {
@@ -142,7 +143,7 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
                 None => assert_eq!(reply.mutation.unwrap().unwrap().task_ids, task_ids(Reader(step.tasks)).unwrap()),
             }
             if matches!(fault, IoFault::ShortUnknown | IoFault::FullUnknown) {
-                let blocked = execute(&mut owner, Command::new(INSTANCE + 1, step));
+                let blocked = execute(&mut owner, Command::new(INSTANCE + 1, LEASE, step));
                 assert_eq!(blocked.append, Err(Rejection::Storage(WriteError::Unknown)));
                 assert!(blocked.mutation.is_none());
             }
@@ -160,14 +161,14 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
 }
 
 fn independent(directory: &Path, step: Step<'_>) {
-    let mut a = Owner::create(&directory.join("independent-a"), step.epoch, SMALL_EXTENT).unwrap();
-    let mut b = Owner::create(&directory.join("independent-b"), step.epoch, SMALL_EXTENT).unwrap();
+    let mut a = Owner::create(&directory.join("independent-a"), LEASE, SMALL_EXTENT).unwrap();
+    let mut b = Owner::create(&directory.join("independent-b"), LEASE, SMALL_EXTENT).unwrap();
     let (held, fault_held) = mpsc::sync_channel(0);
     let (release, released) = mpsc::channel();
     let (done, a_done) = mpsc::sync_channel(0);
     std::thread::scope(|scope| {
         let faulting = scope.spawn(move || {
-            let mut command = Command::new(INSTANCE, step);
+            let mut command = Command::new(INSTANCE, LEASE, step);
             command.mutation_io = IoFault::ShortUnknown;
             b.execute(command, |_| {}, |point| {
                 if point == Checkpoint::MutationUnknown {
@@ -179,7 +180,7 @@ fn independent(directory: &Path, step: Step<'_>) {
         fault_held.recv_timeout(Duration::from_secs(10)).unwrap();
         scope.spawn(move || {
             let mut appended = None;
-            a.run([Command::new(INSTANCE, step)], |notice| match notice {
+            a.run([Command::new(INSTANCE, LEASE, step)], |notice| match notice {
                 Notice::Appended(receipt) => appended = Some(receipt),
                 Notice::Finished(reply) => {
                     assert_eq!(reply.append.unwrap(), appended.unwrap());
@@ -214,9 +215,9 @@ pub fn child(directory: &Path, fixture: &[u8], mode: &str, name: &str) {
     let echo = steps(fixture).unwrap();
     let step = echo[0];
     let capacity = if mode == "initialized" { SMALL_EXTENT } else { 0 };
-    let mut owner = Owner::create(directory, step.epoch, capacity).unwrap();
+    let mut owner = Owner::create(directory, LEASE, capacity).unwrap();
     let target = parse_checkpoint(name);
-    owner.execute(Command::new(INSTANCE, step), |_| {}, |point| {
+    owner.execute(Command::new(INSTANCE, LEASE, step), |_| {}, |point| {
         if point == target {
             println!("{name}");
             io::stdout().flush().unwrap();
@@ -250,7 +251,7 @@ fn kill_cases(directory: &Path, fixtures: &Path, step: Step<'_>, mode: &str) {
 
 fn corrupt_frame(directory: &Path, step: Step<'_>) {
     let path = directory.join("checksum");
-    let mut owner = Owner::create(&path, step.epoch, SMALL_EXTENT).unwrap();
+    let mut owner = Owner::create(&path, LEASE, SMALL_EXTENT).unwrap();
     let receipt = commit(&mut owner, step).receipt;
     drop(owner);
     let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
@@ -259,7 +260,6 @@ fn corrupt_frame(directory: &Path, step: Step<'_>) {
     file.write_all_at(&[value[0] ^ 1], receipt.0 + 200).unwrap();
     file.sync_data().unwrap();
     assert!(Owner::reopen(&path).is_err());
-    File::open(directory).unwrap().sync_all().unwrap();
     println!("fault case=sealed-checksum-corruption reopen=rejected");
 }
 

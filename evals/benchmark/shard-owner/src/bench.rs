@@ -5,11 +5,12 @@ use std::process::Command as Process;
 use std::sync::{Arc, Barrier, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::codec::Step;
+use crate::codec::{Reader, Step, task_ids};
 use crate::owner::{Command, Notice, Owner};
 
 const SHARDS: usize = 32;
 const SECONDS: usize = 12;
+const LEASE: i64 = 1;
 const EXTENT: u64 = 128 * 1024 * 1024;
 
 #[derive(Default)]
@@ -36,7 +37,7 @@ fn workload(
         // Match the observed SDK activity routes over every 1,000 instances.
         let fallback = usize::from((instance * 397) % 1000 >= 922);
         let mut last_append = None;
-        owner.run(echoes[fallback].iter().map(|&step| Command::new(instance as i64, step)), |notice| {
+        owner.run(echoes[fallback].iter().map(|&step| Command::new(instance as i64, LEASE, step)), |notice| {
             match notice {
                 Notice::Appended(receipt) => {
                     assert!(last_append.replace(receipt).is_none());
@@ -112,12 +113,13 @@ fn delta(before: Ticks, after: Ticks) -> (f64, f64) {
 pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
+    let ids = echoes.map(|route| route.iter().flat_map(|step| task_ids(Reader(step.tasks)).unwrap()).collect::<Vec<_>>());
     for (cell, initialized) in [false, true, true, false].into_iter().enumerate() {
         let directory = root.join(format!("cell-{cell}"));
         fs::create_dir(&directory).unwrap();
         let paths: Vec<_> = (0..SHARDS).map(|i| directory.join(format!("shard-{i}"))).collect();
         let capacity = if initialized { EXTENT } else { 0 };
-        let owners: Vec<_> = paths.iter().map(|path| Owner::create(path, echoes[0][0].epoch, capacity).unwrap()).collect();
+        let owners: Vec<_> = paths.iter().map(|path| Owner::create(path, LEASE, capacity).unwrap()).collect();
         let frag = Process::new("filefrag").arg("-v").arg(&paths[0]).output().unwrap();
         assert!(frag.status.success());
         let extents = String::from_utf8(frag.stdout).unwrap();
@@ -158,15 +160,20 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
             assert_eq!(owner.end(), stats.end);
             let ready_sum = owner.ready().map(|(_, id)| id as u64).fold(0_u64, u64::wrapping_add);
             assert_eq!(ready_sum, stats.task_sum);
+            let mut ready = owner.ready();
             for sequence in 0..stats.workflows {
                 let instance = sequence * SHARDS + shard;
                 let fallback = usize::from((instance * 397) % 1000 >= 922);
                 let last = echoes[fallback].last().unwrap();
+                for &id in &ids[fallback] {
+                    assert_eq!(ready.next(), Some((instance as i64, id)));
+                }
                 assert_eq!(
                     owner.execution(instance as i64).unwrap(),
                     Some((last.next, last.row.to_vec()))
                 );
             }
+            assert_eq!(ready.next(), None);
             snapshot.workflows += stats.workflows;
             snapshot.fallback += stats.fallback;
             snapshot.records += stats.records;

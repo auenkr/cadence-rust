@@ -43,7 +43,7 @@ pub fn bytes(out: &mut Vec<u8>, value: &[u8]) {
 
 #[derive(Clone, Copy)]
 pub struct Step<'a> {
-    pub epoch: i64,
+    pub source_epoch: i64,
     pub expected: i64,
     pub node: i64,
     pub next: i64,
@@ -60,7 +60,7 @@ pub fn steps(data: &[u8]) -> io::Result<Vec<Step<'_>>> {
     let mut steps = Vec::new();
     while !r.0.is_empty() {
         steps.push(Step {
-            epoch: r.number()?,
+            source_epoch: r.number()?,
             expected: r.number()?,
             node: r.number()?,
             next: r.number()?,
@@ -88,4 +88,35 @@ pub fn task_ids(mut r: Reader<'_>) -> io::Result<Vec<i64>> {
         r.bytes()?; // Task row blob.
     }
     Ok(ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_event_conditions_and_original_task_ids() {
+        for (source, expected_nodes, first_tasks) in [
+            (
+                include_bytes!("../fixtures/local.bin").as_slice(),
+                &[1, 3, 4, 7, 9, 10][..],
+                &[35, 36, 37][..],
+            ),
+            (
+                include_bytes!("../fixtures/matching.bin").as_slice(),
+                &[1, 3, 4, 6, 7, 9, 10][..],
+                &[35, 36, 37][..],
+            ),
+        ] {
+            let decoded = steps(source).unwrap();
+            assert_eq!(decoded.iter().map(|step| step.node).collect::<Vec<_>>(), expected_nodes);
+            assert_eq!(decoded[0].expected, 0);
+            assert_eq!(decoded.last().unwrap().next, 12);
+            assert_eq!(task_ids(Reader(decoded[0].tasks)).unwrap(), first_tasks);
+            for pair in decoded.windows(2) {
+                assert_eq!(pair[0].next, pair[1].expected);
+            }
+            assert!(steps(&source[..source.len() - 1]).is_err());
+        }
+    }
 }

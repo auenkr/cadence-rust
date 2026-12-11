@@ -18,7 +18,9 @@ fn main() {
     let matching = codec::steps(&sources[1]).unwrap();
     let echoes = [local.as_slice(), matching.as_slice()];
     assert_eq!(echoes.map(<[_]>::len), [6, 7]);
-    assert!(echoes.into_iter().flatten().all(|step| step.epoch == local[0].epoch));
+    for echo in echoes {
+        assert!(echo.windows(2).all(|pair| pair[0].source_epoch <= pair[1].source_epoch));
+    }
     match (mode.as_str(), rest) {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),

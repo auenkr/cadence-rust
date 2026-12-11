@@ -12,6 +12,7 @@ const BLOCK: usize = 4096;
 const MAX_FRAME: usize = 64 * 1024;
 const HEADER: usize = 16;
 const FOOTER: usize = 12;
+const SEAL: [u8; 8] = [0xa7; 8];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Receipt(pub u64);
@@ -119,18 +120,15 @@ impl Journal {
                 // A run of zeroes marks the unconsumed area of the extent.
                 break;
             }
-            if first[..4] != FRAME {
-                if FRAME.starts_with(&first[..available]) {
-                    journal.repair_tail(BLOCK)?;
-                    break;
-                }
-                return Err(invalid("frame magic"));
-            }
             let payload = u32::from_le_bytes(first[4..8].try_into().unwrap()) as usize;
             let offset = u64::from_le_bytes(first[8..16].try_into().unwrap());
             let size = frame_size(payload);
-            if offset != journal.end || size > MAX_FRAME {
-                return Err(invalid("frame position or size"));
+            if first[..4] != FRAME || offset != journal.end || size > MAX_FRAME {
+                if journal.incomplete_header(&first, length)? {
+                    journal.repair_tail(BLOCK)?;
+                    break;
+                }
+                return Err(invalid("frame magic, position or size"));
             }
             if journal.end + size as u64 > length {
                 journal.repair_tail(size)?;
@@ -138,9 +136,8 @@ impl Journal {
             }
             journal.buffer.resize(size, 0);
             journal.file.read_exact_at(&mut journal.buffer, journal.end)?;
-            let footer = size - FOOTER;
-            let sealed_at = u64::from_le_bytes(journal.buffer[footer + 4..].try_into().unwrap());
-            if sealed_at == 0 {
+            let seal = &journal.buffer[size - SEAL.len()..];
+            if (0..SEAL.len()).any(|n| seal[..n] == SEAL[..n] && seal[n..].iter().all(|&b| b == 0)) {
                 // Refuse to silently discard a detectable subsequent frame.
                 let mut next = [0; 4];
                 if journal.end + size as u64 + 4 <= length {
@@ -152,14 +149,29 @@ impl Journal {
                 journal.repair_tail(size)?;
                 break;
             }
-            let checksum = u32::from_le_bytes(journal.buffer[footer..footer + 4].try_into().unwrap());
-            if sealed_at != offset || checksum != crc32fast::hash(&journal.buffer[..HEADER + payload]) {
-                return Err(invalid("sealed frame checksum or position"));
-            }
-            replay(epoch, Receipt(offset), &journal.buffer[HEADER..HEADER + payload])?;
+            replay(epoch, Receipt(offset), checked_payload(&journal.buffer, payload)?)?;
             journal.end += size as u64;
         }
         Ok((journal, epoch))
+    }
+
+    fn incomplete_header(&self, first: &[u8; HEADER], length: u64) -> io::Result<bool> {
+        let offset = self.end.to_le_bytes();
+        let prefix = (1..HEADER).any(|n| {
+            let magic = n.min(FRAME.len());
+            first[..magic] == FRAME[..magic]
+                && (n <= 8 || first[8..n] == offset[..n - 8])
+                && first[n..].iter().all(|&byte| byte == 0)
+        });
+        if !prefix {
+            return Ok(false);
+        }
+        if self.capacity == 0 {
+            return Ok(length - self.end < HEADER as u64);
+        }
+        let mut remaining = [0; BLOCK - HEADER];
+        self.file.read_exact_at(&mut remaining, self.end + HEADER as u64)?;
+        Ok(remaining.iter().all(|&byte| byte == 0))
     }
 
     fn repair_tail(&self, size: usize) -> io::Result<()> {
@@ -190,7 +202,7 @@ impl Journal {
         let checksum = crc32fast::hash(&self.buffer);
         self.buffer.resize(size - FOOTER, 0);
         self.buffer.extend_from_slice(&checksum.to_le_bytes());
-        self.buffer.extend_from_slice(&self.end.to_le_bytes());
+        self.buffer.extend_from_slice(&SEAL);
 
         let result = if matches!(fault, IoFault::ShortThenResume | IoFault::ShortUnknown) {
             self.file.write_all_at(&self.buffer[..137], self.end).and_then(|()| {
@@ -220,10 +232,16 @@ impl Journal {
         let mut header = [0; HEADER];
         self.file.read_exact_at(&mut header, receipt.0)?;
         let len = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-        if header[..4] != FRAME || frame_size(len) > MAX_FRAME {
+        let offset = u64::from_le_bytes(header[8..16].try_into().unwrap());
+        let size = frame_size(len);
+        if header[..4] != FRAME || offset != receipt.0 || size > MAX_FRAME
+            || offset + size as u64 > self.end
+        {
             return Err(invalid("receipt header"));
         }
-        read_frame(&self.file, receipt.0, len)
+        let mut frame = vec![0; size];
+        self.file.read_exact_at(&mut frame, offset)?;
+        Ok(checked_payload(&frame, len)?.to_vec())
     }
 
     pub fn stopped(&self) -> bool {
@@ -239,8 +257,11 @@ fn frame_size(payload: usize) -> usize {
     (HEADER + payload + FOOTER).next_multiple_of(BLOCK)
 }
 
-fn read_frame(file: &File, offset: u64, len: usize) -> io::Result<Vec<u8>> {
-    let mut frame = vec![0; len];
-    file.read_exact_at(&mut frame, offset + HEADER as u64)?;
-    Ok(frame)
+fn checked_payload(frame: &[u8], len: usize) -> io::Result<&[u8]> {
+    let footer = frame.len() - FOOTER;
+    let checksum = u32::from_le_bytes(frame[footer..footer + 4].try_into().unwrap());
+    if frame[footer + 4..] != SEAL || checksum != crc32fast::hash(&frame[..HEADER + len]) {
+        return Err(invalid("sealed frame checksum or seal"));
+    }
+    Ok(&frame[HEADER..HEADER + len])
 }

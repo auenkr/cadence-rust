@@ -183,14 +183,15 @@ pub enum Checkpoint {
 
 pub struct Command<'a> {
     pub instance: i64,
+    pub lease: i64,
     pub step: Step<'a>,
     pub append_io: IoFault,
     pub mutation_io: IoFault,
 }
 
 impl<'a> Command<'a> {
-    pub fn new(instance: i64, step: Step<'a>) -> Self {
-        Self { instance, step, append_io: IoFault::Normal, mutation_io: IoFault::Normal }
+    pub fn new(instance: i64, lease: i64, step: Step<'a>) -> Self {
+        Self { instance, lease, step, append_io: IoFault::Normal, mutation_io: IoFault::Normal }
     }
 }
 
@@ -270,7 +271,7 @@ impl Owner {
         };
         appended(append);
         checkpoint(Checkpoint::AfterAppend);
-        let mutation = Mutation { append, epoch: step.epoch, expected: step.expected, next: step.next,
+        let mutation = Mutation { append, epoch: command.lease, expected: step.expected, next: step.next,
             row: step.row, tasks: step.tasks };
         let result = self.commit(&record, &mutation, command.mutation_io, &mut checkpoint);
         if matches!(result, Err(Rejection::Storage(WriteError::Unknown))) {
