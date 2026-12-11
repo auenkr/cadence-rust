@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       preflight:
-        description: Verify the capture and compile the original Go SDK driver only
+        description: Verify capture, compile both Go drivers, and export formatting patches
         type: boolean
         default: false
 permissions:
   contents: read
 concurrency:
-  group: frontend-budget-${{ github.ref }}-${{ github.event_name }}
+  group: frontend-budget-${{ github.ref }}-${{ inputs.preflight && 'preflight' || 'measure' }}
   cancel-in-progress: true
 jobs:
   budget:
@@ -50,13 +50,18 @@ jobs:
           PY
           (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/cadence-benchmark" ./benchmark)
           sha256sum "$RUNNER_TEMP/cadence-benchmark" > out/sdk-reference.sha256
-      - name: Compile the optimized diagnostic
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.preflight }}
+      - name: Prepare Rust and Go harnesses
         run: |
-          test ! -e "$CARGO_TARGET_DIR"
           (cd rust && rustc -vV) > out/rustc.txt
           (cd rust && cargo fmt -p cadence-frontend)
-          git diff -- rust/crates/cadence-frontend > out/format.patch
+          gofmt -w evals/benchmark/frontend-budget/sdk.go
+          git diff -- rust/crates/cadence-frontend evals/benchmark/frontend-budget/sdk.go > out/format.patch
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/frontend-sdk" ../../benchmark/frontend-budget/sdk.go)
+          sha256sum "$RUNNER_TEMP/frontend-sdk" > out/sdk-fixture-binary.sha256
+      - name: Compile the optimized diagnostic
+        if: ${{ !inputs.preflight }}
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
           status=0
           (cd rust && cargo test --locked -p cadence-frontend --release --lib --no-run --message-format=json) > "$RUNNER_TEMP/build.jsonl" 2> out/build.log || status=$?
           echo "$status" > out/build.exit
@@ -66,11 +71,8 @@ jobs:
           jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_frontend" and .executable != null) | .executable' "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
           sha256sum "$(cat "$RUNNER_TEMP/test-bin")" > out/frontend-binary.sha256
       - name: Verify and measure the four fixture cells
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.preflight }}
+        if: ${{ !inputs.preflight }}
         run: |
-          gofmt -d evals/benchmark/frontend-budget/sdk.go > out/go-format.patch
-          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/frontend-sdk" ../../benchmark/frontend-budget/sdk.go)
-          sha256sum "$RUNNER_TEMP/frontend-sdk" > out/sdk-fixture-binary.sha256
           sha256sum evals/benchmark/frontend-budget/{run.py,sdk.go} > out/harness.sha256
           status=0
           python3 -u evals/benchmark/frontend-budget/run.py "$(cat "$RUNNER_TEMP/test-bin")" "$RUNNER_TEMP/frontend-sdk" "$PWD/out" > out/runner.log 2>&1 || status=$?
