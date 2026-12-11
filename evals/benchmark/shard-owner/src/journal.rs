@@ -125,9 +125,9 @@ impl Journal {
         let file = open(path, false)?;
         let mut header = [0; BLOCK];
         file.read_exact_at(&mut header, 0)?;
-        let layout = match header[..8] {
-            value if value == MAGIC => Layout::Padded,
-            value if value == SHORT_MAGIC => Layout::Short,
+        let layout = match header[..8].try_into().unwrap() {
+            MAGIC => Layout::Padded,
+            SHORT_MAGIC => Layout::Short,
             _ => return Err(invalid("journal header")),
         };
         let epoch = i64::from_le_bytes(header[8..16].try_into().unwrap());

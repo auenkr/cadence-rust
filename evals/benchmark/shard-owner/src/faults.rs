@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::codec::{Reader, Step, steps, task_ids};
-use crate::journal::{IoFault, Layout, WriteError};
+use crate::journal::{IoFault, Journal, Layout, Receipt, WriteError};
 use crate::owner::{Checkpoint, Command, Commit, Notice, Owner, Rejection, Reply};
 
 const INSTANCE: i64 = 1;
@@ -398,6 +398,46 @@ pub fn run(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     corrupt_frame(directory, echoes[1][0], "initialized");
 }
 
+fn slot_boundaries(directory: &Path) {
+    const BLOCK: usize = 4096;
+    let data = vec![0x5b; BLOCK + 13];
+    let write_len = 16 + data.len() + 12;
+    for prefix in [1, 15, 137, write_len - 7] {
+        let path = directory.join(format!("short-prefix-{prefix}"));
+        let mut journal = Journal::create(&path, LEASE, SMALL_EXTENT, Layout::Short).unwrap();
+        let first = journal.write(b"first", IoFault::Normal).unwrap();
+        let second = journal.write(&data, IoFault::Normal).unwrap();
+        assert_eq!(first, Receipt(BLOCK as u64));
+        assert_eq!(second, Receipt(2 * BLOCK as u64));
+        assert_eq!(journal.end(), 4 * BLOCK as u64);
+        drop(journal);
+
+        // Preserve only the submitted prefix of the second record.
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.write_all_at(&vec![0; write_len - prefix], second.0 + prefix as u64).unwrap();
+        file.sync_data().unwrap();
+        drop(file);
+        let (mut journal, _) = Journal::reopen(&path, |epoch, offset, bytes| {
+            assert_eq!((epoch, offset, bytes), (LEASE, first, &b"first"[..]));
+            Ok(())
+        }).unwrap();
+        assert_eq!(journal.read(first).unwrap(), b"first");
+        assert_eq!(journal.end(), second.0);
+        assert_eq!(journal.write(b"retry", IoFault::Normal).unwrap(), second);
+        assert_eq!(journal.read(second).unwrap(), b"retry");
+        assert_eq!(journal.end(), 3 * BLOCK as u64);
+        drop(journal);
+        let mut count = 0;
+        let (journal, _) = Journal::reopen(&path, |_, _, _| {
+            count += 1;
+            Ok(())
+        }).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(journal.read(second).unwrap(), b"retry");
+    }
+    println!("fault mode=short case=multiblock-prefix-and-partial-seal adjacent_record_preserved=true");
+}
+
 pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     differential(directory, echoes[0], "short", "local");
     differential(directory, echoes[1], "short", "matching");
@@ -406,4 +446,5 @@ pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     kill_cases(directory, fixtures, echoes[1][0], "short");
     independent(directory, echoes[1][0], "short");
     corrupt_frame(directory, echoes[1][0], "short");
+    slot_boundaries(directory);
 }

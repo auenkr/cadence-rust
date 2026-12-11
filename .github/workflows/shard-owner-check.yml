@@ -146,8 +146,8 @@ jobs:
           df -B1 "$work" > "$out/filesystem-capacity.txt"
           if [[ "$COMPARISON" == short-frame ]]; then
             stat -f -c '%T %S' "$work" > "$out/fs-block.txt"
-            read -r filesystem block_bytes < "$out/fs-block.txt"
-            test "$filesystem" = ext2/ext3
+            read -r _ block_bytes < "$out/fs-block.txt"
+            test "$(findmnt -n -o FSTYPE -T "$work")" = ext4
             test "$block_bytes" = 4096
             # Slots coincide with filesystem blocks and contain an integer
             # number of publicly reported logical and physical sectors.
