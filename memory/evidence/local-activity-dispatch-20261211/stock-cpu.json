@@ -1,0 +1,122 @@
+{
+  "echo": {
+    "workflows": 6000,
+    "cgroup_cpu_ms_per_workflow": {
+      "frontend": 4.198658833333333,
+      "history": 8.392191833333333,
+      "matching": 2.4939353333333334,
+      "worker": 0.04298883333333333
+    },
+    "stack_cpu_ms_per_workflow": 15.127774833333334,
+    "sample_cpu_ms_per_workflow": {
+      "frontend": 4.080756,
+      "matching": 2.362543,
+      "history": 7.872852,
+      "worker": 0.034364
+    },
+    "scopes": {
+      "history_activity_offer": {
+        "samples": 3,
+        "cpu_ms_per_workflow": 0.005155
+      },
+      "history_activity_record_start": {
+        "samples": 2,
+        "cpu_ms_per_workflow": 0.003436
+      },
+      "history_decision_offer": {
+        "samples": 91,
+        "cpu_ms_per_workflow": 0.156357
+      },
+      "history_decision_record_start": {
+        "samples": 53,
+        "cpu_ms_per_workflow": 0.091065
+      },
+      "history_complete_decision": {
+        "samples": 33,
+        "cpu_ms_per_workflow": 0.056701
+      },
+      "history_append": {
+        "samples": 216,
+        "cpu_ms_per_workflow": 0.371134
+      },
+      "history_execution_update": {
+        "samples": 276,
+        "cpu_ms_per_workflow": 0.474227
+      },
+      "matching_activity_task": {
+        "samples": 4,
+        "cpu_ms_per_workflow": 0.006873
+      },
+      "matching_decision_task": {
+        "samples": 116,
+        "cpu_ms_per_workflow": 0.199313
+      }
+    },
+    "live_hashes": {
+      "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+      "matching": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+    }
+  },
+  "activities": {
+    "workflows": 1800,
+    "cgroup_cpu_ms_per_workflow": {
+      "frontend": 18.938522777777777,
+      "history": 34.00421055555555,
+      "matching": 13.417257777777778,
+      "worker": 0.16498833333333335
+    },
+    "stack_cpu_ms_per_workflow": 66.52497944444444,
+    "sample_cpu_ms_per_workflow": {
+      "frontend": 18.625429,
+      "matching": 12.77205,
+      "history": 32.348223,
+      "worker": 0.137457
+    },
+    "scopes": {
+      "history_activity_offer": {
+        "samples": 47,
+        "cpu_ms_per_workflow": 0.269187
+      },
+      "history_activity_record_start": {
+        "samples": 44,
+        "cpu_ms_per_workflow": 0.252005
+      },
+      "history_decision_offer": {
+        "samples": 79,
+        "cpu_ms_per_workflow": 0.452463
+      },
+      "history_decision_record_start": {
+        "samples": 68,
+        "cpu_ms_per_workflow": 0.389462
+      },
+      "history_complete_decision": {
+        "samples": 41,
+        "cpu_ms_per_workflow": 0.234822
+      },
+      "history_append": {
+        "samples": 313,
+        "cpu_ms_per_workflow": 1.792669
+      },
+      "history_execution_update": {
+        "samples": 422,
+        "cpu_ms_per_workflow": 2.416953
+      },
+      "matching_activity_task": {
+        "samples": 86,
+        "cpu_ms_per_workflow": 0.492554
+      },
+      "matching_decision_task": {
+        "samples": 155,
+        "cpu_ms_per_workflow": 0.887743
+      }
+    },
+    "live_hashes": {
+      "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+      "matching": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+      "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a"
+    }
+  }
+}

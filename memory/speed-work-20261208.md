@@ -1423,3 +1423,24 @@ and independent failure outcomes as acceptance checks. This sizing
 uses one experimental cell and guides prioritization.
 [Per-role cost](evidence/unix-grpc-streams-20261211.md) ·
 [SDK handoff census](https://github.com/auenkr/cadence-rust/actions/runs/48675704788)
+
+The finished census counted 12.156 History event-append and execution
+commit boundaries per fixed echo and 60.834 per ten-activity workflow.
+Rust already dispatched 92.2% of echo activities and 53.1% of the ten-
+activity executions locally. Every fallback activity and ordinary decision
+reconciled to one Matching submission and one standalone History start.
+The unchanged non-sticky SDK requested zero eager successors. The
+separate sticky diagnostic delivered all 61 eligible successors inline.
+The hosted run completed 2,700 workflows and four same-file recovery
+checks. These counts close the SDK admission investigation and give the
+durable transition experiment observed denominators for per-operation
+cost. At 3,899 echoes/s, the measured echo mix would require about
+47,396 logical History commit boundaries/s before queue and visibility
+work. A logical commit count does not specify physical sync count.
+[Exact counts and verified live executable hashes](evidence/local-activity-dispatch-20261211.md)
+
+Continue with durable History transition attribution and a separate
+Frontend request-path attribution. The latter covers public TChannel
+handling, request conversion, ownership routing and internal RPC. The
+existing profile bounds the entire Frontend branch-read path at about
+1.1% of stack CPU for echo, making that path a lower priority.

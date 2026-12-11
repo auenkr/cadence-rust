@@ -1,0 +1,947 @@
+{
+  "run_id": 48675704788,
+  "head": "2e624b036586f8854ee4fccbd3c48ff7576fce38",
+  "conclusion": "success",
+  "artifact_id": 16470499818,
+  "artifact_sha256": "379d13d3a17579974e7ce5da584e0d9dd9a4e43ea141ea1c2dec22aa9d746929",
+  "runner_cpu": "Intel Xeon 6975P-C",
+  "conditions": {
+    "mount": {
+      "target": "/",
+      "source": "/dev/mapper/cow-root",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "source_trees": [
+    "05f4a985277ff29d4f4f4d8c91df02382aacda8c",
+    "1942827eba428917911824b8b701d0ff9861fb73",
+    "1d104a2efe6ef478c8a9d0f5e9844d57e3195d9d",
+    "ca0ec6f7d537265aa50349cf03075e7f05963d88"
+  ],
+  "rustc": [
+    "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "binary: rustc",
+    "commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "commit-date: 2026-11-25",
+    "host: x86_64-unknown-linux-musl",
+    "release: 1.100.1",
+    "LLVM version: 23.1.5"
+  ],
+  "cells": [
+    {
+      "cell": "echo-fixed",
+      "shape": "echo",
+      "requests": 1000,
+      "failed": 0,
+      "wp_s": 184.6833965321363,
+      "latency_ms": {
+        "p50": 798.57217,
+        "p95": 1698.972135,
+        "p99": 1732.201095
+      },
+      "middle_half_wp_s": 184.6566306112925,
+      "stack_cpu_ms": 9.255598,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 2.946101,
+          "user": 2.404131,
+          "system": 0.5419700000000001
+        },
+        "history": {
+          "usage": 4.9390540000000005,
+          "user": 3.696439,
+          "system": 1.242614
+        },
+        "matching": {
+          "usage": 1.356991,
+          "user": 1.1119359999999998,
+          "system": 0.245055
+        },
+        "worker": {
+          "usage": 0.013452,
+          "user": 0.005089000000000001,
+          "system": 0.008362
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 216.08544364178303,
+      "stack_cpu_cores": 1.709355275576048,
+      "sdk_cpu_ms": 1.63,
+      "sdk_cpu_share": 0.15051696817369106,
+      "peak_cgroup_bytes": {
+        "frontend": 33181696,
+        "history": 155521024,
+        "matching": 39469056,
+        "worker": 71823360
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 288784384,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 288784384,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 288784384,
+      "operations": {
+        "totals": {
+          "audit_create_commit": 1000,
+          "d_add_decision_sent": 2000,
+          "e_record_started_received": 2000,
+          "audit_update_append": 5078,
+          "events": 9000,
+          "audit_update_commit": 5078,
+          "g_record_started_returned": 2000,
+          "d2_add_decision_returned": 2000,
+          "audit_decision_complete": 2000,
+          "local": 922,
+          "request_eager": 0,
+          "eager": 0,
+          "audit_add_activity": 78,
+          "audit_record_activity_started": 78
+        },
+        "per_workflow": {
+          "audit_create_commit": 1.0,
+          "d_add_decision_sent": 2.0,
+          "e_record_started_received": 2.0,
+          "audit_update_append": 5.078,
+          "events": 9.0,
+          "audit_update_commit": 5.078,
+          "g_record_started_returned": 2.0,
+          "d2_add_decision_returned": 2.0,
+          "audit_decision_complete": 2.0,
+          "local": 0.922,
+          "request_eager": 0.0,
+          "eager": 0.0,
+          "audit_add_activity": 0.078,
+          "audit_record_activity_started": 0.078
+        },
+        "workflows_with_count_mismatch": {}
+      },
+      "commit_boundaries": {
+        "execution_transactions": 6078,
+        "event_append_transactions": 6078,
+        "updates_without_event_append": 0
+      },
+      "runtime": {
+        "initial": {
+          "frontend": {
+            "pid": 25121,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 25115,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 24927,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 25123,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "measured": {
+          "frontend": {
+            "pid": 25121,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 25115,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 24927,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 25123,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "recovered": {
+          "frontend": {
+            "pid": 26261,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 26255,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 26077,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 26263,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        }
+      },
+      "sdk": {
+        "pid": 25452,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "sdk_command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "echo",
+        "-shape",
+        "echo",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "200",
+        "-requests",
+        "1000",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282611
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282614
+        }
+      },
+      "identical_recovered_history_sha256": "1c5e6fedd34b3de256f4eb12d40f93a61851def0f89eee21ea4ed4d202853e84"
+    },
+    {
+      "cell": "activities-fixed",
+      "shape": "activities",
+      "requests": 350,
+      "failed": 0,
+      "wp_s": 40.689387934856555,
+      "latency_ms": {
+        "p50": 2885.472785,
+        "p95": 4439.498168,
+        "p99": 4808.826817
+      },
+      "middle_half_wp_s": 44.44080493721314,
+      "stack_cpu_ms": 41.598617142857144,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 13.421248571428572,
+          "user": 11.079937142857142,
+          "system": 2.3413085714285713
+        },
+        "history": {
+          "usage": 20.552902857142858,
+          "user": 15.43095142857143,
+          "system": 5.121951428571428
+        },
+        "matching": {
+          "usage": 7.5716342857142855,
+          "user": 6.178582857142858,
+          "system": 1.3930514285714284
+        },
+        "worker": {
+          "usage": 0.05283142857142858,
+          "user": 0.02562,
+          "system": 0.02720857142857143
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 48.07852129150447,
+      "stack_cpu_cores": 1.6926222704792886,
+      "sdk_cpu_ms": 8.371428571428572,
+      "sdk_cpu_share": 0.1703141523558996,
+      "peak_cgroup_bytes": {
+        "frontend": 34115584,
+        "history": 145010688,
+        "matching": 41238528,
+        "worker": 72626176
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 284479488,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 284479488,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 284479488,
+      "operations": {
+        "totals": {
+          "audit_create_commit": 350,
+          "d_add_decision_sent": 2610,
+          "d2_add_decision_returned": 2610,
+          "e_record_started_received": 2610,
+          "audit_update_append": 10229,
+          "events": 18330,
+          "audit_update_commit": 10363,
+          "g_record_started_returned": 2610,
+          "audit_decision_complete": 2610,
+          "local": 1857,
+          "request_eager": 0,
+          "eager": 0,
+          "audit_add_activity": 1643,
+          "audit_record_activity_started": 1643
+        },
+        "per_workflow": {
+          "audit_create_commit": 1.0,
+          "d_add_decision_sent": 7.457142857142857,
+          "d2_add_decision_returned": 7.457142857142857,
+          "e_record_started_received": 7.457142857142857,
+          "audit_update_append": 29.225714285714286,
+          "events": 52.371428571428574,
+          "audit_update_commit": 29.60857142857143,
+          "g_record_started_returned": 7.457142857142857,
+          "audit_decision_complete": 7.457142857142857,
+          "local": 5.305714285714286,
+          "request_eager": 0.0,
+          "eager": 0.0,
+          "audit_add_activity": 4.694285714285714,
+          "audit_record_activity_started": 4.694285714285714
+        },
+        "workflows_with_count_mismatch": {}
+      },
+      "commit_boundaries": {
+        "execution_transactions": 10713,
+        "event_append_transactions": 10579,
+        "updates_without_event_append": 134
+      },
+      "runtime": {
+        "initial": {
+          "frontend": {
+            "pid": 27501,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 27494,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 27309,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 27492,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "measured": {
+          "frontend": {
+            "pid": 27501,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 27494,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 27309,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 27492,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "recovered": {
+          "frontend": {
+            "pid": 28627,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 28617,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 28439,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 28625,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        }
+      },
+      "sdk": {
+        "pid": 27842,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "sdk_command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "activities",
+        "-shape",
+        "activities",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "100",
+        "-requests",
+        "350",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282620
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282623
+        }
+      },
+      "identical_recovered_history_sha256": "05bcec892b06ac4b9054ee923b3c07cf6711df484cd9c57e485e2479a620fa0c"
+    },
+    {
+      "cell": "echo-sticky-diagnostic",
+      "shape": "echo",
+      "requests": 1000,
+      "failed": 0,
+      "wp_s": 183.15069295315595,
+      "latency_ms": {
+        "p50": 784.233313,
+        "p95": 1045.84097,
+        "p99": 1087.237725
+      },
+      "middle_half_wp_s": 182.41564120084385,
+      "stack_cpu_ms": 9.207645,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 2.902805,
+          "user": 2.38538,
+          "system": 0.517424
+        },
+        "history": {
+          "usage": 4.87066,
+          "user": 3.609549,
+          "system": 1.261111
+        },
+        "matching": {
+          "usage": 1.421078,
+          "user": 1.137562,
+          "system": 0.28351600000000005
+        },
+        "worker": {
+          "usage": 0.013102,
+          "user": 0.007873,
+          "system": 0.005228
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 217.21080688927518,
+      "stack_cpu_cores": 1.6863865622166616,
+      "sdk_cpu_ms": 1.54,
+      "sdk_cpu_share": 0.1410260335739301,
+      "peak_cgroup_bytes": {
+        "frontend": 33579008,
+        "history": 155815936,
+        "matching": 34627584,
+        "worker": 72503296
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 290824192,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 290824192,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 290824192,
+      "operations": {
+        "totals": {
+          "audit_create_commit": 1000,
+          "d_add_decision_sent": 2000,
+          "d2_add_decision_returned": 2000,
+          "e_record_started_received": 2000,
+          "audit_update_append": 5005,
+          "events": 9000,
+          "audit_update_commit": 5005,
+          "g_record_started_returned": 2000,
+          "audit_decision_complete": 2000,
+          "local": 995,
+          "request_eager": 2000,
+          "eager": 0,
+          "audit_add_activity": 5,
+          "audit_record_activity_started": 5
+        },
+        "per_workflow": {
+          "audit_create_commit": 1.0,
+          "d_add_decision_sent": 2.0,
+          "d2_add_decision_returned": 2.0,
+          "e_record_started_received": 2.0,
+          "audit_update_append": 5.005,
+          "events": 9.0,
+          "audit_update_commit": 5.005,
+          "g_record_started_returned": 2.0,
+          "audit_decision_complete": 2.0,
+          "local": 0.995,
+          "request_eager": 2.0,
+          "eager": 0.0,
+          "audit_add_activity": 0.005,
+          "audit_record_activity_started": 0.005
+        },
+        "workflows_with_count_mismatch": {}
+      },
+      "commit_boundaries": {
+        "execution_transactions": 6005,
+        "event_append_transactions": 6005,
+        "updates_without_event_append": 0
+      },
+      "runtime": {
+        "initial": {
+          "frontend": {
+            "pid": 29884,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 29882,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 29700,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 29896,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "measured": {
+          "frontend": {
+            "pid": 29884,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 29882,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 29700,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 29896,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "recovered": {
+          "frontend": {
+            "pid": 30999,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 30997,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 30809,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 30991,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        }
+      },
+      "sdk": {
+        "pid": 30229,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "sdk_command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "echo",
+        "-shape",
+        "echo",
+        "-payload-bytes",
+        "1024",
+        "-sticky=true",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "200",
+        "-requests",
+        "1000",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-sticky-diagnostic/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-sticky-diagnostic/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-sticky-diagnostic/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo-sticky-diagnostic/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282630
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282634
+        }
+      },
+      "identical_recovered_history_sha256": "b809685196621bf24367f5c13533e4b5298a802d107e04980fd0d1c170e531cf"
+    },
+    {
+      "cell": "activities-sticky-diagnostic",
+      "shape": "activities",
+      "requests": 350,
+      "failed": 0,
+      "wp_s": 33.69956285119638,
+      "latency_ms": {
+        "p50": 3710.480607,
+        "p95": 4911.827208,
+        "p99": 5436.1134839999995
+      },
+      "middle_half_wp_s": 36.68752371816962,
+      "stack_cpu_ms": 41.16203142857143,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 12.069537142857143,
+          "user": 9.757714285714286,
+          "system": 2.311822857142857
+        },
+        "history": {
+          "usage": 21.716517142857143,
+          "user": 16.220605714285714,
+          "system": 5.495911428571429
+        },
+        "matching": {
+          "usage": 7.2976657142857135,
+          "user": 5.796805714285714,
+          "system": 1.500857142857143
+        },
+        "worker": {
+          "usage": 0.07831142857142857,
+          "user": 0.03764571428571428,
+          "system": 0.040665714285714284
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 48.58846686103441,
+      "stack_cpu_cores": 1.387142465210064,
+      "sdk_cpu_ms": 7.285714285714286,
+      "sdk_cpu_share": 0.12276269324364396,
+      "peak_cgroup_bytes": {
+        "frontend": 32821248,
+        "history": 148348928,
+        "matching": 47620096,
+        "worker": 73052160
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 292569088,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 292569088,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 292569088,
+      "operations": {
+        "totals": {
+          "audit_create_commit": 350,
+          "d_add_decision_sent": 2475,
+          "d2_add_decision_returned": 2475,
+          "e_record_started_received": 2475,
+          "audit_update_append": 9744,
+          "events": 18108,
+          "audit_update_commit": 9842,
+          "g_record_started_returned": 2475,
+          "audit_decision_complete": 2536,
+          "local": 2169,
+          "request_eager": 2536,
+          "eager": 61,
+          "audit_add_activity": 1331,
+          "audit_record_activity_started": 1331
+        },
+        "per_workflow": {
+          "audit_create_commit": 1.0,
+          "d_add_decision_sent": 7.071428571428571,
+          "d2_add_decision_returned": 7.071428571428571,
+          "e_record_started_received": 7.071428571428571,
+          "audit_update_append": 27.84,
+          "events": 51.73714285714286,
+          "audit_update_commit": 28.12,
+          "g_record_started_returned": 7.071428571428571,
+          "audit_decision_complete": 7.2457142857142856,
+          "local": 6.1971428571428575,
+          "request_eager": 7.2457142857142856,
+          "eager": 0.1742857142857143,
+          "audit_add_activity": 3.802857142857143,
+          "audit_record_activity_started": 3.802857142857143
+        },
+        "workflows_with_count_mismatch": {}
+      },
+      "commit_boundaries": {
+        "execution_transactions": 10192,
+        "event_append_transactions": 10094,
+        "updates_without_event_append": 98
+      },
+      "runtime": {
+        "initial": {
+          "frontend": {
+            "pid": 32235,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 32230,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 32050,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 32244,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "measured": {
+          "frontend": {
+            "pid": 32235,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 32230,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 32050,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 32244,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        },
+        "recovered": {
+          "frontend": {
+            "pid": 33380,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "matching": {
+            "pid": 33388,
+            "sha256": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "history": {
+            "pid": 33204,
+            "sha256": "20bc49144dd6280339a0df56292e6c0fe299c0bd6f6cac3869bea2a21d39e94e",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          },
+          "worker": {
+            "pid": 33387,
+            "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+            "cpuset.cpus.effective": "0-1",
+            "sqlite_wal_default_is_full": true
+          }
+        }
+      },
+      "sdk": {
+        "pid": 32582,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "sdk_command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "activities",
+        "-shape",
+        "activities",
+        "-payload-bytes",
+        "1024",
+        "-sticky=true",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "100",
+        "-requests",
+        "350",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-sticky-diagnostic/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-sticky-diagnostic/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-sticky-diagnostic/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities-sticky-diagnostic/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282640
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 64512,
+          "inode": 9282644
+        }
+      },
+      "identical_recovered_history_sha256": "163736fb624d4cc14da6e1da870f0e689bd2ba01be3101830ee279f316a41942"
+    }
+  ]
+}
