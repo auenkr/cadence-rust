@@ -25,8 +25,8 @@ EXECUTION_CLASS = re.compile(
 )
 PHASES = {
     "vfs_sync": r"unixSync|full_fsync|fdatasync|\bfsync\b|vfs_fsync",
-    "vfs_pwrite": r"unixWrite|robust_pwrite|\bpwrite64\b|vfs_write",
-    "vfs_pread": r"unixRead|robust_pread|\bpread64\b|vfs_read",
+    "vfs_pwrite": r"unixWrite|robust_pwrite|\bpwrite64\b|(?:sys_|ksys_)pwrite64",
+    "vfs_pread": r"unixRead|robust_pread|\bpread64\b|(?:sys_|ksys_)pread64",
     "vfs_lock": r"unix(?:Shm)?(?:Lock|Unlock)|unixFileLock|osSetPosixAdvisoryLock",
     "history_event_encoding": r"history_blob::encode",
     "execution_blob_encoding": r"snapshot_to_execution_row|sql_workflow_execution_info_to_struct|execution_info_to_sql",
