@@ -1619,3 +1619,22 @@ profile data, and compare an independently measured use-profile build
 with an otherwise identical control. Keep the generic ISA and compact
 package contents, report installed and archive bytes, and measure
 stack CPU and completion rate under the fixed two-CPU workload.
+
+The Frontend fixture completed 320,000 captured-shape echoes with the
+observed local-dispatch and Matching-fallback mix. With the public
+TChannel listener held fixed, loopback gRPC peer exchanges added a
+paired median 0.758 CPU-ms per echo. The remaining public listener,
+handler and inline typed fixtures used 0.713 CPU-ms. Socket-free
+dispatch with the same typed peers used 0.501 CPU-ms. These are CPU
+envelopes for the tested handlers and fixture, not protocol floors or
+durable SDK throughput. The pinned Go SDK verified responses and full
+histories for both routes. Policy checks and fresh Clippy/workspace
+tests passed. [Fixture scope and paired results](evidence/frontend-cpu-budget-20261211.md)
+
+Prototype typed request/response handling at a narrow public Frontend
+seam using the verified replay as control. Measure any removed JSON
+round-trips and response shaping together at the whole-echo boundary.
+Preserve the wrapper's policy and error ordering, public Thrift bytes,
+history bounds, and deadlines/cancellation. Carry a candidate forward
+only if the fixture shows a meaningful CPU saving and equivalent SDK
+and policy results. The compact PGO experiment remains independent.

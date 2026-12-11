@@ -1,0 +1,1090 @@
+[
+  {
+    "ingress": "dispatch",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 587260647723,
+      "process_user_ticks": 45,
+      "process_system_ticks": 6,
+      "cpu_ticks": {
+        "cpu0": [
+          35464,
+          1,
+          4007,
+          17753,
+          1212,
+          0,
+          35,
+          0
+        ],
+        "cpu1": [
+          39202,
+          2,
+          3336,
+          15169,
+          772,
+          0,
+          10,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 592102227636,
+      "process_user_ticks": 926,
+      "process_system_ticks": 85,
+      "cpu_ticks": {
+        "cpu0": [
+          35905,
+          1,
+          4045,
+          17756,
+          1212,
+          0,
+          35,
+          0
+        ],
+        "cpu1": [
+          39641,
+          2,
+          3376,
+          15172,
+          772,
+          0,
+          10,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.4405,
+    "system_cpu_ms_per_echo": 0.0395,
+    "cpu_ms_per_echo": 0.48,
+    "server_cpu_irq_ms_per_echo": 0.0,
+    "server_cpu_busy_ms_per_echo": 0.479,
+    "wall_seconds": 4.841579913,
+    "fixture_echoes_per_second": 4130.882967830092,
+    "repeat": 0
+  },
+  {
+    "ingress": "socket",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 592548211157,
+      "process_user_ticks": 55,
+      "process_system_ticks": 14,
+      "cpu_ticks": {
+        "cpu0": [
+          35932,
+          1,
+          4052,
+          17765,
+          1212,
+          0,
+          36,
+          0
+        ],
+        "cpu1": [
+          39670,
+          2,
+          3382,
+          15181,
+          772,
+          0,
+          11,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 599587378278,
+      "process_user_ticks": 1156,
+      "process_system_ticks": 281,
+      "cpu_ticks": {
+        "cpu0": [
+          36486,
+          1,
+          4153,
+          17778,
+          1212,
+          0,
+          63,
+          0
+        ],
+        "cpu1": [
+          40214,
+          2,
+          3490,
+          15195,
+          772,
+          0,
+          41,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.5505,
+    "system_cpu_ms_per_echo": 0.1335,
+    "cpu_ms_per_echo": 0.684,
+    "server_cpu_irq_ms_per_echo": 0.0285,
+    "server_cpu_busy_ms_per_echo": 0.682,
+    "wall_seconds": 7.039167121,
+    "fixture_echoes_per_second": 2841.2452291882446,
+    "repeat": 0
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 600164856663,
+      "process_user_ticks": 84,
+      "process_system_ticks": 21,
+      "cpu_ticks": {
+        "cpu0": [
+          36528,
+          1,
+          4162,
+          17782,
+          1212,
+          0,
+          64,
+          0
+        ],
+        "cpu1": [
+          40256,
+          2,
+          3500,
+          15199,
+          772,
+          0,
+          43,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 611421700158,
+      "process_user_ticks": 1825,
+      "process_system_ticks": 451,
+      "cpu_ticks": {
+        "cpu0": [
+          37392,
+          1,
+          4342,
+          17808,
+          1212,
+          0,
+          95,
+          0
+        ],
+        "cpu1": [
+          41118,
+          2,
+          3680,
+          15227,
+          772,
+          0,
+          78,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.8705,
+    "system_cpu_ms_per_echo": 0.215,
+    "cpu_ms_per_echo": 1.0855,
+    "server_cpu_irq_ms_per_echo": 0.033,
+    "server_cpu_busy_ms_per_echo": 1.076,
+    "wall_seconds": 11.256843495,
+    "fixture_echoes_per_second": 1776.6969940448657,
+    "repeat": 0
+  },
+  {
+    "ingress": "socket",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 612235547932,
+      "process_user_ticks": 104,
+      "process_system_ticks": 34,
+      "cpu_ticks": {
+        "cpu0": [
+          37444,
+          1,
+          4356,
+          17819,
+          1212,
+          0,
+          97,
+          0
+        ],
+        "cpu1": [
+          41169,
+          2,
+          3692,
+          15237,
+          772,
+          0,
+          82,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 627674654417,
+      "process_user_ticks": 2349,
+      "process_system_ticks": 746,
+      "cpu_ticks": {
+        "cpu0": [
+          38548,
+          1,
+          4636,
+          17861,
+          1212,
+          0,
+          169,
+          0
+        ],
+        "cpu1": [
+          42282,
+          2,
+          3967,
+          15276,
+          772,
+          0,
+          159,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 1.1225,
+    "system_cpu_ms_per_echo": 0.356,
+    "cpu_ms_per_echo": 1.4785,
+    "server_cpu_irq_ms_per_echo": 0.0745,
+    "server_cpu_busy_ms_per_echo": 1.4605,
+    "wall_seconds": 15.439106485,
+    "fixture_echoes_per_second": 1295.4117532275054,
+    "repeat": 0
+  },
+  {
+    "ingress": "socket",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 628437344217,
+      "process_user_ticks": 102,
+      "process_system_ticks": 38,
+      "cpu_ticks": {
+        "cpu0": [
+          38598,
+          1,
+          4652,
+          17866,
+          1212,
+          0,
+          173,
+          0
+        ],
+        "cpu1": [
+          42334,
+          2,
+          3983,
+          15280,
+          772,
+          0,
+          163,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 644167935093,
+      "process_user_ticks": 2381,
+      "process_system_ticks": 769,
+      "cpu_ticks": {
+        "cpu0": [
+          39722,
+          1,
+          4936,
+          17908,
+          1212,
+          0,
+          251,
+          0
+        ],
+        "cpu1": [
+          43462,
+          2,
+          4271,
+          15322,
+          772,
+          0,
+          235,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 1.1395,
+    "system_cpu_ms_per_echo": 0.3655,
+    "cpu_ms_per_echo": 1.505,
+    "server_cpu_irq_ms_per_echo": 0.075,
+    "server_cpu_busy_ms_per_echo": 1.487,
+    "wall_seconds": 15.730590876,
+    "fixture_echoes_per_second": 1271.4080582003942,
+    "repeat": 1
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 644780257015,
+      "process_user_ticks": 86,
+      "process_system_ticks": 26,
+      "cpu_ticks": {
+        "cpu0": [
+          39765,
+          1,
+          4948,
+          17911,
+          1212,
+          0,
+          252,
+          0
+        ],
+        "cpu1": [
+          43505,
+          2,
+          4283,
+          15326,
+          772,
+          0,
+          237,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 657026171924,
+      "process_user_ticks": 1988,
+      "process_system_ticks": 478,
+      "cpu_ticks": {
+        "cpu0": [
+          40703,
+          1,
+          5142,
+          17942,
+          1212,
+          0,
+          286,
+          0
+        ],
+        "cpu1": [
+          44445,
+          2,
+          4471,
+          15358,
+          772,
+          0,
+          269,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.951,
+    "system_cpu_ms_per_echo": 0.226,
+    "cpu_ms_per_echo": 1.177,
+    "server_cpu_irq_ms_per_echo": 0.033,
+    "server_cpu_busy_ms_per_echo": 1.163,
+    "wall_seconds": 12.245914909,
+    "fixture_echoes_per_second": 1633.197694792181,
+    "repeat": 1
+  },
+  {
+    "ingress": "socket",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 657416136080,
+      "process_user_ticks": 57,
+      "process_system_ticks": 14,
+      "cpu_ticks": {
+        "cpu0": [
+          40732,
+          1,
+          5147,
+          17944,
+          1212,
+          0,
+          287,
+          0
+        ],
+        "cpu1": [
+          44473,
+          2,
+          4478,
+          15361,
+          772,
+          0,
+          270,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 665054853001,
+      "process_user_ticks": 1255,
+      "process_system_ticks": 313,
+      "cpu_ticks": {
+        "cpu0": [
+          41334,
+          1,
+          5262,
+          17954,
+          1212,
+          0,
+          318,
+          0
+        ],
+        "cpu1": [
+          45066,
+          2,
+          4598,
+          15372,
+          772,
+          0,
+          301,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.599,
+    "system_cpu_ms_per_echo": 0.1495,
+    "cpu_ms_per_echo": 0.7485,
+    "server_cpu_irq_ms_per_echo": 0.031,
+    "server_cpu_busy_ms_per_echo": 0.746,
+    "wall_seconds": 7.638716921,
+    "fixture_echoes_per_second": 2618.2407604367354,
+    "repeat": 1
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 665349359355,
+      "process_user_ticks": 49,
+      "process_system_ticks": 5,
+      "cpu_ticks": {
+        "cpu0": [
+          41358,
+          1,
+          5265,
+          17955,
+          1212,
+          0,
+          318,
+          0
+        ],
+        "cpu1": [
+          45092,
+          2,
+          4601,
+          15374,
+          772,
+          0,
+          301,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 670622786821,
+      "process_user_ticks": 1016,
+      "process_system_ticks": 82,
+      "cpu_ticks": {
+        "cpu0": [
+          41845,
+          1,
+          5300,
+          17959,
+          1212,
+          0,
+          318,
+          0
+        ],
+        "cpu1": [
+          45570,
+          2,
+          4643,
+          15378,
+          772,
+          0,
+          301,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.4835,
+    "system_cpu_ms_per_echo": 0.0385,
+    "cpu_ms_per_echo": 0.522,
+    "server_cpu_irq_ms_per_echo": 0.0,
+    "server_cpu_busy_ms_per_echo": 0.521,
+    "wall_seconds": 5.273427466,
+    "fixture_echoes_per_second": 3792.5998089379996,
+    "repeat": 1
+  },
+  {
+    "ingress": "socket",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 671009462640,
+      "process_user_ticks": 56,
+      "process_system_ticks": 14,
+      "cpu_ticks": {
+        "cpu0": [
+          41872,
+          1,
+          5306,
+          17962,
+          1212,
+          0,
+          320,
+          0
+        ],
+        "cpu1": [
+          45598,
+          2,
+          4648,
+          15381,
+          772,
+          0,
+          303,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 678283594855,
+      "process_user_ticks": 1191,
+      "process_system_ticks": 305,
+      "cpu_ticks": {
+        "cpu0": [
+          42439,
+          1,
+          5417,
+          17971,
+          1212,
+          0,
+          352,
+          0
+        ],
+        "cpu1": [
+          46162,
+          2,
+          4764,
+          15391,
+          772,
+          0,
+          334,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.5675,
+    "system_cpu_ms_per_echo": 0.1455,
+    "cpu_ms_per_echo": 0.713,
+    "server_cpu_irq_ms_per_echo": 0.0315,
+    "server_cpu_busy_ms_per_echo": 0.7105,
+    "wall_seconds": 7.274132215,
+    "fixture_echoes_per_second": 2749.468858808748,
+    "repeat": 2
+  },
+  {
+    "ingress": "socket",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 679039708380,
+      "process_user_ticks": 104,
+      "process_system_ticks": 35,
+      "cpu_ticks": {
+        "cpu0": [
+          42493,
+          1,
+          5430,
+          17975,
+          1212,
+          0,
+          355,
+          0
+        ],
+        "cpu1": [
+          46213,
+          2,
+          4780,
+          15395,
+          772,
+          0,
+          337,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 694496784132,
+      "process_user_ticks": 2324,
+      "process_system_ticks": 759,
+      "cpu_ticks": {
+        "cpu0": [
+          43590,
+          1,
+          5715,
+          18023,
+          1212,
+          0,
+          426,
+          0
+        ],
+        "cpu1": [
+          47307,
+          2,
+          5069,
+          15439,
+          772,
+          0,
+          408,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 1.11,
+    "system_cpu_ms_per_echo": 0.362,
+    "cpu_ms_per_echo": 1.472,
+    "server_cpu_irq_ms_per_echo": 0.071,
+    "server_cpu_busy_ms_per_echo": 1.4535,
+    "wall_seconds": 15.457075752,
+    "fixture_echoes_per_second": 1293.9058021639175,
+    "repeat": 2
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 694791379903,
+      "process_user_ticks": 49,
+      "process_system_ticks": 5,
+      "cpu_ticks": {
+        "cpu0": [
+          43615,
+          1,
+          5718,
+          18024,
+          1212,
+          0,
+          426,
+          0
+        ],
+        "cpu1": [
+          47331,
+          2,
+          5072,
+          15441,
+          772,
+          0,
+          408,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 700239738032,
+      "process_user_ticks": 1040,
+      "process_system_ticks": 93,
+      "cpu_ticks": {
+        "cpu0": [
+          44109,
+          1,
+          5762,
+          18028,
+          1212,
+          0,
+          426,
+          0
+        ],
+        "cpu1": [
+          47826,
+          2,
+          5115,
+          15444,
+          772,
+          0,
+          408,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.4955,
+    "system_cpu_ms_per_echo": 0.044,
+    "cpu_ms_per_echo": 0.5395,
+    "server_cpu_irq_ms_per_echo": 0.0,
+    "server_cpu_busy_ms_per_echo": 0.538,
+    "wall_seconds": 5.448358129,
+    "fixture_echoes_per_second": 3670.830647777339,
+    "repeat": 2
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 700887403322,
+      "process_user_ticks": 94,
+      "process_system_ticks": 25,
+      "cpu_ticks": {
+        "cpu0": [
+          44156,
+          1,
+          5772,
+          18033,
+          1212,
+          0,
+          428,
+          0
+        ],
+        "cpu1": [
+          47872,
+          2,
+          5126,
+          15448,
+          772,
+          0,
+          410,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 712528185921,
+      "process_user_ticks": 1908,
+      "process_system_ticks": 451,
+      "cpu_ticks": {
+        "cpu0": [
+          45051,
+          1,
+          5952,
+          18062,
+          1212,
+          0,
+          463,
+          0
+        ],
+        "cpu1": [
+          48773,
+          2,
+          5300,
+          15477,
+          772,
+          0,
+          444,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.907,
+    "system_cpu_ms_per_echo": 0.213,
+    "cpu_ms_per_echo": 1.12,
+    "server_cpu_irq_ms_per_echo": 0.0345,
+    "server_cpu_busy_ms_per_echo": 1.1095,
+    "wall_seconds": 11.640782599,
+    "fixture_echoes_per_second": 1718.0975445515235,
+    "repeat": 2
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 713152626317,
+      "process_user_ticks": 92,
+      "process_system_ticks": 21,
+      "cpu_ticks": {
+        "cpu0": [
+          45098,
+          1,
+          5961,
+          18065,
+          1212,
+          0,
+          464,
+          0
+        ],
+        "cpu1": [
+          48817,
+          2,
+          5311,
+          15481,
+          772,
+          0,
+          446,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 724535835936,
+      "process_user_ticks": 1858,
+      "process_system_ticks": 449,
+      "cpu_ticks": {
+        "cpu0": [
+          45976,
+          1,
+          6135,
+          18094,
+          1212,
+          0,
+          497,
+          0
+        ],
+        "cpu1": [
+          49690,
+          2,
+          5497,
+          15510,
+          772,
+          0,
+          476,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.883,
+    "system_cpu_ms_per_echo": 0.214,
+    "cpu_ms_per_echo": 1.097,
+    "server_cpu_irq_ms_per_echo": 0.0315,
+    "server_cpu_busy_ms_per_echo": 1.087,
+    "wall_seconds": 11.383209619,
+    "fixture_echoes_per_second": 1756.9737068372613,
+    "repeat": 3
+  },
+  {
+    "ingress": "dispatch",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 724809298728,
+      "process_user_ticks": 47,
+      "process_system_ticks": 4,
+      "cpu_ticks": {
+        "cpu0": [
+          45999,
+          1,
+          6137,
+          18095,
+          1212,
+          0,
+          497,
+          0
+        ],
+        "cpu1": [
+          49713,
+          2,
+          5499,
+          15512,
+          772,
+          0,
+          476,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 729655639047,
+      "process_user_ticks": 935,
+      "process_system_ticks": 76,
+      "cpu_ticks": {
+        "cpu0": [
+          46440,
+          1,
+          6175,
+          18098,
+          1212,
+          0,
+          497,
+          0
+        ],
+        "cpu1": [
+          50159,
+          2,
+          5533,
+          15515,
+          772,
+          0,
+          476,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.444,
+    "system_cpu_ms_per_echo": 0.036,
+    "cpu_ms_per_echo": 0.48,
+    "server_cpu_irq_ms_per_echo": 0.0,
+    "server_cpu_busy_ms_per_echo": 0.4795,
+    "wall_seconds": 4.846340319,
+    "fixture_echoes_per_second": 4126.825332837299,
+    "repeat": 3
+  },
+  {
+    "ingress": "socket",
+    "peer": "grpc",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 730474225241,
+      "process_user_ticks": 109,
+      "process_system_ticks": 42,
+      "cpu_ticks": {
+        "cpu0": [
+          46494,
+          1,
+          6194,
+          18103,
+          1212,
+          0,
+          500,
+          0
+        ],
+        "cpu1": [
+          50214,
+          2,
+          5551,
+          15518,
+          772,
+          0,
+          480,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 745726106333,
+      "process_user_ticks": 2322,
+      "process_system_ticks": 748,
+      "cpu_ticks": {
+        "cpu0": [
+          47578,
+          1,
+          6477,
+          18146,
+          1212,
+          0,
+          572,
+          0
+        ],
+        "cpu1": [
+          51312,
+          2,
+          5820,
+          15560,
+          772,
+          0,
+          552,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 1.1065,
+    "system_cpu_ms_per_echo": 0.353,
+    "cpu_ms_per_echo": 1.4595,
+    "server_cpu_irq_ms_per_echo": 0.072,
+    "server_cpu_busy_ms_per_echo": 1.439,
+    "wall_seconds": 15.251881092,
+    "fixture_echoes_per_second": 1311.3136589092942,
+    "repeat": 3
+  },
+  {
+    "ingress": "socket",
+    "peer": "direct",
+    "calls": 141560,
+    "echoes": 20000,
+    "start": {
+      "wall_ns": 746109628577,
+      "process_user_ticks": 54,
+      "process_system_ticks": 14,
+      "cpu_ticks": {
+        "cpu0": [
+          47604,
+          1,
+          6485,
+          18148,
+          1212,
+          0,
+          573,
+          0
+        ],
+        "cpu1": [
+          51340,
+          2,
+          5825,
+          15563,
+          772,
+          0,
+          553,
+          0
+        ]
+      }
+    },
+    "end": {
+      "wall_ns": 753387092774,
+      "process_user_ticks": 1198,
+      "process_system_ticks": 296,
+      "cpu_ticks": {
+        "cpu0": [
+          48173,
+          1,
+          6593,
+          18159,
+          1212,
+          0,
+          605,
+          0
+        ],
+        "cpu1": [
+          51909,
+          2,
+          5931,
+          15574,
+          772,
+          0,
+          586,
+          0
+        ]
+      }
+    },
+    "user_cpu_ms_per_echo": 0.572,
+    "system_cpu_ms_per_echo": 0.141,
+    "cpu_ms_per_echo": 0.713,
+    "server_cpu_irq_ms_per_echo": 0.0325,
+    "server_cpu_busy_ms_per_echo": 0.7085,
+    "wall_seconds": 7.277464197,
+    "fixture_echoes_per_second": 2748.210016374197,
+    "repeat": 3
+  }
+]

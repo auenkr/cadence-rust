@@ -1,0 +1,54 @@
+{
+  "server_cpus": [
+    0,
+    1
+  ],
+  "driver_cpus": [
+    2,
+    3
+  ],
+  "concurrency": 128,
+  "target_cpu_ms_per_echo": 0.5129520389843549,
+  "durable": false,
+  "reference_counts_per_thousand": {
+    "local": 922,
+    "matching": 78,
+    "public_and_peer_calls": 7078
+  },
+  "median_cpu_ms_per_echo": {
+    "dispatch-direct": 0.501,
+    "socket-direct": 0.713,
+    "dispatch-grpc": 1.1085,
+    "socket-grpc": 1.47525
+  },
+  "paired_delta_cpu_ms_per_echo": [
+    {
+      "public_direct_peer": 0.20400000000000007,
+      "public_grpc_peer": 0.393,
+      "peer_dispatch_ingress": 0.6054999999999999,
+      "peer_socket_ingress": 0.7944999999999999,
+      "interaction": 0.18899999999999995
+    },
+    {
+      "public_direct_peer": 0.22650000000000003,
+      "public_grpc_peer": 0.32799999999999985,
+      "peer_dispatch_ingress": 0.655,
+      "peer_socket_ingress": 0.7564999999999998,
+      "interaction": 0.10149999999999981
+    },
+    {
+      "public_direct_peer": 0.1735,
+      "public_grpc_peer": 0.35199999999999987,
+      "peer_dispatch_ingress": 0.5805000000000001,
+      "peer_socket_ingress": 0.759,
+      "interaction": 0.17849999999999988
+    },
+    {
+      "public_direct_peer": 0.23299999999999998,
+      "public_grpc_peer": 0.36250000000000004,
+      "peer_dispatch_ingress": 0.617,
+      "peer_socket_ingress": 0.7465,
+      "interaction": 0.12950000000000006
+    }
+  ]
+}
