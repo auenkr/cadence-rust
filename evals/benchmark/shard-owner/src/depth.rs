@@ -71,19 +71,24 @@ struct Counters {
     time: Instant,
     process: (f64, f64),
     host: (Ticks, Ticks),
-    block: Vec<u64>,
+    block: Vec<Vec<u64>>,
 }
 
 impl Counters {
-    fn read(cpus: &[String], device: &Path) -> Self {
+    fn read(cpus: &[String], devices: &[String]) -> Self {
         Self {
             time: Instant::now(),
             process: bench::process_cpu(),
             host: bench::host_cpu(cpus),
-            block: fs::read_to_string(device)
-                .unwrap()
-                .split_ascii_whitespace()
-                .map(|value| value.parse().unwrap())
+            block: devices
+                .iter()
+                .map(|device| {
+                    fs::read_to_string(format!("/sys/class/block/{device}/stat"))
+                        .unwrap()
+                        .split_ascii_whitespace()
+                        .map(|value| value.parse().unwrap())
+                        .collect()
+                })
                 .collect(),
         }
     }
@@ -133,10 +138,11 @@ fn stack_kib(addresses: &[usize]) -> (u64, u64) {
     (mapped, rss)
 }
 
-pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, device: &Path) {
+pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, devices: &[String]) {
     assert!([32, 64, 96, 128].contains(&shards));
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
+    assert!(!devices.is_empty());
     let capacity = CAPACITY_MIB / shards as u64 * 1024 * 1024;
     let paths: Vec<_> = (0..shards)
         .map(|shard| root.join(format!("shard-{shard}")))
@@ -190,7 +196,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
             .collect();
         let measured = begin + Duration::from_secs(WARMUP);
         sleep_until(measured);
-        let before = Counters::read(&cpus, device);
+        let before = Counters::read(&cpus, devices);
         let mut peak_stack = (0, 0);
         for second in 0..SECONDS {
             sleep_until(measured + Duration::from_secs(second as u64));
@@ -199,7 +205,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
             peak_stack.1 = peak_stack.1.max(rss);
         }
         sleep_until(measured + Duration::from_secs(SECONDS as u64));
-        let after = Counters::read(&cpus, device);
+        let after = Counters::read(&cpus, devices);
         let clients = workers
             .into_iter()
             .map(|worker| worker.join().unwrap())
@@ -251,7 +257,8 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
             "\"recovered_fallback\":{},\"verified_task_ids\":{:?},",
             "\"peak_worker_stack_mapped_kib\":{},\"peak_worker_stack_rss_kib\":{},",
             "\"user_s\":{:.6},\"system_s\":{:.6},\"pair_busy_s\":{:.6},\"pair_kernel_s\":{:.6},",
-            "\"guest_busy_s\":{:.6},\"guest_kernel_s\":{:.6},\"block_start\":{:?},\"block_end\":{:?}}}"
+            "\"guest_busy_s\":{:.6},\"guest_kernel_s\":{:.6},\"block_names\":{:?},",
+            "\"block_start\":{:?},\"block_end\":{:?}}}"
         ),
         shards,
         shards,
@@ -281,6 +288,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
         pair_kernel,
         guest_busy,
         guest_kernel,
+        devices,
         before.block,
         after.block,
     );

@@ -101,12 +101,37 @@ jobs:
           lsblk -b -o NAME,TYPE,SIZE,PKNAME,ROTA,MODEL,MAJ:MIN,MOUNTPOINTS > "$out/devices.txt"
           device=$(lsblk -dn -o PKNAME "$source")
           device=${device:-$(lsblk -dn -o KNAME "$source")}
-          stat="/sys/class/block/$device/stat"
-          test -r "$stat"
-          echo "$device" > "$out/device.txt"
-          for setting in scheduler nr_requests max_sectors_kb logical_block_size physical_block_size; do
-            printf '%s %s\n' "$setting" "$(cat "/sys/class/block/$device/queue/$setting")"
+          shopt -s nullglob
+          backing_disks() {
+            local node="$1" resolved slave
+            local slaves=("/sys/class/block/$node"/slaves/*)
+            if (( ${#slaves[@]} > 0 )); then
+              for slave in "${slaves[@]}"; do
+                backing_disks "${slave##*/}"
+              done
+            else
+              resolved=$(realpath "/sys/class/block/$node")
+              if [[ -f "$resolved/partition" ]]; then
+                resolved=${resolved%/*}
+              fi
+              printf '%s\n' "${resolved##*/}"
+            fi
+          }
+          {
+            printf '%s\n' "$device"
+            backing_disks "$device"
+          } | awk '!seen[$0]++' > "$out/measured-devices.txt"
+          mapfile -t devices < "$out/measured-devices.txt"
+          for node in "${devices[@]}"; do
+            test -r "/sys/class/block/$node/stat"
+            for setting in scheduler nr_requests max_sectors_kb logical_block_size physical_block_size; do
+              queue="/sys/class/block/$node/queue/$setting"
+              if [[ -r "$queue" ]]; then
+                printf '%s %s %s\n' "$node" "$setting" "$(cat "$queue")"
+              fi
+            done
           done > "$out/device-queue.txt"
+          echo "$device" > "$out/device.txt"
           df -B1 "$work" > "$out/filesystem-capacity.txt"
           cell=0
           for depth in 32 64 32 96 32 128 32 128 32 96 32 64 32; do
@@ -115,7 +140,7 @@ jobs:
             mkdir "$work/bench/$stem"
             status=0
             /usr/bin/time -v -o "$out/$stem.time" timeout 240 taskset -c "$cpus" \
-              "$binary" depth "$fixtures" "$work/bench/$stem" "$cpus" "$depth" "$stat" \
+              "$binary" depth "$fixtures" "$work/bench/$stem" "$cpus" "$depth" "${devices[@]}" \
               > "$out/$stem.log" 2>&1 || status=$?
             echo "$status" > "$out/$stem.exit"
             tail -15 "$out/$stem.log"

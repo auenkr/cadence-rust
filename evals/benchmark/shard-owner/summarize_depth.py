@@ -11,11 +11,10 @@ NATIVE_RANGE_MS = (0.244, 0.292)
 CPU_BUDGET_MS = 2000 / TARGET
 
 
-def device_counters(cell):
+def device_counters(start, end, seconds):
     # Linux whole-device block layer counters. Sectors are always 512 bytes.
-    delta = [after - before for before, after in zip(cell["block_start"], cell["block_end"])]
+    delta = [after - before for before, after in zip(start, end, strict=True)]
     assert len(delta) >= 11
-    seconds = cell["counter_s"]
     reads, writes = delta[0], delta[4]
     tail = delta[11:] + [0] * 6
     discard, discard_ms, flush, flush_ms = tail[0], tail[3], tail[4], tail[5]
@@ -32,7 +31,7 @@ def device_counters(cell):
         "flush_wait_ms": flush_ms / flush if flush else None,
         "avg_queue_depth": delta[10] / (1000 * seconds),
         "busy_percent": 100 * delta[9] / (1000 * seconds),
-        "inflight_at_start_end": [cell["block_start"][8], cell["block_end"][8]],
+        "inflight_at_start_end": [start[8], end[8]],
     }
 
 
@@ -42,7 +41,15 @@ def reduce_cell(log):
     workflows = sum(cell["workflow_buckets"])
     cell["durable_records_per_s"] = sum(cell["record_buckets"]) / cell["seconds"]
     cell["replays_per_s"] = workflows / cell["seconds"]
-    cell["block_device"] = device_counters(cell)
+    seconds = cell["counter_s"]
+    if names := cell.get("block_names"):
+        cell["block_devices"] = {
+            name: device_counters(start, end, seconds)
+            for name, start, end in zip(names, cell["block_start"], cell["block_end"], strict=True)
+        }
+        cell["block_device"] = cell["block_devices"][names[0]]
+    else:
+        cell["block_device"] = device_counters(cell["block_start"], cell["block_end"], seconds)
     cell["selected_cpu_busy_percent"] = 100 * cell["pair_busy_s"] / (2 * cell["counter_s"])
     cell["guest_busy_cores"] = cell["guest_busy_s"] / cell["counter_s"]
 

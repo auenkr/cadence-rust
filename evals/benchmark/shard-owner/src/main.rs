@@ -30,7 +30,7 @@ fn main() {
     match (mode.as_str(), rest) {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
-        ("depth", [cpus, shards, device]) => {
+        ("depth", [cpus, shards, devices @ ..]) => {
             depth::run(
                 directory,
                 echoes,
