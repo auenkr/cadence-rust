@@ -1,0 +1,194 @@
+name: Compact SQLite LLVM PGO evaluation
+
+on:
+  push:
+    branches: [t3/evaluate-llvm-pgo]
+    paths:
+      - .github/workflows/compact-llvm-pgo-eval.yml
+      - evals/benchmark/compact-pgo/run.py
+      - evals/benchmark/compact-pgo/runtime.sh
+      - evals/benchmark/compact-pgo/profiles.sh
+      - evals/benchmark/compact-pgo/decision.py
+      - evals/benchmark/compact-pgo/qualify.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: compact-llvm-pgo-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPACT_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+  INPUT_RUN: '48710395104'
+  INPUT_HEAD: 1a3c5cfb19e7730fe3ffeffe814c3754efc28610
+  RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
+  TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+  ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+  GOFLAGS: -buildvcs=false
+  MYSQL_ARGS: none
+
+jobs:
+  inputs:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 88
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Wait for the independently sealed inputs
+        run: |
+          test "$(gh run view "$INPUT_RUN" --json headSha --jq .headSha)" = "$INPUT_HEAD"
+          gh run watch "$INPUT_RUN" --exit-status --interval 60
+
+  train:
+    needs: inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: compact-source/go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.INPUT_RUN }}
+          name: package-train
+          path: ${{ runner.temp }}/generator
+      - name: Run the two unchanged, durable SDK workloads
+        working-directory: compact-source
+        run: |
+          scripts="$GITHUB_WORKSPACE/evals/benchmark/compact-pgo"
+          test "$(head -1 "$RUNNER_TEMP/generator/source.txt")" = "$COMPACT_SOURCE"
+          scripts/go-overlay.sh
+          "$scripts/runtime.sh" setup
+          "$scripts/runtime.sh" image rust "$RUNNER_TEMP/generator"
+          cp out/rust-image.txt out/control-image.txt
+          cp out/rust-binary.sha256 out/control-binary.sha256
+          export TMPDIR="$RUNNER_TEMP" PGO_RAW="$RUNNER_TEMP/raw"
+          for shape in echo activities; do
+            requests=1600
+            if [[ "$shape" == activities ]]; then requests=600; fi
+            python3 -u "$scripts/run.py" . --database sqlite-compare --control-image cadence-rust:ci \
+              --rust-services all --low-end-sql --shape "$shape" --payload-bytes 1024 \
+              --requests "$requests" --warmup 100 --concurrency 16,64 --repetitions 1 \
+              --output-dir "out/train-$shape"
+          done
+          "$scripts/profiles.sh" "$RUNNER_TEMP/generator" "$PGO_RAW" "$RUNNER_TEMP/profile"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: merged-profile
+          path: ${{ runner.temp }}/profile/
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: training-evidence
+          path: |
+            compact-source/out/
+            !compact-source/out/cadence-cli
+            !compact-source/out/cadence-benchmark
+          retention-days: 3
+
+  use:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - uses: actions/download-artifact@v5
+        with:
+          name: merged-profile
+          path: ${{ runner.temp }}/profile-input
+      - name: Build and seal the non-instrumented candidate
+        run: |
+          evals/benchmark/compact-pgo/build.sh pgo "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
+          cp "$RUNNER_TEMP/profile-input/"{profile.sha256,generator.sha256,training-drivers.sha256} "$RUNNER_TEMP/package/"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: package-pgo
+          path: |
+            ${{ runner.temp }}/package/*
+            !${{ runner.temp }}/package/elf/
+          retention-days: 3
+
+  measure:
+    needs: use
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    outputs:
+      qualify: ${{ steps.comparison.outputs.qualify }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: compact-source/go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.INPUT_RUN }}
+          name: package-control
+          path: ${{ runner.temp }}/control
+      - uses: actions/download-artifact@v5
+        with:
+          name: package-pgo
+          path: ${{ runner.temp }}/pgo
+      - name: Compare fixed workloads in reverse order on the same runner
+        id: comparison
+        working-directory: compact-source
+        run: |
+          scripts="$GITHUB_WORKSPACE/evals/benchmark/compact-pgo"
+          control="$RUNNER_TEMP/control"
+          pgo="$RUNNER_TEMP/pgo"
+          test "$(head -1 "$control/source.txt")" = "$COMPACT_SOURCE"
+          for record in source.txt base-image.txt rustc.txt cargo.txt linker.txt apk.txt recipe.Dockerfile; do
+            cmp "$control/$record" "$pgo/$record"
+          done
+          test "$(cut -d' ' -f1 "$control/elf.sha256")" != "$(cut -d' ' -f1 "$pgo/elf.sha256")"
+          scripts/go-overlay.sh
+          "$scripts/runtime.sh" setup
+          cmp out/drivers.sha256 "$pgo/training-drivers.sha256"
+          "$scripts/runtime.sh" image control "$control"
+          "$scripts/runtime.sh" image rust "$pgo"
+          export TMPDIR="$RUNNER_TEMP"
+          for shape in echo activities; do
+            requests=4000
+            concurrency=128
+            if [[ "$shape" == activities ]]; then requests=1200; concurrency=64; fi
+            python3 -u "$scripts/run.py" . --database sqlite-compare --control-image cadence-control:ci \
+              --rust-services all --low-end-sql --shape "$shape" --payload-bytes 1024 \
+              --requests "$requests" --warmup 200 --concurrency "$concurrency" --repetitions 4 \
+              --output-dir "out/$shape"
+          done
+          python3 "$scripts/decision.py" out "$control" "$pgo"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: paired-evidence
+          path: |
+            compact-source/out/
+            !compact-source/out/cadence-cli
+            !compact-source/out/cadence-benchmark
+          retention-days: 3
