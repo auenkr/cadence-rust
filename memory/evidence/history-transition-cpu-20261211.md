@@ -36,7 +36,7 @@ diagnostic cells for estimating overhead and absolute cost.
 | [48681574192](https://github.com/auenkr/cadence-rust/actions/runs/48681574192) | `9f50b2a7b15046946bc4dfd83dd56492a3da712f` | Stock release, Rust frame pointers, stock control and profiled cells |
 | [48682090201](https://github.com/auenkr/cadence-rust/actions/runs/48682090201) | `bc5f2cfae4e9a2858448f4184e33021e1da72585` | Tagged release superseded to retain frame pointers in bundled C |
 | [48682233404](https://github.com/auenkr/cadence-rust/actions/runs/48682233404) | `19fa8af8457b0093f66eb941daa8270d9fd01ce5` | Tagged release superseded after a local Go-fixture check flagged a Python struct layout mismatch |
-| [48682477720](https://github.com/auenkr/cadence-rust/actions/runs/48682477720) | `3ecea5e4e` | Tagged release with Rust and C frame pointers and corrected durable ledger |
+| [48682477720](https://github.com/auenkr/cadence-rust/actions/runs/48682477720) | `3ecea5e4ed67000e99eda6fc1e8349240eb21f81` | Tagged release with Rust and C frame pointers and corrected durable ledger |
 
 The overlay runs in the disposable hosted checkout and is archived as a
 diff. It tags the detached gRPC handler's poll stack, including the
@@ -67,8 +67,9 @@ one-workflow fixture with the pinned SQLite schema.
   `write_update`. Start appends its new branch before creating the
   execution, and non-start performs a single autocommit history-node
   insert. New branch history-node and history-tree writes share their own
-  transaction. Keeping the append outcome separate preserves branches
-  visible after an unsuccessful or ambiguous execution write.
+  transaction. The append can succeed before the execution write
+  fails. Start keeps its existing error-specific branch cleanup and
+  handles ambiguous results separately.
   [Go execution context](../../go/service/history/execution/context.go#L773) ·
   [Go SQL history store](../../go/common/persistence/sql/sql_history_store.go#L71) ·
   [Rust update](../../rust/crates/cadence-history/src/wiring/assembly/engine_cache.rs#L594) ·
