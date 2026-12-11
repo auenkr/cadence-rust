@@ -21,7 +21,27 @@ requires OpenSSL in builds that include its optional driver.
 - [Hosted lock resolution](https://github.com/auenkr/cadence-rust/actions/runs/48746803879)
   passed at `0d27363936fdbe0619a07d5132fd0e188dd78aff`.
 - [Candidate package and restart](https://github.com/auenkr/cadence-rust/actions/runs/48746950259)
-  dispatched at `1ce78b5c00d24b274110abe2758ef1850697cbb4`.
+  at `1ce78b5c00d24b274110abe2758ef1850697cbb4`.
+- [Paired Go SDK workloads](https://github.com/auenkr/cadence-rust/actions/runs/48750196050)
+  at `30ac604b57f38abe991e3b1f2ae432b6e951ac97`.
+
+## Package
+
+The candidate ELF is **41,688,336 bytes (39.76 MiB)**, down **10.70%**.
+The tool-free tar.xz is **12,777,988 bytes (12.19 MiB)**, down **9.95%**.
+The static PIE retains packed relocations and unwind sections. The
+compact dependency graph used rustls and the native certificate loader.
+The OpenSSL and native TLS graph exclusions passed.
+The installed ELF remains 6,110,153 bytes above the earlier
+35,578,183-byte experiment budget.
+
+| File | SHA-256 |
+| --- | --- |
+| Installed ELF | `dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0` |
+| Tool-free tar.xz | `b7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11` |
+
+[Candidate package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48746950259/artifacts/16501359640) ·
+[Candidate archive](https://github.com/auenkr/cadence-rust/actions/runs/48746950259/artifacts/16502048241)
 
 Changing the TLS provider can change the supported certificate and
 handshake combinations. The SQLite SDK smoke and benchmark exercise
