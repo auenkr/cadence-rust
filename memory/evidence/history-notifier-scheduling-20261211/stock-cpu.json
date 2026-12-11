@@ -1,0 +1,146 @@
+{
+  "run": 48653931933,
+  "run_head": "483dbe50117fd33d5a336fb3e95f683c228d7ad3",
+  "runtime_source": "bb2d5c49caebc2828e37eb9ad77b74f5e62e8370",
+  "archive_sha256": "ffce8bd249462941b5067d965c17bb7811d7ea9910ce53826445d832faec98ab",
+  "conditions": {
+    "mount": {
+      "target": "/",
+      "source": "/dev/sda1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "cells": {
+    "echo": {
+      "workflows": 6000,
+      "failures": 0,
+      "wp_s": 90.38797597586947,
+      "latency_ms": {
+        "p50": 1249.860526,
+        "p95": 2175.3640729999997,
+        "p99": 2350.6043449999997
+      },
+      "stack_cpu_ms_per_workflow": 15.127774833333334,
+      "cgroup_cpu_ms_per_workflow": {
+        "frontend": 4.198658833333333,
+        "history": 8.392191833333333,
+        "matching": 2.4939353333333334,
+        "worker": 0.04298883333333333
+      },
+      "sample_cpu_ms_per_workflow": {
+        "frontend": 4.080756,
+        "history": 7.872852,
+        "matching": 2.362543,
+        "worker": 0.034364
+      },
+      "scopes": {
+        "forward_task": {
+          "samples": 9,
+          "ns": 92783502,
+          "cpu_ms_per_workflow": 0.015464,
+          "fraction_of_stack_cpu": 0.0010222256855599021
+        },
+        "subscription_and_forwarding": {
+          "samples": 12,
+          "ns": 123711336,
+          "cpu_ms_per_workflow": 0.020619,
+          "fraction_of_stack_cpu": 0.001362989615271574
+        },
+        "notification_production_and_dispatch": {
+          "samples": 7,
+          "ns": 72164946,
+          "cpu_ms_per_workflow": 0.012027,
+          "fraction_of_stack_cpu": 0.0007950276978937494
+        },
+        "notifier_union": {
+          "samples": 19,
+          "ns": 195876282,
+          "cpu_ms_per_workflow": 0.032646,
+          "fraction_of_stack_cpu": 0.0021580173131653235
+        },
+        "entire_named_poll_and_notifier_union": {
+          "samples": 45,
+          "ns": 463917510,
+          "cpu_ms_per_workflow": 0.07732,
+          "fraction_of_stack_cpu": 0.005111128427799511
+        }
+      },
+      "live_hashes": {
+        "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+        "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+        "matching": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+        "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+        "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+      }
+    },
+    "activities": {
+      "workflows": 1800,
+      "failures": 0,
+      "wp_s": 21.75241100073659,
+      "latency_ms": {
+        "p50": 5891.349142,
+        "p95": 7525.0628879999995,
+        "p99": 8061.469397
+      },
+      "stack_cpu_ms_per_workflow": 66.52497944444444,
+      "cgroup_cpu_ms_per_workflow": {
+        "frontend": 18.938522777777777,
+        "history": 34.00421055555555,
+        "matching": 13.417257777777778,
+        "worker": 0.16498833333333335
+      },
+      "sample_cpu_ms_per_workflow": {
+        "frontend": 18.625429,
+        "history": 32.348223,
+        "matching": 12.77205,
+        "worker": 0.137457
+      },
+      "scopes": {
+        "forward_task": {
+          "samples": 19,
+          "ns": 195876282,
+          "cpu_ms_per_workflow": 0.10882,
+          "fraction_of_stack_cpu": 0.0016357765294895954
+        },
+        "subscription_and_forwarding": {
+          "samples": 23,
+          "ns": 237113394,
+          "cpu_ms_per_workflow": 0.13173,
+          "fraction_of_stack_cpu": 0.0019801584472492594
+        },
+        "notification_production_and_dispatch": {
+          "samples": 7,
+          "ns": 72164946,
+          "cpu_ms_per_workflow": 0.040092,
+          "fraction_of_stack_cpu": 0.0006026608401056503
+        },
+        "notifier_union": {
+          "samples": 30,
+          "ns": 309278340,
+          "cpu_ms_per_workflow": 0.171821,
+          "fraction_of_stack_cpu": 0.0025828042554073864
+        },
+        "entire_named_poll_and_notifier_union": {
+          "samples": 66,
+          "ns": 680412348,
+          "cpu_ms_per_workflow": 0.378007,
+          "fraction_of_stack_cpu": 0.005682181387454268
+        }
+      },
+      "live_hashes": {
+        "frontend": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+        "history": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+        "matching": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+        "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+        "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+      }
+    }
+  }
+}
