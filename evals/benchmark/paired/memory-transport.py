@@ -172,13 +172,17 @@ def transport_snapshot(server, cell, phase):
     ], text=True)
     (cell / f"tcp-{phase}.txt").write_text(tcp)
     sockets = {}
-    for line, info in zip(tcp.splitlines()[::2], tcp.splitlines()[1::2]):
-        if f"pid={server.name}," not in line:
+    endpoint = None
+    for line in tcp.splitlines():
+        if line[:1].isspace():
+            if endpoint is not None:
+                sent = re.search(r"\bdata_segs_out:(\d+)", line)
+                sockets[endpoint] = int(sent[1]) if sent else 0
             continue
-        fields = line.split()
-        source, destination = fields[2:4]
-        sent = re.search(r"\bdata_segs_out:(\d+)", info)
-        sockets[(source, destination)] = int(sent[1]) if sent else 0
+        endpoint = None
+        if f"pid={server.name}," in line:
+            endpoint = tuple(line.split()[2:4])
+            sockets[endpoint] = 0
     return counters, sockets
 
 
@@ -192,13 +196,27 @@ def verify_transport(cell, start, end):
             assert counters_after[link][0] > 0 and counters_after[link][1] > counters_before[link][1], (
                 link, counters_before[link], counters_after[link]
             )
-    else:
-        assert not counters_before and not counters_after, (start, end)
-        for port in ("7834", "7835"):
-            assert any(
-                endpoint[1].endswith(f":{port}") and sent > sockets_before[endpoint]
-                for endpoint, sent in sockets_after.items() if endpoint in sockets_before
-            ), (port, start, end)
+        return {
+            "memory": {
+                f"{src}->{dst}": {
+                    "connections_before": counters_before[(src, dst)][0],
+                    "connections_after": counters_after[(src, dst)][0],
+                    "requests": counters_after[(src, dst)][1] - counters_before[(src, dst)][1],
+                }
+                for src, dst in sorted(LINKS)
+            }
+        }
+    assert not counters_before and not counters_after, (start, end)
+    per_port = {}
+    for port in ("7834", "7835"):
+        progress = {
+            f"{source}->{target}": sent - sockets_before[(source, target)]
+            for (source, target), sent in sockets_after.items()
+            if (source, target) in sockets_before and target.endswith(f":{port}")
+        }
+        assert any(sent > 0 for sent in progress.values()), (port, start, end)
+        per_port[port] = progress
+    return {"tcp_data_segments": per_port}
 
 
 def collect(container, server_mask, driver_mask, sdk_pid, cell):
@@ -241,7 +259,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         time.sleep(0.1)
     after = extra_snapshot(selected)[container]
     transport_after = transport_snapshot(roles["server"], cell, "after")
-    verify_transport(cell, transport_before, transport_after)
+    transport = verify_transport(cell, transport_before, transport_after)
     for process in samples.values():
         process.sample()
     delta = {k: after[k] - before[k] for k in ("usage_usec", "user_usec", "system_usec", "nr_throttled")}
@@ -252,6 +270,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         "memory_limit_bytes": memory_limit,
         "memory_peak_sample_bytes": max(memory_peak, after["memory_bytes"]),
         "stack_cpu": delta,
+        "transport": transport,
         "measurement_markers_ns": {
             "warmup_finished": start.stat().st_mtime_ns,
             "sampler_ready": (cell / "measurement.ready").stat().st_mtime_ns,
@@ -305,6 +324,7 @@ def report(out):
         latencies = sdk["latency_ms"]
         rows[cell.name] = {
             "successful": sdk["successful"],
+            "transport": resources["transport"],
             "errors": sdk["failed"],
             "full_workflows_per_second": sdk["successful_workflows_per_second"],
             "middle_half_workflows_per_second": middle,

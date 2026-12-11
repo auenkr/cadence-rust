@@ -22,7 +22,7 @@ use tonic::{
     transport::{server::Connected, Channel, Endpoint},
 };
 
-type Links = BTreeMap<(&'static str, &'static str), Link>;
+type Links = BTreeMap<(&'static str, &'static str), Arc<Link>>;
 pub type Incoming = Pin<Box<dyn tokio_stream::Stream<Item = io::Result<MemoryStream>> + Send>>;
 static PEERS: OnceLock<Peers> = OnceLock::new();
 
@@ -37,10 +37,10 @@ struct Listener {
     receive: Mutex<Option<mpsc::Receiver<MemoryStream>>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Link {
-    connections: Arc<AtomicU64>,
-    requests: Arc<AtomicU64>,
+    connections: AtomicU64,
+    requests: AtomicU64,
 }
 
 /// Called once by the experimental same-process supervisor, before starting roles.
@@ -95,7 +95,7 @@ pub fn connector(endpoint: &Endpoint, source: &'static str) -> Option<Channel> {
 }
 
 pub fn record_request(extensions: &Extensions) {
-    if let Some(link) = extensions.get::<Link>() {
+    if let Some(link) = extensions.get::<Arc<Link>>() {
         link.requests.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -120,11 +120,11 @@ pub fn snapshot() -> String {
 
 pub struct MemoryStream {
     io: DuplexStream,
-    link: Link,
+    link: Arc<Link>,
 }
 
 impl Connected for MemoryStream {
-    type ConnectInfo = Link;
+    type ConnectInfo = Arc<Link>;
 
     fn connect_info(&self) -> Self::ConnectInfo {
         self.link.clone()
@@ -140,6 +140,18 @@ impl AsyncRead for MemoryStream {
 impl AsyncWrite for MemoryStream {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         Pin::new(&mut self.io).poll_write(cx, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.io.is_write_vectored()
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.io).poll_write_vectored(cx, bufs)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
