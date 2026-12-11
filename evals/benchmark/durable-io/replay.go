@@ -73,7 +73,7 @@ func systemCPUTicks() (selected, guest [8]uint64) {
 				guest[i], err = strconv.ParseUint(fields[i+1], 10, 64)
 				must(err)
 			}
-		case "cpu"+wanted[0], "cpu"+wanted[1]:
+		case "cpu" + wanted[0], "cpu" + wanted[1]:
 			matched++
 			for i := range selected {
 				value, err := strconv.ParseUint(fields[i+1], 10, 64)
