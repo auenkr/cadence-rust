@@ -75,13 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (directory, packages) in [
             (
                 out.as_path(),
-                &[
-                    "api",
-                    "admin",
-                    "history",
-                    "matching",
-                    "sharddistributor",
-                ][..],
+                &["api", "admin", "history", "matching", "sharddistributor"][..],
             ),
             (native_out.as_path(), &["matching"][..]),
         ] {
