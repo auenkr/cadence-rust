@@ -76,8 +76,10 @@ production transport, Matching task delivery and Frontend admission.
 Reopen verified the captured append bytes, execution rows and task
 rows for both routes. All 13 joined transitions occupied exactly one
 slot. In the SIGKILL test after the joined write, the recovered task
-IDs were 35, 36 and 37. A full write with a lost acknowledgment
-recovered both records in either arm. A known failure or uncertain
+IDs were 35, 36 and 37. The four timing cells recovered 140,470
+replays and 1,286,162 ordered task IDs, including warmup and drain.
+A completed write with a lost acknowledgment recovered both the
+append and execution mutation in either arm. A known failure or uncertain
 partial mutation left an append in the split arm and no append in
 the joined arm. Both kept the preceding mutation and task state.
 This difference remains observable through the storage recovery
