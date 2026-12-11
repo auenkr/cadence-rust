@@ -13,7 +13,10 @@ pub(crate) trait EncodeMessage: Send + 'static {
     fn encode(self, buf: &mut EncodeBuf<'_>) -> Result<(), Status>;
 }
 
-pub(crate) fn encode<T: Message + 'static>(message: T, buf: &mut EncodeBuf<'_>) -> Result<(), Status> {
+pub(crate) fn encode<T: Message + 'static>(
+    message: T,
+    buf: &mut EncodeBuf<'_>,
+) -> Result<(), Status> {
     ProstCodec::<T, ()>::raw_encoder(Default::default()).encode(message, buf)
 }
 

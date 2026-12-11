@@ -147,7 +147,8 @@ fn share_service_unary(module: &str, generated: &mut String) -> Option<usize> {
                 #[allow(clippy::large_enum_variant)]
                 enum UnaryResponse {{ {responses} }}
                 impl crate::shared_unary::EncodeMessage for UnaryRequest {{
-                    fn encode(self, buf: &mut tonic::codec::EncodeBuf<'_>)                     -> Result<(), tonic::Status> {{
+                    fn encode(self, buf: &mut tonic::codec::EncodeBuf<'_>)
+                        -> Result<(), tonic::Status> {{
                         match self {{ {encoders} }}
                     }}
                 }}"
