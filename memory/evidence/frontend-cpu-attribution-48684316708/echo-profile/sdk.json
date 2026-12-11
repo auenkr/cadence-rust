@@ -1,0 +1,24 @@
+{
+  "concurrency": 128,
+  "elapsed_seconds": 36.046585034,
+  "endpoint": "127.0.0.1:7933",
+  "errors": [],
+  "failed": 0,
+  "label": "profile",
+  "latency_ms": {
+    "p50": 739.09194,
+    "p95": 1485.795893,
+    "p99": 1608.861125
+  },
+  "measured_end_utc": "2026-12-11T00:48:50.203242479Z",
+  "measured_start_utc": "2026-12-11T00:48:14.156650125Z",
+  "payload_bytes": 1024,
+  "requests": 6000,
+  "shape": "echo",
+  "sticky_execution": false,
+  "successful": 6000,
+  "successful_workflows_per_second": 166.45127393734126,
+  "target_rate": 0,
+  "transport": "tchannel",
+  "warmup": 200
+}

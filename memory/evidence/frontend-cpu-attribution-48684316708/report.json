@@ -1,0 +1,741 @@
+{
+  "echo-control": {
+    "completed": 6000,
+    "throughput": 174.12312877666966,
+    "latency_ms": {
+      "p50": 667.148995,
+      "p95": 1281.692491,
+      "p99": 1581.642697
+    },
+    "cpu_ms_per_completion": {
+      "cgroup": 9.311599333333334,
+      "frontend": 2.7116666666666664,
+      "history": 5.195,
+      "matching": 1.3866666666666667,
+      "worker": 0.018333333333333333
+    },
+    "two_cpu_ceiling_per_second": 214.78587387673252,
+    "cgroup_less_processes_cpu_ms_per_completion": -6.733333333386327e-05
+  },
+  "echo-profile": {
+    "completed": 6000,
+    "throughput": 166.45127393734126,
+    "latency_ms": {
+      "p50": 739.09194,
+      "p95": 1485.795893,
+      "p99": 1608.861125
+    },
+    "cpu_ms_per_completion": {
+      "cgroup": 10.032416833333333,
+      "frontend": 3.055,
+      "history": 5.491666666666666,
+      "matching": 1.4666666666666666,
+      "worker": 0.02
+    },
+    "two_cpu_ceiling_per_second": 199.35375824446157,
+    "cgroup_less_processes_cpu_ms_per_completion": -0.0009165000000006529,
+    "samples": 6972,
+    "sampled_cpu_ms_per_completion": 2.905,
+    "sampler_to_frontend_cpu_ratio": 0.950900163666121,
+    "stack_quality_samples": {
+      "single_frame": 1128,
+      "kernel_leaf": 2004
+    },
+    "stages": {
+      "other / runtime / unresolved": {
+        "samples": 1743,
+        "frontend_cpu_share": 0.25,
+        "stack_cpu_share": 0.07612821642960377,
+        "estimated_cpu_ms_per_completion": 0.76375,
+        "two_cpu_ceiling_if_entire_stage_removed": 215.78076286087963
+      },
+      "other kernel work": {
+        "samples": 1058,
+        "frontend_cpu_share": 0.15174985656913367,
+        "stack_cpu_share": 0.04620978369622535,
+        "estimated_cpu_ms_per_completion": 0.4635958118187034,
+        "two_cpu_ceiling_if_entire_stage_removed": 209.01216518766321
+      },
+      "caller context / policy / metrics": {
+        "samples": 944,
+        "frontend_cpu_share": 0.13539873780837636,
+        "stack_cpu_share": 0.041230657664685,
+        "estimated_cpu_ms_per_completion": 0.4136431440045898,
+        "two_cpu_ceiling_if_entire_stage_removed": 207.926713383312
+      },
+      "internal RPC": {
+        "samples": 916,
+        "frontend_cpu_share": 0.13138267355134825,
+        "stack_cpu_share": 0.04000771442886808,
+        "estimated_cpu_ms_per_completion": 0.40137406769936895,
+        "two_cpu_ceiling_if_entire_stage_removed": 207.66183358010971
+      },
+      "shared kernel socket work": {
+        "samples": 903,
+        "frontend_cpu_share": 0.12951807228915663,
+        "stack_cpu_share": 0.03943991935509593,
+        "estimated_cpu_ms_per_completion": 0.3956777108433735,
+        "two_cpu_ceiling_if_entire_stage_removed": 207.53908293859013
+      },
+      "branch read": {
+        "samples": 525,
+        "frontend_cpu_share": 0.07530120481927711,
+        "stack_cpu_share": 0.0229301856715674,
+        "estimated_cpu_ms_per_completion": 0.2300451807228916,
+        "two_cpu_ceiling_if_entire_stage_removed": 204.03225575183998
+      },
+      "other handler / dispatch": {
+        "samples": 340,
+        "frontend_cpu_share": 0.04876649454962708,
+        "stack_cpu_share": 0.014850025006348414,
+        "estimated_cpu_ms_per_completion": 0.14898164084911075,
+        "two_cpu_ceiling_if_entire_stage_removed": 202.35879135635795
+      },
+      "adapter / conversion": {
+        "samples": 324,
+        "frontend_cpu_share": 0.04647160068846816,
+        "stack_cpu_share": 0.01415120030016731,
+        "estimated_cpu_ms_per_completion": 0.14197074010327024,
+        "two_cpu_ceiling_if_entire_stage_removed": 202.21534813975532
+      },
+      "owner routing": {
+        "samples": 93,
+        "frontend_cpu_share": 0.01333907056798623,
+        "stack_cpu_share": 0.004061918604677654,
+        "estimated_cpu_ms_per_completion": 0.04075086058519794,
+        "two_cpu_ceiling_if_entire_stage_removed": 200.16681957292403
+      },
+      "public TChannel framing": {
+        "samples": 80,
+        "frontend_cpu_share": 0.011474469305794608,
+        "stack_cpu_share": 0.003494123530905509,
+        "estimated_cpu_ms_per_completion": 0.035054503729202525,
+        "two_cpu_ceiling_if_entire_stage_removed": 200.05276732619882
+      },
+      "public Thrift write": {
+        "samples": 24,
+        "frontend_cpu_share": 0.0034423407917383822,
+        "stack_cpu_share": 0.0010482370592716527,
+        "estimated_cpu_ms_per_completion": 0.010516351118760758,
+        "two_cpu_ceiling_if_entire_stage_removed": 199.56294752171135
+      },
+      "public Thrift read": {
+        "samples": 22,
+        "frontend_cpu_share": 0.003155479059093517,
+        "stack_cpu_share": 0.000960883970999015,
+        "estimated_cpu_ms_per_completion": 0.009639988525530696,
+        "two_cpu_ceiling_if_entire_stage_removed": 199.5454983152777
+      }
+    },
+    "routes": {
+      "shared / unresolved": 6284,
+      "PollForDecisionTask": 263,
+      "RespondDecisionTaskCompleted": 169,
+      "StartWorkflowExecution": 122,
+      "internal mutable-state call": 85,
+      "GetWorkflowExecutionHistory": 30,
+      "PollForActivityTask": 10,
+      "RespondActivityTaskCompleted": 9
+    },
+    "route_stages": {
+      "shared / unresolved": {
+        "other / runtime / unresolved": 1584,
+        "other kernel work": 1055,
+        "shared kernel socket work": 903,
+        "branch read": 525,
+        "internal RPC": 751,
+        "caller context / policy / metrics": 810,
+        "other handler / dispatch": 340,
+        "public Thrift write": 24,
+        "public TChannel framing": 80,
+        "owner routing": 78,
+        "adapter / conversion": 112,
+        "public Thrift read": 22
+      },
+      "PollForDecisionTask": {
+        "adapter / conversion": 99,
+        "internal RPC": 60,
+        "caller context / policy / metrics": 33,
+        "other / runtime / unresolved": 70,
+        "other kernel work": 1
+      },
+      "StartWorkflowExecution": {
+        "other / runtime / unresolved": 21,
+        "caller context / policy / metrics": 41,
+        "internal RPC": 25,
+        "adapter / conversion": 29,
+        "owner routing": 6
+      },
+      "RespondDecisionTaskCompleted": {
+        "caller context / policy / metrics": 30,
+        "other / runtime / unresolved": 38,
+        "internal RPC": 49,
+        "adapter / conversion": 51,
+        "other kernel work": 1
+      },
+      "internal mutable-state call": {
+        "owner routing": 9,
+        "internal RPC": 25,
+        "other / runtime / unresolved": 18,
+        "caller context / policy / metrics": 26,
+        "adapter / conversion": 7
+      },
+      "GetWorkflowExecutionHistory": {
+        "adapter / conversion": 15,
+        "other / runtime / unresolved": 11,
+        "caller context / policy / metrics": 3,
+        "other kernel work": 1
+      },
+      "PollForActivityTask": {
+        "adapter / conversion": 4,
+        "other / runtime / unresolved": 1,
+        "caller context / policy / metrics": 1,
+        "internal RPC": 4
+      },
+      "RespondActivityTaskCompleted": {
+        "adapter / conversion": 7,
+        "internal RPC": 2
+      }
+    },
+    "adapter_sites": {
+      "history events deserialized from JSON, call site unresolved": {
+        "samples": 97,
+        "estimated_cpu_ms_per_completion": 0.04250358577165806
+      },
+      "JSON to public typed Thrift result": {
+        "samples": 92,
+        "estimated_cpu_ms_per_completion": 0.040312679288582905
+      },
+      "public request Thrift struct to typed JSON": {
+        "samples": 64,
+        "estimated_cpu_ms_per_completion": 0.028043602983362018
+      },
+      "internal gRPC bridge": {
+        "samples": 52,
+        "estimated_cpu_ms_per_completion": 0.022785427423981642
+      },
+      "other / unresolved": {
+        "samples": 11,
+        "estimated_cpu_ms_per_completion": 0.004819994262765348
+      },
+      "typed workflow backend JSON": {
+        "samples": 8,
+        "estimated_cpu_ms_per_completion": 0.003505450372920252
+      }
+    },
+    "top_leaves": [
+      [
+        "finish_task_switch.isra.0+0x9b ([kernel.kallsyms])",
+        320
+      ],
+      [
+        "_raw_spin_unlock_irqrestore+0x21 ([kernel.kallsyms])",
+        271
+      ],
+      [
+        "memcpy+0x104 (/binaries/cadence-server)",
+        180
+      ],
+      [
+        "memcpy+0x110 (/binaries/cadence-server)",
+        120
+      ],
+      [
+        "_raw_spin_unlock_irq+0x15 ([kernel.kallsyms])",
+        50
+      ],
+      [
+        "_rjem_malloc+0x63 (/binaries/cadence-server)",
+        49
+      ],
+      [
+        "memcmp+0x36 (/binaries/cadence-server)",
+        46
+      ],
+      [
+        "_rjem_je_arena_ralloc_no_move+0x1de (/binaries/cadence-server)",
+        34
+      ],
+      [
+        "memcmp+0x34 (/binaries/cadence-server)",
+        33
+      ],
+      [
+        "hyperv_flush_tlb_multi+0x390 ([kernel.kallsyms])",
+        33
+      ],
+      [
+        "memcpy+0x3 (/binaries/cadence-server)",
+        31
+      ],
+      [
+        "_rjem_malloc+0x7 (/binaries/cadence-server)",
+        31
+      ],
+      [
+        "do_rallocx+0xf9 (/binaries/cadence-server)",
+        29
+      ],
+      [
+        "memcpy+0x21 (/binaries/cadence-server)",
+        28
+      ],
+      [
+        "memcpy+0x108 (/binaries/cadence-server)",
+        27
+      ],
+      [
+        "memcpy+0x113 (/binaries/cadence-server)",
+        26
+      ],
+      [
+        "memcpy+0x12b (/binaries/cadence-server)",
+        26
+      ],
+      [
+        "do_syscall_64+0x50 ([kernel.kallsyms])",
+        23
+      ],
+      [
+        "syscall+0x58 (/binaries/cadence-server)",
+        22
+      ],
+      [
+        "_copy_to_iter+0x91 ([kernel.kallsyms])",
+        21
+      ],
+      [
+        "_rjem_sdallocx+0x3 (/binaries/cadence-server)",
+        21
+      ],
+      [
+        "sccp+0x19 (/binaries/cadence-server)",
+        20
+      ],
+      [
+        "_rjem_malloc+0x3b (/binaries/cadence-server)",
+        20
+      ],
+      [
+        "memcpy+0x119 (/binaries/cadence-server)",
+        19
+      ],
+      [
+        "memcmp+0x24 (/binaries/cadence-server)",
+        18
+      ],
+      [
+        "__pthread_mutex_trylock+0x2 (/binaries/cadence-server)",
+        18
+      ],
+      [
+        "irqentry_exit+0x141 ([kernel.kallsyms])",
+        18
+      ],
+      [
+        "[unknown] ([vdso])",
+        17
+      ],
+      [
+        "__pthread_mutex_unlock+0x157 (/binaries/cadence-server)",
+        17
+      ],
+      [
+        "<alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<alloc::string::String, serde_json::value::Value, alloc::alloc::Global>+0x636 (/binaries/cadence-server)",
+        17
+      ],
+      [
+        "core::ptr::drop_glue::<(i16, cadence_thrift::value::Value)>+0xf (/binaries/cadence-server)",
+        17
+      ],
+      [
+        "<core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write+0x124 (/binaries/cadence-server)",
+        15
+      ],
+      [
+        "memcpy+0x13e (/binaries/cadence-server)",
+        14
+      ],
+      [
+        "memcpy+0xe3 (/binaries/cadence-server)",
+        13
+      ],
+      [
+        "memcmp+0x2f (/binaries/cadence-server)",
+        13
+      ]
+    ],
+    "two_cpu_ceiling_if_entire_frontend_removed": 286.6390310014683
+  },
+  "activities-control": {
+    "completed": 1500,
+    "throughput": 23.867070971191424,
+    "latency_ms": {
+      "p50": 5314.716901,
+      "p95": 7318.597569,
+      "p99": 8082.917298
+    },
+    "cpu_ms_per_completion": {
+      "cgroup": 70.72797666666666,
+      "frontend": 22.953333333333333,
+      "history": 34.0,
+      "matching": 13.566666666666666,
+      "worker": 0.20666666666666667
+    },
+    "two_cpu_ceiling_per_second": 28.27735352059885,
+    "cgroup_less_processes_cpu_ms_per_completion": 0.001310000000003697
+  },
+  "activities-profile": {
+    "completed": 1500,
+    "throughput": 22.948117739029353,
+    "latency_ms": {
+      "p50": 5483.947469000001,
+      "p95": 7622.714987,
+      "p99": 8114.088425
+    },
+    "cpu_ms_per_completion": {
+      "cgroup": 73.68394933333333,
+      "frontend": 24.313333333333333,
+      "history": 35.086666666666666,
+      "matching": 14.073333333333334,
+      "worker": 0.20666666666666667
+    },
+    "two_cpu_ceiling_per_second": 27.142953358164192,
+    "cgroup_less_processes_cpu_ms_per_completion": 0.003949333333338245,
+    "samples": 13902,
+    "sampled_cpu_ms_per_completion": 23.17,
+    "sampler_to_frontend_cpu_ratio": 0.952975047984645,
+    "stack_quality_samples": {
+      "single_frame": 2194,
+      "kernel_leaf": 4002
+    },
+    "stages": {
+      "other / runtime / unresolved": {
+        "samples": 3719,
+        "frontend_cpu_share": 0.2675154654006618,
+        "stack_cpu_share": 0.08827149930148637,
+        "estimated_cpu_ms_per_completion": 6.50419268210809,
+        "two_cpu_ceiling_if_entire_stage_removed": 29.77087294887549
+      },
+      "other kernel work": {
+        "samples": 2052,
+        "frontend_cpu_share": 0.14760466119982737,
+        "stack_cpu_share": 0.04870479068745631,
+        "estimated_cpu_ms_per_completion": 3.588761329305136,
+        "two_cpu_ceiling_if_entire_stage_removed": 28.532629085538158
+      },
+      "internal RPC": {
+        "samples": 1809,
+        "frontend_cpu_share": 0.13012516184721623,
+        "stack_cpu_share": 0.04293711810604701,
+        "estimated_cpu_ms_per_completion": 3.163776435045317,
+        "two_cpu_ceiling_if_entire_stage_removed": 28.360679190118
+      },
+      "caller context / policy / metrics": {
+        "samples": 1792,
+        "frontend_cpu_share": 0.12890231621349446,
+        "stack_cpu_share": 0.04253361837812949,
+        "estimated_cpu_ms_per_completion": 3.1340449815374285,
+        "two_cpu_ceiling_if_entire_stage_removed": 28.348727306943378
+      },
+      "shared kernel socket work": {
+        "samples": 1688,
+        "frontend_cpu_share": 0.1214213782189613,
+        "stack_cpu_share": 0.040065149454398756,
+        "estimated_cpu_ms_per_completion": 2.9521584424303455,
+        "two_cpu_ceiling_if_entire_stage_removed": 28.275828659347937
+      },
+      "branch read": {
+        "samples": 1000,
+        "frontend_cpu_share": 0.07193209610128039,
+        "stack_cpu_share": 0.023735278112795473,
+        "estimated_cpu_ms_per_completion": 1.7489090298757972,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.802862020553714
+      },
+      "adapter / conversion": {
+        "samples": 795,
+        "frontend_cpu_share": 0.05718601640051791,
+        "stack_cpu_share": 0.0188695460996724,
+        "estimated_cpu_ms_per_completion": 1.3903826787512588,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.664978953880915
+      },
+      "other handler / dispatch": {
+        "samples": 622,
+        "frontend_cpu_share": 0.044741763774996404,
+        "stack_cpu_share": 0.014763342986158784,
+        "estimated_cpu_ms_per_completion": 1.0878214165827458,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.549678714180107
+      },
+      "owner routing": {
+        "samples": 187,
+        "frontend_cpu_share": 0.013451301970939434,
+        "stack_cpu_share": 0.004438497007092754,
+        "estimated_cpu_ms_per_completion": 0.3270459885867741,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.2639643824773
+      },
+      "public TChannel framing": {
+        "samples": 150,
+        "frontend_cpu_share": 0.01078981441519206,
+        "stack_cpu_share": 0.0035602917169193214,
+        "estimated_cpu_ms_per_completion": 0.2623363544813696,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.23993547480455
+      },
+      "public Thrift write": {
+        "samples": 52,
+        "frontend_cpu_share": 0.0037404689972665803,
+        "stack_cpu_share": 0.0012342344618653646,
+        "estimated_cpu_ms_per_completion": 0.09094326955354146,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.176495525494484
+      },
+      "public Thrift read": {
+        "samples": 36,
+        "frontend_cpu_share": 0.002589555459646094,
+        "stack_cpu_share": 0.0008544700120606371,
+        "estimated_cpu_ms_per_completion": 0.0629607250755287,
+        "two_cpu_ceiling_if_entire_stage_removed": 27.166166032381522
+      }
+    },
+    "routes": {
+      "shared / unresolved": 12657,
+      "PollForDecisionTask": 600,
+      "RespondDecisionTaskCompleted": 317,
+      "PollForActivityTask": 195,
+      "StartWorkflowExecution": 46,
+      "RespondActivityTaskCompleted": 40,
+      "internal mutable-state call": 29,
+      "GetWorkflowExecutionHistory": 18
+    },
+    "route_stages": {
+      "shared / unresolved": {
+        "other / runtime / unresolved": 3317,
+        "other kernel work": 2040,
+        "shared kernel socket work": 1688,
+        "internal RPC": 1577,
+        "branch read": 1000,
+        "adapter / conversion": 347,
+        "owner routing": 181,
+        "other handler / dispatch": 620,
+        "public Thrift write": 52,
+        "public TChannel framing": 150,
+        "caller context / policy / metrics": 1649,
+        "public Thrift read": 36
+      },
+      "PollForDecisionTask": {
+        "adapter / conversion": 198,
+        "other / runtime / unresolved": 272,
+        "internal RPC": 73,
+        "caller context / policy / metrics": 48,
+        "other kernel work": 7,
+        "other handler / dispatch": 2
+      },
+      "RespondDecisionTaskCompleted": {
+        "internal RPC": 84,
+        "caller context / policy / metrics": 39,
+        "adapter / conversion": 123,
+        "other / runtime / unresolved": 69,
+        "other kernel work": 2
+      },
+      "PollForActivityTask": {
+        "caller context / policy / metrics": 38,
+        "internal RPC": 53,
+        "other / runtime / unresolved": 39,
+        "adapter / conversion": 64,
+        "other kernel work": 1
+      },
+      "RespondActivityTaskCompleted": {
+        "adapter / conversion": 37,
+        "internal RPC": 3
+      },
+      "StartWorkflowExecution": {
+        "other / runtime / unresolved": 8,
+        "owner routing": 2,
+        "adapter / conversion": 15,
+        "internal RPC": 9,
+        "caller context / policy / metrics": 11,
+        "other kernel work": 1
+      },
+      "internal mutable-state call": {
+        "internal RPC": 10,
+        "other / runtime / unresolved": 6,
+        "owner routing": 4,
+        "adapter / conversion": 3,
+        "caller context / policy / metrics": 6
+      },
+      "GetWorkflowExecutionHistory": {
+        "adapter / conversion": 8,
+        "other / runtime / unresolved": 8,
+        "caller context / policy / metrics": 1,
+        "other kernel work": 1
+      }
+    },
+    "adapter_sites": {
+      "history events deserialized from JSON, call site unresolved": {
+        "samples": 303,
+        "estimated_cpu_ms_per_completion": 0.5299194360523666
+      },
+      "JSON to public typed Thrift result": {
+        "samples": 232,
+        "estimated_cpu_ms_per_completion": 0.40574689493118493
+      },
+      "internal gRPC bridge": {
+        "samples": 109,
+        "estimated_cpu_ms_per_completion": 0.19063108425646189
+      },
+      "public request Thrift struct to typed JSON": {
+        "samples": 104,
+        "estimated_cpu_ms_per_completion": 0.1818865391070829
+      },
+      "other / unresolved": {
+        "samples": 30,
+        "estimated_cpu_ms_per_completion": 0.05246727089627391
+      },
+      "typed workflow backend JSON": {
+        "samples": 17,
+        "estimated_cpu_ms_per_completion": 0.029731453507888552
+      }
+    },
+    "top_leaves": [
+      [
+        "memcpy+0x110 (/binaries/cadence-server)",
+        662
+      ],
+      [
+        "_raw_spin_unlock_irqrestore+0x21 ([kernel.kallsyms])",
+        524
+      ],
+      [
+        "finish_task_switch.isra.0+0x9b ([kernel.kallsyms])",
+        387
+      ],
+      [
+        "memcpy+0x104 (/binaries/cadence-server)",
+        308
+      ],
+      [
+        "handle_softirqs+0x77 ([kernel.kallsyms])",
+        198
+      ],
+      [
+        "_rjem_malloc+0x63 (/binaries/cadence-server)",
+        104
+      ],
+      [
+        "memcmp+0x36 (/binaries/cadence-server)",
+        99
+      ],
+      [
+        "hyperv_flush_tlb_multi+0x390 ([kernel.kallsyms])",
+        86
+      ],
+      [
+        "_raw_spin_unlock_irq+0x15 ([kernel.kallsyms])",
+        71
+      ],
+      [
+        "_copy_to_iter+0x91 ([kernel.kallsyms])",
+        63
+      ],
+      [
+        "sccp+0x19 (/binaries/cadence-server)",
+        55
+      ],
+      [
+        "memcmp+0x34 (/binaries/cadence-server)",
+        54
+      ],
+      [
+        "memcpy+0x113 (/binaries/cadence-server)",
+        53
+      ],
+      [
+        "do_rallocx+0xf9 (/binaries/cadence-server)",
+        49
+      ],
+      [
+        "do_syscall_64+0x50 ([kernel.kallsyms])",
+        44
+      ],
+      [
+        "_rjem_je_arena_ralloc_no_move+0x1de (/binaries/cadence-server)",
+        43
+      ],
+      [
+        "[unknown] ([vdso])",
+        41
+      ],
+      [
+        "memcpy+0x0 (/binaries/cadence-server)",
+        41
+      ],
+      [
+        "memcpy+0x108 (/binaries/cadence-server)",
+        41
+      ],
+      [
+        "memcpy+0x21 (/binaries/cadence-server)",
+        36
+      ],
+      [
+        "<alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<alloc::string::String, serde_json::value::Value, alloc::alloc::Global>+0x636 (/binaries/cadence-server)",
+        36
+      ],
+      [
+        "<alloc::collections::btree::map::IntoIter<alloc::string::String, cadence_api::types::IsolationGroupPartition>>::dying_next+0x1d1 (/binaries/cadence-server)",
+        36
+      ],
+      [
+        "__pthread_mutex_trylock+0x2 (/binaries/cadence-server)",
+        35
+      ],
+      [
+        "_rjem_malloc+0x0 (/binaries/cadence-server)",
+        34
+      ],
+      [
+        "_rjem_malloc+0x3b (/binaries/cadence-server)",
+        31
+      ],
+      [
+        "memcpy+0x3 (/binaries/cadence-server)",
+        30
+      ],
+      [
+        "_rjem_sdallocx+0x3 (/binaries/cadence-server)",
+        30
+      ],
+      [
+        "_rjem_malloc+0x7 (/binaries/cadence-server)",
+        28
+      ],
+      [
+        "syscall+0x58 (/binaries/cadence-server)",
+        27
+      ],
+      [
+        "memcpy+0x12b (/binaries/cadence-server)",
+        27
+      ],
+      [
+        "do_user_addr_fault+0xc8 ([kernel.kallsyms])",
+        27
+      ],
+      [
+        "core::ptr::drop_glue::<(i16, cadence_thrift::value::Value)>+0xf (/binaries/cadence-server)",
+        27
+      ],
+      [
+        "<core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write+0x124 (/binaries/cadence-server)",
+        26
+      ],
+      [
+        "_rjem_sdallocx+0x82 (/binaries/cadence-server)",
+        26
+      ],
+      [
+        "core::str::converts::from_utf8+0x53 (/binaries/cadence-server)",
+        23
+      ]
+    ],
+    "two_cpu_ceiling_if_entire_frontend_removed": 40.50992598512443
+  }
+}

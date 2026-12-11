@@ -1,0 +1,2 @@
+[ perf record: Woken up 231 times to write data ]
+[ perf record: Captured and wrote 57.882 MB /dev/shm/frontend-cpu-w4f16h5z/perf.data (6972 samples) ]

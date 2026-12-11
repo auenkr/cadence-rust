@@ -1,0 +1,143 @@
+{
+  "after": {
+    "cpu_full_stall_usec": 328917,
+    "cpu_max": "max 100000",
+    "cpu_some_stall_usec": 20106844,
+    "host_stack_cpu_iowait_ticks": 1341,
+    "host_stack_cpu_irq_ticks": 0,
+    "host_stack_cpu_softirq_ticks": 266,
+    "host_stack_cpu_steal_ticks": 0,
+    "host_tcp_ActiveOpens": 1024,
+    "host_tcp_InSegs": 537540,
+    "host_tcp_OutSegs": 512676,
+    "host_tcp_PassiveOpens": 796,
+    "host_tcp_RetransSegs": 4,
+    "io_full_stall_usec": 1431148,
+    "io_some_stall_usec": 4165037,
+    "io_stat": [
+      "259:0 rbytes=0 wbytes=2935709696 rios=0 wios=178606 dbytes=0 dios=0"
+    ],
+    "memory_bytes": 433889280,
+    "memory_full_stall_usec": 0,
+    "memory_some_stall_usec": 0,
+    "nr_periods": 0,
+    "nr_throttled": 0,
+    "system_usec": 18624760,
+    "throttled_usec": 0,
+    "usage_usec": 58079598,
+    "user_usec": 39454837
+  },
+  "before": {
+    "cpu_full_stall_usec": 16518,
+    "cpu_max": "max 100000",
+    "cpu_some_stall_usec": 629416,
+    "host_stack_cpu_iowait_ticks": 1078,
+    "host_stack_cpu_irq_ticks": 0,
+    "host_stack_cpu_softirq_ticks": 56,
+    "host_stack_cpu_steal_ticks": 0,
+    "host_tcp_ActiveOpens": 314,
+    "host_tcp_InSegs": 71727,
+    "host_tcp_OutSegs": 46825,
+    "host_tcp_PassiveOpens": 110,
+    "host_tcp_RetransSegs": 2,
+    "io_full_stall_usec": 58473,
+    "io_some_stall_usec": 142832,
+    "io_stat": [
+      "259:0 rbytes=0 wbytes=75665408 rios=0 wios=3524 dbytes=0 dios=0"
+    ],
+    "memory_bytes": 221548544,
+    "memory_full_stall_usec": 0,
+    "memory_some_stall_usec": 0,
+    "nr_periods": 0,
+    "nr_throttled": 0,
+    "system_usec": 787802,
+    "throttled_usec": 0,
+    "usage_usec": 2210002,
+    "user_usec": 1422200
+  },
+  "delta": {
+    "cpu_full_stall_usec": 312399,
+    "cpu_some_stall_usec": 19477428,
+    "host_stack_cpu_iowait_ticks": 263,
+    "host_stack_cpu_irq_ticks": 0,
+    "host_stack_cpu_softirq_ticks": 210,
+    "host_stack_cpu_steal_ticks": 0,
+    "host_tcp_ActiveOpens": 710,
+    "host_tcp_InSegs": 465813,
+    "host_tcp_OutSegs": 465851,
+    "host_tcp_PassiveOpens": 686,
+    "host_tcp_RetransSegs": 2,
+    "io_full_stall_usec": 1372675,
+    "io_some_stall_usec": 4022205,
+    "memory_bytes": 212340736,
+    "memory_full_stall_usec": 0,
+    "memory_some_stall_usec": 0,
+    "nr_periods": 0,
+    "nr_throttled": 0,
+    "system_usec": 17836958,
+    "throttled_usec": 0,
+    "usage_usec": 55869596,
+    "user_usec": 38032637
+  },
+  "host_ticks_per_second": 100,
+  "memory_events": {
+    "high": 0,
+    "low": 0,
+    "max": 0,
+    "oom": 0,
+    "oom_group_kill": 0,
+    "oom_kill": 0,
+    "sock_throttled": 0
+  },
+  "peak_sampled_memory_bytes": 438386688,
+  "pids": {
+    "frontend": 10480,
+    "history": 10411,
+    "matching": 10452,
+    "worker": 10509
+  },
+  "processes_after": {
+    "frontend": {
+      "lifetime_rss_peak_bytes": 67674112,
+      "system_ticks": 474,
+      "user_ticks": 1209
+    },
+    "history": {
+      "lifetime_rss_peak_bytes": 191074304,
+      "system_ticks": 1115,
+      "user_ticks": 2098
+    },
+    "matching": {
+      "lifetime_rss_peak_bytes": 64925696,
+      "system_ticks": 252,
+      "user_ticks": 611
+    },
+    "worker": {
+      "lifetime_rss_peak_bytes": 101154816,
+      "system_ticks": 12,
+      "user_ticks": 9
+    }
+  },
+  "processes_before": {
+    "frontend": {
+      "lifetime_rss_peak_bytes": 67051520,
+      "system_ticks": 18,
+      "user_ticks": 38
+    },
+    "history": {
+      "lifetime_rss_peak_bytes": 100339712,
+      "system_ticks": 38,
+      "user_ticks": 58
+    },
+    "matching": {
+      "lifetime_rss_peak_bytes": 58396672,
+      "system_ticks": 9,
+      "user_ticks": 22
+    },
+    "worker": {
+      "lifetime_rss_peak_bytes": 101085184,
+      "system_ticks": 7,
+      "user_ticks": 3
+    }
+  }
+}
