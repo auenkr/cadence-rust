@@ -1,6 +1,6 @@
 //! Share tonic's client transport future across unary protobuf message types.
 
-use std::any::Any;
+use std::marker::PhantomData;
 
 use prost::Message;
 use tonic::body::BoxBody;
@@ -9,24 +9,32 @@ use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder, ProstCodec};
 use tonic::codegen::{http::uri::PathAndQuery, Body, Bytes, StdError};
 use tonic::{Request, Response, Status};
 
-trait EncodeMessage: Send + Sync {
-    fn encode(self: Box<Self>, buf: &mut EncodeBuf<'_>) -> Result<(), Status>;
+pub(crate) trait EncodeMessage: Send + 'static {
+    fn encode(self, buf: &mut EncodeBuf<'_>) -> Result<(), Status>;
 }
 
-impl<T: Message + 'static> EncodeMessage for T {
-    fn encode(self: Box<Self>, buf: &mut EncodeBuf<'_>) -> Result<(), Status> {
-        ProstCodec::<T, ()>::raw_encoder(Default::default()).encode(*self, buf)
-    }
+pub(crate) fn encode<T: Message>(
+    message: T,
+    buf: &mut EncodeBuf<'_>,
+) -> Result<(), Status> {
+    ProstCodec::<T, ()>::raw_encoder(Default::default()).encode(message, buf)
 }
 
-type WireRequest = Box<dyn EncodeMessage>;
-type WireResponse = Box<dyn Any + Send + Sync>;
-type DecodeMessage = fn(&mut DecodeBuf<'_>) -> Result<Option<WireResponse>, Status>;
+pub(crate) fn decode<T: Message + Default, Res>(
+    buf: &mut DecodeBuf<'_>,
+    wrap: impl FnOnce(T) -> Res,
+) -> Result<Option<Res>, Status> {
+    Ok(ProstCodec::<(), T>::raw_decoder(Default::default())
+        .decode(buf)?
+        .map(wrap))
+}
 
-struct SharedEncoder;
+type DecodeMessage<Res> = fn(&mut DecodeBuf<'_>) -> Result<Option<Res>, Status>;
 
-impl Encoder for SharedEncoder {
-    type Item = WireRequest;
+struct SharedEncoder<Req>(PhantomData<fn(Req)>);
+
+impl<Req: EncodeMessage> Encoder for SharedEncoder<Req> {
+    type Item = Req;
     type Error = Status;
 
     fn encode(&mut self, item: Self::Item, buf: &mut EncodeBuf<'_>) -> Result<(), Status> {
@@ -34,26 +42,10 @@ impl Encoder for SharedEncoder {
     }
 }
 
-#[derive(Clone, Copy)]
-struct SharedCodec(DecodeMessage);
+struct SharedDecoder<Res>(DecodeMessage<Res>);
 
-impl Codec for SharedCodec {
-    type Encode = WireRequest;
-    type Decode = WireResponse;
-    type Encoder = SharedEncoder;
-    type Decoder = Self;
-
-    fn encoder(&mut self) -> SharedEncoder {
-        SharedEncoder
-    }
-
-    fn decoder(&mut self) -> Self {
-        *self
-    }
-}
-
-impl Decoder for SharedCodec {
-    type Item = WireResponse;
+impl<Res> Decoder for SharedDecoder<Res> {
+    type Item = Res;
     type Error = Status;
 
     fn decode(&mut self, buf: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Status> {
@@ -61,49 +53,45 @@ impl Decoder for SharedCodec {
     }
 }
 
-fn decode<T: Message + Default + 'static>(
-    buf: &mut DecodeBuf<'_>,
-) -> Result<Option<WireResponse>, Status> {
-    Ok(ProstCodec::<(), T>::raw_decoder(Default::default())
-        .decode(buf)?
-        .map(|message| Box::new(message) as WireResponse))
+struct SharedCodec<Req, Res> {
+    request: PhantomData<fn(Req)>,
+    decode: DecodeMessage<Res>,
 }
 
-pub(crate) async fn call<T, Req, Res>(
+impl<Req: EncodeMessage, Res: Send + 'static> Codec for SharedCodec<Req, Res> {
+    type Encode = Req;
+    type Decode = Res;
+    type Encoder = SharedEncoder<Req>;
+    type Decoder = SharedDecoder<Res>;
+
+    fn encoder(&mut self) -> Self::Encoder {
+        SharedEncoder(PhantomData)
+    }
+
+    fn decoder(&mut self) -> Self::Decoder {
+        SharedDecoder(self.decode)
+    }
+}
+
+#[inline(never)]
+pub(crate) async fn call_transport<T, Req, Res>(
     grpc: &mut Grpc<T>,
     request: Request<Req>,
     path: PathAndQuery,
+    decode: DecodeMessage<Res>,
 ) -> Result<Response<Res>, Status>
 where
     T: GrpcService<BoxBody>,
     T::Error: Into<StdError>,
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-    Req: Message + 'static,
-    Res: Message + Default + 'static,
+    Req: EncodeMessage,
+    Res: Send + 'static,
 {
-    let request = request.map(|message| Box::new(message) as WireRequest);
-    let response = call_transport(grpc, request, path, SharedCodec(decode::<Res>)).await?;
-    let (metadata, message, extensions) = response.into_parts();
-    let message = message
-        .downcast::<Res>()
-        .map_err(|_| Status::internal("unexpected protobuf response type"))?;
-    Ok(Response::from_parts(metadata, *message, extensions))
-}
-
-#[inline(never)]
-async fn call_transport<T>(
-    grpc: &mut Grpc<T>,
-    request: Request<WireRequest>,
-    path: PathAndQuery,
-    codec: SharedCodec,
-) -> Result<Response<WireResponse>, Status>
-where
-    T: GrpcService<BoxBody>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-{
+    let codec = SharedCodec {
+        request: PhantomData,
+        decode,
+    };
     grpc.unary(request, path, codec).await
 }
 

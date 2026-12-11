@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 #[path = "build/native_model.rs"]
 mod native_model;
 #[path = "build/native_service.rs"]
@@ -92,33 +94,117 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-// Tonic 0.12 emits this exact tail for unary client methods. Restrict the
-// evaluation to those methods and fail the build if the generator changes.
+// Tonic 0.12 emits these unary signatures and transport calls. Keep the
+// transform inside each generated client so unrelated services and streams
+// retain their original message types and transport code.
 fn share_unary_client_transport(path: &std::path::Path) -> std::io::Result<()> {
-    const UNARY: &str = "self.inner.unary(req, path, codec).await";
-    const PROST: &str = "let codec = tonic::codec::ProstCodec::default();";
     let source = std::fs::read_to_string(path)?;
     let mut generated = String::with_capacity(source.len());
-    let mut methods = source.split(UNARY).peekable();
-    while let Some(part) = methods.next() {
-        if methods.peek().is_none() {
-            if generated.is_empty() {
-                return Err(std::io::Error::other(format!(
-                    "no generated unary client methods in {}",
-                    path.display()
-                )));
-            }
-            generated.push_str(part);
-            break;
-        }
-        let (head, tail) = part.rsplit_once(PROST).ok_or_else(|| {
+    let mut modules = source.split("\npub mod ");
+    generated.push_str(modules.next().expect("split always yields a prefix"));
+    let mut count = 0;
+    for module in modules {
+        generated.push_str("\npub mod ");
+        count += share_service_unary(module, &mut generated).ok_or_else(|| {
             std::io::Error::other(format!("unrecognized unary client in {}", path.display()))
         })?;
-        generated.push_str(head.trim_end_matches(' '));
-        generated.push_str(tail.strip_prefix('\n').unwrap_or(tail));
-        generated.push_str("crate::shared_unary::call(&mut self.inner, req, path).await");
+    }
+    if count == 0 {
+        return Err(std::io::Error::other(format!(
+            "no generated unary client methods in {}",
+            path.display()
+        )));
     }
     std::fs::write(path, generated)
+}
+
+fn share_service_unary(module: &str, generated: &mut String) -> Option<usize> {
+    const UNARY: &str = "self.inner.unary(req, path, codec).await";
+    const PROST: &str = "let codec = tonic::codec::ProstCodec::default();";
+    if !module.contains(UNARY) {
+        generated.push_str(module);
+        return Some(0);
+    }
+
+    let (declaration, body) = module.split_once(" {")?;
+    if !declaration.ends_with("_client") {
+        return None;
+    }
+    write!(generated, "{declaration} {{").unwrap();
+    let mut methods = body.split(UNARY).peekable();
+    let mut requests = String::new();
+    let mut responses = String::new();
+    let mut encoders = String::new();
+    let mut count = 0;
+    while let Some(part) = methods.next() {
+        if methods.peek().is_none() {
+            let closing = part.rfind('}')?;
+            generated.push_str(&part[..closing]);
+            writeln!(
+                generated,
+                "#[allow(clippy::large_enum_variant)]
+                enum UnaryRequest {{ {requests} }}
+                #[allow(clippy::large_enum_variant)]
+                enum UnaryResponse {{ {responses} }}
+                impl crate::shared_unary::EncodeMessage for UnaryRequest {{
+                    fn encode(self, buf: &mut tonic::codec::EncodeBuf<'_>)                     -> Result<(), tonic::Status> {{
+                        match self {{ {encoders} }}
+                    }}
+                }}"
+            )
+            .unwrap();
+            generated.push_str(&part[closing..]);
+            return Some(count);
+        }
+
+        let (_, method) = part.rsplit_once("pub async fn ")?;
+        let (name, signature) = method.split_once('(')?;
+        let request = message_type(signature, "tonic::IntoRequest<")?;
+        let response = message_type(signature, "tonic::Response<")?;
+        let variant: String = name
+            .split('_')
+            .filter_map(|word| {
+                let mut chars = word.chars();
+                Some(chars.next()?.to_ascii_uppercase().to_string() + chars.as_str())
+            })
+            .collect();
+        writeln!(requests, "{variant}({request}),").unwrap();
+        writeln!(responses, "{variant}({response}),").unwrap();
+        writeln!(
+            encoders,
+            "Self::{variant}(message) => crate::shared_unary::encode(message, buf),"
+        )
+        .unwrap();
+
+        let (head, tail) = part.rsplit_once(PROST)?;
+        generated.push_str(head.trim_end_matches(' '));
+        generated.push_str(tail.strip_prefix('\n').unwrap_or(tail));
+        write!(
+            generated,
+            "let response = crate::shared_unary::call_transport(
+                &mut self.inner,
+                req.map(UnaryRequest::{variant}),
+                path,
+                |buf| crate::shared_unary::decode(buf, UnaryResponse::{variant}),
+            ).await?;
+            let (metadata, message, extensions) = response.into_parts();
+            #[allow(unreachable_patterns)]
+            match message {{
+                UnaryResponse::{variant}(message) =>
+                    Ok(tonic::Response::from_parts(metadata, message, extensions)),
+                _ => Err(tonic::Status::internal(\"unexpected protobuf response type\")),
+            }}"
+        )
+        .unwrap();
+        count += 1;
+    }
+    None
+}
+
+fn message_type<'a>(signature: &'a str, prefix: &str) -> Option<&'a str> {
+    let (_, tail) = signature.split_once(prefix)?;
+    let (message, _) = tail.split_once('>')?;
+    Some(message.trim().trim_end_matches(',').trim_end())
 }
 
 fn collect_protos(

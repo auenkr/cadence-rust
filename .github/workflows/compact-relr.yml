@@ -1,8 +1,8 @@
-name: Compact SQLite shared unary package and recovery
+name: Compact SQLite inline unary package and recovery
 
 on:
   push:
-    branches: [t3/shared-unary-compact]
+    branches: [t3/shared-unary-inline-compact]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/**
@@ -67,6 +67,7 @@ jobs:
           retention-days: 3
 
   package:
+    needs: proto
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
