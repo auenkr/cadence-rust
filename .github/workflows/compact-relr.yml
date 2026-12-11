@@ -1,8 +1,8 @@
-name: Compact SQLite rustls package and recovery
+name: Compact SQLite shared unary package and recovery
 
 on:
   push:
-    branches: [t3/compact-native-roots-rustls]
+    branches: [t3/shared-unary-compact]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/**
@@ -20,12 +20,31 @@ defaults:
     shell: bash
 
 jobs:
+  proto:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_TARGET_DIR: ${{ runner.temp }}/shared-unary-proto
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Clippy and test the generated shared transport
+        working-directory: rust
+        run: |
+          cargo clippy --locked -p cadence-proto --all-targets --features shared-unary-eval -- -D warnings
+          cargo test --locked -p cadence-proto --features shared-unary-eval
+
   package:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      COMPACT_FEATURES: sqlite-only
+      COMPACT_FEATURES: sqlite-only,cadence-proto/shared-unary-eval
       RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
     steps:

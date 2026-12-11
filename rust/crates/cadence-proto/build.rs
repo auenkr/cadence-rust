@@ -71,10 +71,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &out.join("cadence.bin"),
         &native_out.join("native_bridge.rs"),
     )?;
+    if cfg!(feature = "shared-unary-eval") {
+        for (directory, packages) in [
+            (
+                out.as_path(),
+                &[
+                    "api",
+                    "admin",
+                    "history",
+                    "matching",
+                    "sharddistributor",
+                ][..],
+            ),
+            (native_out.as_path(), &["matching"][..]),
+        ] {
+            for package in packages {
+                share_unary_client_transport(
+                    &directory.join(format!("uber.cadence.{package}.v1.rs")),
+                )?;
+            }
+        }
+    }
     println!("cargo:rerun-if-changed=build/native_model.rs");
     println!("cargo:rerun-if-changed=build/native_wire.rs");
     println!("cargo:rerun-if-changed=build/native_service.rs");
     Ok(())
+}
+
+// Tonic 0.12 emits this exact tail for unary client methods. Restrict the
+// evaluation to those methods and fail the build if the generator changes.
+fn share_unary_client_transport(path: &std::path::Path) -> std::io::Result<()> {
+    const UNARY: &str = "self.inner.unary(req, path, codec).await";
+    const PROST: &str = "let codec = tonic::codec::ProstCodec::default();";
+    let source = std::fs::read_to_string(path)?;
+    let mut generated = String::with_capacity(source.len());
+    let mut methods = source.split(UNARY).peekable();
+    while let Some(part) = methods.next() {
+        if methods.peek().is_none() {
+            if generated.is_empty() {
+                return Err(std::io::Error::other(format!(
+                    "no generated unary client methods in {}",
+                    path.display()
+                )));
+            }
+            generated.push_str(part);
+            break;
+        }
+        let (head, tail) = part.rsplit_once(PROST).ok_or_else(|| {
+            std::io::Error::other(format!("unrecognized unary client in {}", path.display()))
+        })?;
+        generated.push_str(head.trim_end_matches(' '));
+        generated.push_str(tail.strip_prefix('\n').unwrap_or(tail));
+        generated.push_str("crate::shared_unary::call(&mut self.inner, req, path).await");
+    }
+    std::fs::write(path, generated)
 }
 
 fn collect_protos(

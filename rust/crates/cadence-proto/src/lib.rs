@@ -6,6 +6,9 @@ pub mod native;
 pub mod native_service;
 pub mod task_list_partition;
 pub mod task_list_status;
+#[cfg(feature = "shared-unary-eval")]
+#[allow(clippy::result_large_err)]
+mod shared_unary;
 // Preserve generated tonic signatures, protobuf oneofs, and upstream IDL docs.
 #[allow(
     clippy::result_large_err,
