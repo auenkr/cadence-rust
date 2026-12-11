@@ -1,0 +1,6 @@
+NAME    TYPE         SIZE PKNAME ROTA MODEL        MAJ:MIN FSTYPE LOG-SEC PHY-SEC ALIGNMENT   START MOUNTPOINTS
+sda     disk 161061273600           1 Virtual Disk   8:0              512    4096         0         
+├─sda1  part 159871122944 sda       1                8:1   ext4       512    4096         0 2324480 /
+├─sda13 part   1072693760 sda       1                8:13  ext4       512    4096         0    2048 /boot
+├─sda14 part      4194304 sda       1                8:14             512    4096         0 2099200 
+└─sda15 part    111149056 sda       1                8:15  vfat       512    4096         0 2107392 /boot/efi

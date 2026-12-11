@@ -1,0 +1,5 @@
+sda scheduler [none] mq-deadline 
+sda nr_requests 316
+sda max_sectors_kb 2048
+sda logical_block_size 512
+sda physical_block_size 4096

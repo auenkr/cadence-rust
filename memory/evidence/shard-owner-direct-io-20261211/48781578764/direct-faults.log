@@ -1,0 +1,21 @@
+differential mode=direct route=local appends=6 mutations=6 tasks=9 bytes=53248 duplicate=true
+differential mode=direct route=matching appends=7 mutations=7 tasks=11 bytes=61440 duplicate=true
+fault mode=direct case=next-event rejected=true append_reopened=true mutation_before_retry=false
+fault mode=direct case=stale-owner rejected=true append_reopened=true mutation_before_retry=false
+fault mode=direct case=current-run rejected=true append_reopened=true mutation_before_retry=false
+fault mode=direct phase=append case=known-unwritten recovered_append=false recovered_mutation=false
+fault mode=direct phase=append case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=direct phase=append case=short-known-unwritten recovered_append=false recovered_mutation=false
+fault mode=direct phase=append case=short-unknown recovered_append=false recovered_mutation=false
+fault mode=direct phase=append case=full-unknown recovered_append=true recovered_mutation=false
+fault mode=direct phase=mutation case=known-unwritten recovered_append=true recovered_mutation=false
+fault mode=direct phase=mutation case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=direct phase=mutation case=short-known-unwritten recovered_append=true recovered_mutation=false
+fault mode=direct phase=mutation case=short-unknown recovered_append=true recovered_mutation=false
+fault mode=direct phase=mutation case=full-unknown recovered_append=true recovered_mutation=true
+fault mode=direct signal=SIGKILL checkpoint=after-append recovered_append=true recovered_mutation=false recovered_task_ids=[]
+fault mode=direct signal=SIGKILL checkpoint=after-mutation recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault mode=direct signal=SIGKILL checkpoint=before-handoff recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault case=independent A=acknowledged_before_B_released B=append_only
+fault case=sealed-checksum-corruption reopen=rejected
+fault mode=direct case=aligned-multiblock retry_same_offset=true torn_tail_reused=true

@@ -69,3 +69,33 @@ The reverse-order replication is
 [48781578764](https://github.com/auenkr/cadence-rust/actions/runs/48781578764)
 at `04f9b8465fb2bd88dc0e8a29378642275e48a2b1`. It applies the hosted
 formatting diff and runs direct, buffered, buffered, direct.
+
+## Reverse-order result and disposition
+
+Run 48781578764 concluded **success**, with an empty format diff,
+passing Clippy and the same optimized ELF SHA-256. The direct fault
+logs were byte-identical across runs. The reverse-order runner also
+used an AMD EPYC 7763 and an ext4 `sda` virtual disk. Its direct
+median was 19,532 records/s versus 19,628 buffered, a −0.49% difference.
+Direct process CPU fell to 0.134–0.135 ms per replay from 0.220–0.224 ms.
+Direct p99 was 60.90–61.07 ms versus 57.78–57.92 ms buffered.
+
+Across the two runs the journal CPU savings were about 39% at the
+median. The peak direct rate was 19,656 records/s, about 41.5% of the
+47,396-record/s requirement. The direct cells still issued about one
+guest block write per record. Both runs together recovered 193,525
+synthetic workflows, 2,352,490 records, and 1,771,915 ordered task IDs.
+The runners used ext4 `nobarrier`; these checks cover process loss and
+modeled write faults. They provide no hardware power-loss durability
+or full SDK throughput measurement.
+
+The direct writer stays in the evaluation harness. It cuts the journal
+CPU cost while the two matched experiments establish that bypassing
+buffered writes does not lift the storage rate at this queue depth on
+these devices. The qualified compact package and production Rust tree
+are unchanged. The 3,899 durable SDK echoes/s goal remains open.
+
+The replication ZIP matched SHA-256
+`ca1fb4f41e629fc8a4c99fb6855eb0dad47e3163582dd75b9381ab8a0e5f8866`.
+[Replication artifact](https://github.com/auenkr/cadence-rust/actions/runs/48781578764/artifacts/16521377330)
+· [Reduced results](shard-owner-direct-io-20261211/48781578764/direct-io.json)
