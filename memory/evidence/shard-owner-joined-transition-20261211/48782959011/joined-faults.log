@@ -1,0 +1,7 @@
+differential mode=joined route=local transitions=6 slots_per_transition=[1, 1, 1, 1, 1, 1]
+differential mode=joined route=matching transitions=7 slots_per_transition=[1, 1, 1, 1, 1, 1, 1]
+fault mode=joined signal=SIGKILL checkpoint=after-mutation recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault case=known-unwritten split_append=true joined_append=false both_mutations=false
+fault case=partial-unknown split_append=true joined_append=false both_mutations=false
+fault case=full-unknown split_append=true joined_append=true both_mutations=true
+fault case=stale-joined fence_rejected=true append_absent=true

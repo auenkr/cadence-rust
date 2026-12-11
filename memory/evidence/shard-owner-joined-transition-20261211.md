@@ -46,3 +46,49 @@ the in-memory handoff. Timing follows the correctness checks.
 [Hosted comparison](https://github.com/auenkr/cadence-rust/actions/runs/48782779211)
 started at `492cb98c4fb27227140650895fdc55d0ecbfd63f`. The server Rust
 tree remains `2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`.
+
+## Hosted result
+
+The first dispatch failed compilation because the direct benchmark
+entry point lacked the new mode argument. The corrected
+[run 48782959011](https://github.com/auenkr/cadence-rust/actions/runs/48782959011)
+concluded **success** at `878b3280e5a1c850846598884c67bdfec7584b1a`.
+Hosted formatting produced an empty diff. Fresh Clippy, the eval
+test command, the optimized build and both fault matrices passed.
+The two logical CPUs were 0 and 2 on an Intel Xeon Platinum 8573C
+runner with initialized ext4 extents on a single virtual disk.
+
+| Metric | Two direct records | One joined direct record |
+| --- | ---: | ---: |
+| Median synthetic replays/s | 1,568.25 | 3,107.80 |
+| Median durable records/s | 19,063.50 | 18,888.75 |
+| Journal process CPU-ms per replay | 0.107–0.113 | 0.060–0.061 |
+| Replay p99 ms | 30.33–32.10 | 21.29–21.85 |
+
+Joined throughput rose **98.2%**. The fastest cell reached **3,112
+synthetic replays/s**, 79.8% of the target SDK rate. Both arms still
+issued approximately one 4,096-byte guest write per record. Adding
+0.246 CPU-ms for the independently measured native History replay
+leaves 0.206–0.207 CPU-ms per workflow for the remaining server work
+under the 0.513 ms budget. The synthetic timing excludes the live SDK,
+production transport, Matching task delivery and Frontend admission.
+
+Reopen verified the captured append bytes, execution rows and task
+rows for both routes. All 13 joined transitions occupied exactly one
+slot. In the SIGKILL test after the joined write, the recovered task
+IDs were 35, 36 and 37. A full write with a lost acknowledgment
+recovered both records in either arm. A known failure or uncertain
+partial mutation left an append in the split arm and no append in
+the joined arm. Both kept the preceding mutation and task state.
+This difference remains observable through the storage recovery
+interface, so the joined arm stays a benchmark counterfactual.
+The mount used `nobarrier`, which limits the durability evidence to
+same-mount process recovery and software faults.
+
+The optimized ELF SHA-256 was
+`c7b0f713a854fc96ae568d6dd7c345b57877dd0eed202b881d4aebf8adbf5812`.
+The artifact ZIP matched GitHub's SHA-256
+`3f2aaf73f81c96a05e1331ecb90d3ee416dba2f3aec3a6c2f13c6acab230ff22`.
+[Verified Actions artifact](https://github.com/auenkr/cadence-rust/actions/runs/48782959011/artifacts/16521718771)
+· [Measured cells](shard-owner-joined-transition-20261211/48782959011/joined-transition.json)
+· [Failure outcomes](shard-owner-joined-transition-20261211/48782959011/joined-faults.log)
