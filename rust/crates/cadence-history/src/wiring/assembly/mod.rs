@@ -120,3 +120,6 @@ mod action_tag_tests {
 }
 
 mod mutable_state_json;
+
+#[cfg(all(test, target_os = "linux"))]
+mod history_replay;

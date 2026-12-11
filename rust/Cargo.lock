@@ -927,6 +927,7 @@ dependencies = [
  "crc32c",
  "crc32fast",
  "futures-util",
+ "libc",
  "prost",
  "rand 0.8.8",
  "rskafka",

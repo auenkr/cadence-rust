@@ -4,6 +4,11 @@ on:
     branches: [t3/diagnostic-history-replay]
     paths: [".github/workflows/history-replay.yml", "evals/benchmark/history-replay/**", "rust/crates/cadence-history/**"]
   workflow_dispatch:
+    inputs:
+      capture:
+        description: Recapture the two SDK histories from the pinned SQLite runtime bundle
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -12,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   capture:
-    if: github.repository == 'auenkr/cadence-rust'
+    if: github.repository == 'auenkr/cadence-rust' && inputs.capture
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -63,4 +68,71 @@ jobs:
             out/capture/sdk.json
             out/capture/sdk-command.json
             out/capture/driver.json
+          retention-days: 3
+  replay:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.capture != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/history-replay-target
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Record source, toolchain and fixture hashes
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          (cd rust && rustc -vV) > out/rustc.txt
+          lscpu > out/lscpu.txt
+          sha256sum rust/crates/cadence-history/src/wiring/assembly/history_replay_echo.json > out/fixture.sha256
+          test ! -e "$CARGO_TARGET_DIR"
+      - name: Record hosted formatting patch
+        run: |
+          cargo fmt --manifest-path rust/Cargo.toml --package cadence-history
+          git diff -- rust/crates/cadence-history/src/wiring/assembly/history_replay.rs             rust/crates/cadence-history/src/wiring/assembly/mod.rs > out/format.patch
+      - name: Compile the optimized History test executable
+        run: |
+          status=0
+          cargo test --locked --manifest-path rust/Cargo.toml -p cadence-history --release             --lib --no-run --message-format=json > "$RUNNER_TEMP/build.jsonl" 2> out/build.log || status=$?
+          echo "$status" > out/build.exit
+          tail -60 out/build.log
+          test "$status" -eq 0
+          jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_history" and .executable != null) | .executable'             "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
+          sha256sum "$(cat "$RUNNER_TEMP/test-bin")" > out/replay-binary.sha256
+      - name: Verify captured history, then measure two pinned workers
+        run: |
+          binary="$(cat "$RUNNER_TEMP/test-bin")"
+          status=0
+          "$binary" echo_replay_matches_captured_history --nocapture --test-threads=1 > out/verify.log 2>&1 || status=$?
+          echo "$status" > out/verify.exit
+          cat out/verify.log
+          test "$status" -eq 0
+          # Select one logical CPU from each of two distinct physical cores.
+          cpus=$(python3 - <<'PY'
+          import os
+          from pathlib import Path
+          selected = {}
+          for cpu in sorted(os.sched_getaffinity(0)):
+              p = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
+              key = tuple((p / k).read_text().strip() for k in ("physical_package_id", "core_id"))
+              selected.setdefault(key, cpu)
+          assert len(selected) >= 2, selected
+          print(",".join(map(str, list(selected.values())[:2])))
+          PY
+          )
+          echo "$cpus" > out/affinity.txt
+          HISTORY_REPLAY_CPUS="$cpus" taskset -c "$cpus" "$binary" echo_replay_cpu             --ignored --nocapture --test-threads=1 > out/replay.log 2>&1 || status=$?
+          echo "$status" > out/replay.exit
+          tail -30 out/replay.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-replay-measurement
+          path: out/
           retention-days: 3
