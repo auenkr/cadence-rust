@@ -31,6 +31,7 @@ The workflow uses a fresh optimized target on a standard hosted Ubuntu runner. T
 | [48710318738](https://github.com/auenkr/cadence-rust/actions/runs/48710318738) | `04748045d35a91bbebf6bda4d823e137553aca5e` | Frontend test compilation found a generated-service macro lifetime mismatch and a static method-label borrow. Both were corrected on the branch. |
 | [48711413821](https://github.com/auenkr/cadence-rust/actions/runs/48711413821) | `90d695ea4` | Workspace Clippy completed type checking and flagged the fixture helper's large `tonic::Status` error type. The helper now follows the generated tonic interface with a scoped lint allowance. |
 | [48711375907](https://github.com/auenkr/cadence-rust/actions/runs/48711375907) | `90d695ea47f52bf74bbfd5a690d98b4f7f06bd0b` | Passed release compilation, both SDK and policy checks on both peer modes, and all 16 timing cells. No formatting changes were applied. |
+| [48712190904](https://github.com/auenkr/cadence-rust/actions/runs/48712190904) | `5c50472d7b268735f73f7c3c0b7689077618301f` | Successful uncached workspace formatting, Clippy and tests. 4,094 passed, zero failed, and 50 ignored. [Retained exit codes and target](frontend-cpu-budget-48711375907/workspace-48712190904) · [Hosted archive](https://github.com/auenkr/cadence-rust/actions/runs/48712190904/artifacts/16487671204) |
 
 ## Measured budget
 
