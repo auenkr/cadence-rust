@@ -1,8 +1,8 @@
-name: Compact SQLite adapter benchmark
+name: Compact SQLite musl allocator benchmark
 
 on:
   push:
-    branches: [t3/sqlite-adapter-compact]
+    branches: [t3/compact-musl-allocator]
     paths:
       - .github/workflows/compact-sqlite-adapter-benchmark.yml
       - evals/e2e/frontend-gate/benchmark/**
@@ -21,13 +21,26 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shape: echo
+            requests: 6000
+            warmup: 200
+          - shape: activities
+            requests: 1500
+            warmup: 100
     env:
-      CONTROL_RUN: '48495313431'
-      CONTROL_SOURCE: 14fce2a342f0d6f0cf89b336172a2a17001b48c6
-      CONTROL_ELF: 38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db
-      CONTROL_ARCHIVE: e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8
-      CANDIDATE_RUN: '48523451292'
-      CANDIDATE_SOURCE: 9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8
+      SHAPE: ${{ matrix.shape }}
+      REQUESTS: ${{ matrix.requests }}
+      WARMUP: ${{ matrix.warmup }}
+      CONTROL_RUN: '48669912655'
+      CONTROL_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+      CONTROL_ELF: 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57
+      CONTROL_ARCHIVE: ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222
+      CANDIDATE_RUN: '48787107675'
+      CANDIDATE_SOURCE: 698ef58b799fa6ac0f5d4efbd87345c3d4259b26
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -46,7 +59,11 @@ jobs:
           mkdir -p out
           git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
           test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
-          test "$(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)" = rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+          diff -u - <(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust) <<'FILES'
+          rust/Dockerfile
+          rust/crates/cadence-server/Cargo.toml
+          FILES
+          git diff --exit-code "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- go go-overlay evals/e2e/frontend-gate/benchmark
           git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
           (
             cd evals/e2e/frontend-gate
@@ -97,6 +114,11 @@ jobs:
             test "$(jq -r .headSha "out/$arm-package-run.json")" = "$source"
             package="$RUNNER_TEMP/$arm/compact-relr-package-evidence-sqlite-only"
             test "$(head -1 "$package/source.txt")" = "$source"
+            if [[ "$arm" == rust ]]; then
+              grep -Fqx 'Rust global allocator: musl System' "$package/source.txt"
+              grep -Fq 'Excluded backend packages absent from normal dependency tree: ' "$package/build.log"
+              grep -Fq 'tikv-jemalloc-sys' "$package/build.log"
+            fi
             grep -Fqx 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind' "$package/source.txt"
             cp "$package/"{source.txt,sizes.txt,binaries.sha256} "$RUNNER_TEMP/$arm/"
           done
@@ -135,9 +157,10 @@ jobs:
             cp "$dir/binaries.sha256" "out/$arm-package.sha256"
           done
           test "$(head -1 out/control-binary.sha256)" != "$(head -1 out/rust-binary.sha256)"
-      - name: Run the durable SQLite smoke and four alternating echo pairs
+      - name: Run the durable SQLite smoke and four alternating pairs
         env:
           MYSQL_ARGS: none
+          BENCH_VERIFY_LIVE_EXE: '1'
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
@@ -146,17 +169,17 @@ jobs:
           [[ "$filesystem" != tmpfs && "$filesystem" != ramfs ]]
           benchmark=(python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py
             --database sqlite-compare --control-image cadence-control:ci --rust-services all
-            --low-end-sql --shape echo --payload-bytes 1024)
+            --low-end-sql --shape "$SHAPE" --payload-bytes 1024)
           "${benchmark[@]}" --requests 20 --warmup 5 --concurrency 4 --repetitions 1 --output-dir out/sql-preflight
           status=0
-          "${benchmark[@]}" --requests 6000 --warmup 200 --concurrency 128 --repetitions 4 \
+          "${benchmark[@]}" --requests "$REQUESTS" --warmup "$WARMUP" --concurrency 128 --repetitions 4 \
             2>&1 | tee out/paired-runner.log || status=$?
           echo "$status" > out/paired-runner.exit
           exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-sqlite-adapter-benchmark
+          name: compact-musl-allocator-${{ matrix.shape }}
           path: |
             out/
             !out/cadence-benchmark
