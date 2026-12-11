@@ -3,6 +3,7 @@
 import json
 import sys
 from pathlib import Path
+from statistics import median
 
 TARGET = 3899
 NATIVE_MS = 0.246
@@ -42,6 +43,8 @@ def reduce_cell(log):
     cell["durable_records_per_s"] = sum(cell["record_buckets"]) / cell["seconds"]
     cell["replays_per_s"] = workflows / cell["seconds"]
     cell["block_device"] = device_counters(cell)
+    cell["selected_cpu_busy_percent"] = 100 * cell["pair_busy_s"] / (2 * cell["counter_s"])
+    cell["guest_busy_cores"] = cell["guest_busy_s"] / cell["counter_s"]
 
     time_log = log.with_suffix(".time").read_text()
     rss = next(line for line in time_log.splitlines() if "Maximum resident set size" in line)
@@ -72,6 +75,14 @@ def main(root):
     logs = sorted(root.glob("depth-*.log"))
     assert logs, root
     cells = [reduce_cell(log) for log in logs]
+    for index, cell in enumerate(cells):
+        if cell["shards"] == 32:
+            continue
+        before = next(control for control in reversed(cells[:index]) if control["shards"] == 32)
+        after = next(control for control in cells[index + 1:] if control["shards"] == 32)
+        cell["controls"] = [before["name"], after["name"]]
+        baseline = median(control["durable_records_per_s"] for control in (before, after))
+        cell["durable_record_rate_vs_controls"] = cell["durable_records_per_s"] / baseline
     print(json.dumps({
         "target_sdk_workflows_per_s": TARGET,
         "target_records_per_s": TARGET * (0.922 * 12 + 0.078 * 14),

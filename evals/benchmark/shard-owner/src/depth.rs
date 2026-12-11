@@ -109,8 +109,22 @@ fn stack_kib(addresses: &[usize]) -> (u64, u64) {
         }
         if stack && let Some((kind, value)) = line.split_once(':') {
             match kind {
-                "Size" => mapped += value.split_ascii_whitespace().next().unwrap().parse::<u64>().unwrap(),
-                "Rss" => rss += value.split_ascii_whitespace().next().unwrap().parse::<u64>().unwrap(),
+                "Size" => {
+                    mapped += value
+                        .split_ascii_whitespace()
+                        .next()
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap()
+                }
+                "Rss" => {
+                    rss += value
+                        .split_ascii_whitespace()
+                        .next()
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap()
+                }
                 _ => (),
             }
         }
@@ -119,13 +133,7 @@ fn stack_kib(addresses: &[usize]) -> (u64, u64) {
     (mapped, rss)
 }
 
-pub fn run(
-    root: &Path,
-    echoes: [&[Step<'_>]; 2],
-    cpus: &str,
-    shards: usize,
-    device: &Path,
-) {
+pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, device: &Path) {
     assert!([32, 64, 96, 128].contains(&shards));
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
@@ -138,12 +146,19 @@ pub fn run(
         .map(|path| Owner::create(path, LEASE, capacity).unwrap())
         .collect();
 
-    let extents = Command::new("filefrag").arg("-v").args(&paths).output().unwrap();
+    let extents = Command::new("filefrag")
+        .arg("-v")
+        .args(&paths)
+        .output()
+        .unwrap();
     assert!(extents.status.success(), "{extents:?}");
     let extents = String::from_utf8(extents.stdout).unwrap();
     println!("{extents}");
     assert!(!extents.contains("unwritten") && !extents.contains("delalloc"));
-    assert_eq!(extents.matches("extent found").count() + extents.matches("extents found").count(), shards);
+    assert_eq!(
+        extents.matches("extent found").count() + extents.matches("extents found").count(),
+        shards
+    );
 
     let ready = Barrier::new(shards + 1);
     let start = OnceLock::new();
@@ -185,7 +200,10 @@ pub fn run(
         }
         sleep_until(measured + Duration::from_secs(SECONDS as u64));
         let after = Counters::read(&cpus, device);
-        let clients = workers.into_iter().map(|worker| worker.join().unwrap()).collect::<Vec<_>>();
+        let clients = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>();
         (clients, before, after, peak_stack)
     });
 
@@ -235,14 +253,35 @@ pub fn run(
             "\"user_s\":{:.6},\"system_s\":{:.6},\"pair_busy_s\":{:.6},\"pair_kernel_s\":{:.6},",
             "\"guest_busy_s\":{:.6},\"guest_kernel_s\":{:.6},\"block_start\":{:?},\"block_end\":{:?}}}"
         ),
-        shards, shards, capacity, max_end,
-        WARMUP, SECONDS, (after.time - before.time).as_secs_f64(), drain.as_secs_f64(), recovery_s,
-        active, records, workflows,
-        occupied.as_secs_f64() / SECONDS as f64, p99_ms, latencies.len(),
-        recovered_workflows, recovered_records, recovered_tasks,
-        recovered_fallback, ids,
-        peak_stack.0, peak_stack.1,
-        after.process.0 - before.process.0, after.process.1 - before.process.1, pair_busy, pair_kernel,
-        guest_busy, guest_kernel, before.block, after.block,
+        shards,
+        shards,
+        capacity,
+        max_end,
+        WARMUP,
+        SECONDS,
+        (after.time - before.time).as_secs_f64(),
+        drain.as_secs_f64(),
+        recovery_s,
+        active,
+        records,
+        workflows,
+        occupied.as_secs_f64() / SECONDS as f64,
+        p99_ms,
+        latencies.len(),
+        recovered_workflows,
+        recovered_records,
+        recovered_tasks,
+        recovered_fallback,
+        ids,
+        peak_stack.0,
+        peak_stack.1,
+        after.process.0 - before.process.0,
+        after.process.1 - before.process.1,
+        pair_busy,
+        pair_kernel,
+        guest_busy,
+        guest_kernel,
+        before.block,
+        after.block,
     );
 }

@@ -10,7 +10,9 @@ use std::path::Path;
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let [_, mode, fixtures, directory, rest @ ..] = args.as_slice() else {
-        panic!("usage: shard-owner-eval <faults|bench|depth|crash> <fixtures> <work> [mode arguments]");
+        panic!(
+            "usage: shard-owner-eval <faults|bench|depth|crash> <fixtures> <work> [mode arguments]"
+        );
     };
     let fixtures = Path::new(fixtures);
     let directory = Path::new(directory);
@@ -29,7 +31,13 @@ fn main() {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
         ("depth", [cpus, shards, device]) => {
-            depth::run(directory, echoes, cpus, shards.parse().unwrap(), Path::new(device));
+            depth::run(
+                directory,
+                echoes,
+                cpus,
+                shards.parse().unwrap(),
+                Path::new(device),
+            );
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
         _ => panic!("unknown mode or arguments"),

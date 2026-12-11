@@ -250,8 +250,8 @@ pub(crate) fn verify(
     ids: &[Vec<i64>; 2],
 ) {
     let owner = Owner::reopen(path).unwrap();
-    let transitions = (stats.workflows - stats.fallback) * echoes[0].len()
-        + stats.fallback * echoes[1].len();
+    let transitions =
+        (stats.workflows - stats.fallback) * echoes[0].len() + stats.fallback * echoes[1].len();
     assert_eq!(stats.records, 2 * transitions);
     assert_eq!(owner.counts(), (transitions, transitions, stats.tasks));
     assert_eq!(owner.end(), stats.end);

@@ -104,9 +104,12 @@ jobs:
           stat="/sys/class/block/$device/stat"
           test -r "$stat"
           echo "$device" > "$out/device.txt"
+          for setting in scheduler nr_requests max_sectors_kb logical_block_size physical_block_size; do
+            printf '%s %s\n' "$setting" "$(cat "/sys/class/block/$device/queue/$setting")"
+          done > "$out/device-queue.txt"
           df -B1 "$work" > "$out/filesystem-capacity.txt"
           cell=0
-          for depth in 32 64 96 32 128 32 128 32 96 64 32; do
+          for depth in 32 64 32 96 32 128 32 128 32 96 32 64 32; do
             printf -v stem 'depth-%02d-%03d' "$cell" "$depth"
             echo "Starting $stem on $device"
             mkdir "$work/bench/$stem"
