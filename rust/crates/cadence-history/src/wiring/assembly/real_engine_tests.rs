@@ -385,7 +385,9 @@ async fn timer_queue_matches_sqlite_across_shard_handoff() {
         .split(';')
         .find(|statement| statement.contains("CREATE TABLE timer_tasks"))
         .unwrap();
-    backend.autocommit(|tx| tx.execute(timer_schema, &[])).unwrap();
+    backend
+        .autocommit(|tx| tx.execute(timer_schema, &[]))
+        .unwrap();
     let sql = SqlHistoryTasks {
         backend,
         shard_id,
@@ -403,11 +405,19 @@ async fn timer_queue_matches_sqlite_across_shard_handoff() {
         assert!(!rows.is_empty());
         sql.create(shard_id, category.clone(), rows).unwrap();
         expected.extend(rows.iter().map(|row| {
-            (row.visibility_timestamp_unix_nanos, row.task_id, workflow, run)
+            (
+                row.visibility_timestamp_unix_nanos,
+                row.task_id,
+                workflow,
+                run,
+            )
         }));
     }
     expected.sort_unstable();
-    assert_eq!(expected[0].0, expected[1].0, "exercise a same-timestamp continuation");
+    assert_eq!(
+        expected[0].0, expected[1].0,
+        "exercise a same-timestamp continuation"
+    );
 
     let queue = SqlExecutionManager::new(successor.execs.clone(), shard_id);
     let query = GetHistoryTasksRequest {
@@ -438,13 +448,25 @@ async fn timer_queue_matches_sqlite_across_shard_handoff() {
             .unwrap();
         assert_eq!(persisted.tasks.len(), 1);
         assert_eq!(page.tasks.len(), 1);
-        assert_eq!(page.tasks[0].get_task_key(), HistoryTaskKey::new(unix_nano_time(timestamp), id));
+        assert_eq!(
+            page.tasks[0].get_task_key(),
+            HistoryTaskKey::new(unix_nano_time(timestamp), id)
+        );
         assert_eq!(persisted.tasks[0].task_id, id);
-        assert_eq!(persisted.tasks[0].visibility_timestamp_unix_nanos, timestamp);
+        assert_eq!(
+            persisted.tasks[0].visibility_timestamp_unix_nanos,
+            timestamp
+        );
         assert_eq!(page.tasks[0].get_workflow_id(), workflow);
         assert_eq!(page.tasks[0].get_run_id(), run);
-        assert_eq!(page.next_page_token.as_deref().unwrap_or_default(), persisted.next_page_token);
-        assert_eq!(page.next_page_token.is_some(), position + 1 < expected.len());
+        assert_eq!(
+            page.next_page_token.as_deref().unwrap_or_default(),
+            persisted.next_page_token
+        );
+        assert_eq!(
+            page.next_page_token.is_some(),
+            position + 1 < expected.len()
+        );
         sql_query.next_page_token = persisted.next_page_token;
         next_page_token = page.next_page_token;
     }
@@ -473,7 +495,14 @@ async fn timer_queue_matches_sqlite_across_shard_handoff() {
         .await
         .unwrap();
     assert_eq!(wrong_shard.tasks_completed, 0);
-    assert_eq!(queue.range_complete_history_task(complete).await.unwrap().tasks_completed, 1);
+    assert_eq!(
+        queue
+            .range_complete_history_task(complete)
+            .await
+            .unwrap()
+            .tasks_completed,
+        1
+    );
     sql_query.next_page_token.clear();
     assert_eq!(sql.range_complete(&sql_query).unwrap(), 1);
     let remaining = queue.get_history_tasks(query).await.unwrap();

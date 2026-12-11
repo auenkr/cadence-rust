@@ -133,12 +133,14 @@ fn index_tasks<'a>(
     for (category, tasks) in batches.into_iter().flatten() {
         for task in tasks {
             match *category {
-                TRANSFER_CATEGORY => stage_task(
-                    &index.transfer, &mut staged.transfer, task.task_id, task,
-                )?,
+                TRANSFER_CATEGORY => {
+                    stage_task(&index.transfer, &mut staged.transfer, task.task_id, task)?
+                }
                 TIMER_CATEGORY => stage_task(
-                    &index.timer, &mut staged.timer,
-                    (task.visibility_timestamp_unix_nanos, task.task_id), task,
+                    &index.timer,
+                    &mut staged.timer,
+                    (task.visibility_timestamp_unix_nanos, task.task_id),
+                    task,
                 )?,
                 _ => {}
             }
@@ -183,7 +185,10 @@ fn timer_page(
         .map_err(|error| PersistenceError::Internal(error.to_string()))?,
         None => Vec::new(),
     };
-    Ok(HistoryTaskPage { tasks, next_page_token })
+    Ok(HistoryTaskPage {
+        tasks,
+        next_page_token,
+    })
 }
 
 fn complete_range<K: Ord + Copy>(
@@ -195,7 +200,11 @@ fn complete_range<K: Ord + Copy>(
     if min >= max {
         return 0;
     }
-    let ids: Vec<_> = index.range(min..max).take(limit).map(|(id, _)| *id).collect();
+    let ids: Vec<_> = index
+        .range(min..max)
+        .take(limit)
+        .map(|(id, _)| *id)
+        .collect();
     for id in &ids {
         index.remove(id);
     }
@@ -991,7 +1000,10 @@ impl pc::GoExecutionStore for MemExecutions {
             .unwrap_or(usize::MAX);
         match query.category {
             TRANSFER_CATEGORY => Ok(complete_range(
-                &mut index.transfer, query.min_task_id, query.max_task_id, limit,
+                &mut index.transfer,
+                query.min_task_id,
+                query.max_task_id,
+                limit,
             )),
             TIMER_CATEGORY => Ok(complete_range(
                 &mut index.timer,
