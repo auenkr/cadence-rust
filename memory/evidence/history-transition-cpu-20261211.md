@@ -132,3 +132,27 @@ pool. This study uses Rust's bundled native SQLite and compares
 transaction and schema contracts with Go by source. CPU shares apply
 to the Rust engine and its native VFS. [Go SQLite DSN](../../go/common/persistence/sql/sqlplugin/sqlite/dsn.go#L60) ·
 [Rust SQLite pool](../../rust/crates/cadence-persistence/src/history_sql_sqlite.rs#L28)
+
+## First tagged-run recovery
+
+The first tagged release run `48682477720` failed in the collector
+after perf recorded 11,949 echo samples. The collector accepted exit
+codes 0 and 130. It now also accepts a subprocess return of
+`-SIGINT` and logs the observed result. Profile reduction still
+requires a readable stack recording and at least 1,000 samples.
+Both tagged echo SDK cells nonetheless reported 6,000 successful
+workflows and zero errors. The recorder-off durable ledger verified
+36,453 measured history batches and 66,000 events across its 6,000
+closed executions. Of the 6,000 activity starts, 5,547 shared their
+batch with decision completion and 453 had their own append. Every
+terminal append contained decision completion followed by workflow
+completion. The tagged recorder-off cell reached 213.87/s on AMD EPYC
+9V45. The partial recording did not produce categorized stacks.
+The artifact SHA-256 was
+`fb55f9b064b6d74716dbebd75c7ff3c012f90f0151c5846400eae3fa05ae6dfc`.
+[Initial tagged artifact](https://github.com/auenkr/cadence-rust/actions/runs/48682477720/artifacts/16474910382)
+
+The patched collector is running at
+`64d8f785e4c2f20677f32a4aca7b0be76ef18111`.
+[Tagged rerun](https://github.com/auenkr/cadence-rust/actions/runs/48686033951) ·
+[Stock rerun with Rust and C frame pointers](https://github.com/auenkr/cadence-rust/actions/runs/48686038668)
