@@ -86,15 +86,34 @@ jobs:
           cat out/probe.log
       - uses: docker/setup-buildx-action@v3
         if: inputs.mode == 'compare'
-      - name: Build current Rust source with a fresh target
+      - name: Identify the exact source cache
         if: inputs.mode == 'compare'
+        id: canary-source
         run: |
           git rev-parse HEAD:rust > out/rust-tree.txt
-          docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=thin \
-            --build-arg RELEASE_CODEGEN_UNITS=16 --output type=local,dest=/tmp/sdk-capacity-rust . > out/rust-image-build.log 2>&1
+          echo "key=canary-bin-v1-$(git rev-parse HEAD:rust)-$(git rev-parse HEAD:go)-$(git rev-parse HEAD:go-overlay)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        if: inputs.mode == 'compare'
+        with:
+          path: .rust-bin
+          key: ${{ steps.canary-source.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Verify the exact canary binaries and assemble the Rust image
+        if: inputs.mode == 'compare'
+        run: |
+          (
+            cd .rust-bin
+            diff -u cadence-server.sha256 - <<'DIGESTS'
+          f9c1feb8c929f751c77611dd85eee7f21f9dba57914c250207996b06d8dc3eae  target/release/cadence-server
+          664cf34df0b72c9b29f84b8c20302381509415cdeaa641a05afec3556a635f82  target/release/cadence-history
+          28b7cec2ecaf94e38545e794745feb3645629f773f2444abd5843b965b17e089  target/release/cadence-worker
+          DIGESTS
+            cd src/rust
+            sha256sum -c ../../cadence-server.sha256
+          )
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile \
-            --build-context builder=/tmp/sdk-capacity-rust --build-arg GO_IMAGE=cadence-go:ci \
-            -t cadence-rust:ci . >> out/rust-image-build.log 2>&1
+            --build-context builder=.rust-bin --build-arg GO_IMAGE=cadence-go:ci \
+            -t cadence-rust:ci . > out/rust-image-build.log 2>&1
           docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real \
             /usr/local/bin/cadence-history /usr/local/bin/cadence-worker > out/rust-binaries.sha256
       - name: Compare the real Go and Rust SDK workloads
