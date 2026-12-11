@@ -1667,3 +1667,20 @@ and Matching poll cancellation. Keep the seam test-only. Next check
 whether real workflow logic and delivery can be exercised with existing
 in-memory persistence paths to isolate SQL CPU without scripted replies.
 [Typed Frontend replay](evidence/frontend-typed-dispatch-20261211.md)
+
+The integrated in-memory audit found that the available History fixture
+does not enforce the production shard-range write fence or provide the
+paged transfer and timer queues. Embedded Matching uses a different
+delivery runtime, and Frontend needs to read the same live branch state.
+A faithful integrated comparison would need new store implementations,
+so this lane ended at source feasibility without a new hosted run.
+[In-memory store audit](evidence/inmemory-integrated-feasibility-20261211.md)
+
+Test whether live History gRPC mutations can complete inline and spawn
+a continuation only if their caller disconnects. The current unconditional
+task spawn intentionally lets admitted work finish after Tonic cancels
+the request and prevents losing task publication. A candidate must keep
+deadline, panic, write, cancellation and publication behavior across
+those boundaries before any two-CPU performance comparison.
+[Original recovery fix](evidence/fix-restart-lost-wf-20261126.md) ·
+[Earlier TChannel change](evidence/perf-write-overhead-20261130.md)
