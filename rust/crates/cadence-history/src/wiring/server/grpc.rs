@@ -793,7 +793,8 @@ mod continuation_tests {
     async fn timeout_transfers_the_registered_wait_and_original_deadline() {
         let deadline = Instant::now() + Duration::from_secs(5);
         let (entered_tx, entered_rx) = oneshot::channel();
-        let (resume_tx, resume_rx) = oneshot::channel();
+        let (resume_tx, mut resume_rx) = oneshot::channel();
+        let (registered_tx, registered_rx) = oneshot::channel();
         let (finished_tx, finished_rx) = oneshot::channel();
         let check_context = move || {
             assert_eq!(crate::min_timeout::CALL_DEADLINE.with(|d| *d), deadline);
@@ -816,7 +817,24 @@ mod continuation_tests {
                         continue_inline(Some(deadline), async move {
                             check_context();
                             entered_tx.send(()).unwrap();
-                            resume_rx.await.unwrap();
+                            let mut original: Option<std::task::Waker> = None;
+                            let mut registered_tx = Some(registered_tx);
+                            std::future::poll_fn(|cx| {
+                                let polled = Pin::new(&mut resume_rx).poll(cx);
+                                if let Some(waker) = &original {
+                                    if !waker.will_wake(cx.waker()) {
+                                        if let Some(tx) = registered_tx.take() {
+                                            assert!(polled.is_pending());
+                                            tx.send(()).unwrap();
+                                        }
+                                    }
+                                } else {
+                                    original = Some(cx.waker().clone());
+                                }
+                                polled
+                            })
+                            .await
+                            .unwrap();
                             check_context();
                             finished_tx.send(()).unwrap();
                             Ok(())
@@ -827,8 +845,11 @@ mod continuation_tests {
         );
         assert!(request.await.is_err());
         entered_rx.await.unwrap();
-        // Release after the timeout dropped the original waker. The next poll can happen either
-        // before or after this send and must complete in both cases.
+        tokio::time::timeout(Duration::from_secs(5), registered_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        // The continuation has registered the new waker and is still pending.
         resume_tx.send(()).unwrap();
         tokio::time::timeout(Duration::from_secs(5), finished_rx)
             .await

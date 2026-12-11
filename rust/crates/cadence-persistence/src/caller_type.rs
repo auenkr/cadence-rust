@@ -41,7 +41,7 @@ pub fn current() -> String {
         .try_with(|caller| caller.as_ref().map(|(value, _)| value.clone()))
         .ok()
         .flatten()
-        .unwrap_or_else(|_| CALLER_TYPE_UNKNOWN.to_owned())
+        .unwrap_or_else(|| CALLER_TYPE_UNKNOWN.to_owned())
 }
 
 /// Go `GetContextWithCallerInfoFromHeaders` for a lower-cased header map.
