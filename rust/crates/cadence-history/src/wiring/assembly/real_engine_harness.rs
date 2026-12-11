@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cadence_persistence::history_contract as pc;
 use pc::PersistenceError;
-use tokio::sync::Notify;
 
 use crate::config::Config;
 use crate::engine::deps::{
@@ -29,7 +28,8 @@ use crate::wiring::assembly::engine_start::EngineStartHost;
 use crate::wiring::assembly::engine_state::StateParams;
 use crate::wiring::persistence::shard_events::{SqlShardPersistence, SqlShardStore};
 
-use super::replay_execution_store::{MemExecutions, PersistencePause};
+pub(crate) use super::replay_execution_store::MemExecutions;
+use super::replay_execution_store::PersistencePause;
 
 pub const DOMAIN_ID: &str = "d0a1b2c3-0000-4000-8000-000000000001";
 pub const DOMAIN_NAME: &str = "test-domain";
