@@ -188,6 +188,14 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False, image_file
                  f"/usr/local/bin/{BINARIES[role]}"], identity)
             if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
                 raise RuntimeError(f"{tag} {role} wrong Rust binary")
+        if os.environ.get("BENCH_VERIFY_LIVE_EXE") == "1":
+            identity = f"live-{tag}-{role}"
+            run(["docker", "exec", state["Id"], "sh", "-ec",
+                 'for exe in /proc/[0-9]*/exe; do '
+                 'if [ "$exe" -ef "$1" ]; then sha256sum "$exe"; exit; fi; '
+                 'done; exit 1', "check", f"/usr/local/bin/{BINARIES[role]}"], identity)
+            if (out / f"{identity}.log").read_text().split()[0] not in expected_hashes:
+                raise RuntimeError(f"{tag} {role} wrong live Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
 
 
