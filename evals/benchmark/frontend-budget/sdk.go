@@ -29,9 +29,9 @@ const service = "cadence-frontend"
 const domain = "frontend-budget"
 
 type Call struct {
-	Method  string
-	Stage   string
-	Request []byte
+	Method    string
+	Stage     string
+	Request   []byte
 	TimeoutMS int64 `json:"timeout_ms"`
 }
 
@@ -41,9 +41,9 @@ type Case struct {
 }
 
 type Event struct {
-	ID        int64                                  `json:"eventId"`
-	Type      string                                 `json:"eventType"`
-	Timestamp int64                              `json:"timestamp"`
+	ID        int64  `json:"eventId"`
+	Type      string `json:"eventType"`
+	Timestamp int64  `json:"timestamp"`
 }
 
 func must(err error) {
@@ -60,9 +60,9 @@ func readJSON(path string, out any) {
 
 func verify(rpc workflowserviceclient.Interface, path string) {
 	var captures map[string]struct {
-		Workflow string   `json:"workflow_id"`
-		Run      string   `json:"run_id"`
-		Events   []Event  `json:"sdk_history"`
+		Workflow string  `json:"workflow_id"`
+		Run      string  `json:"run_id"`
+		Events   []Event `json:"sdk_history"`
 	}
 	readJSON(path, &captures)
 	c := client.NewClient(rpc, domain, nil)
@@ -167,7 +167,7 @@ func main() {
 	tr, err := tchannel.NewTransport(tchannel.ServiceName(caller))
 	must(err)
 	d := yarpc.NewDispatcher(yarpc.Config{
-		Name: caller,
+		Name:      caller,
 		Outbounds: yarpc.Outbounds{service: {Unary: tr.NewSingleOutbound("127.0.0.1:17933")}},
 	})
 	must(d.Start())

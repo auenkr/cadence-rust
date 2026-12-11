@@ -207,6 +207,7 @@ def measure_interval(root, server, driver, cpus):
 
 def main(binary, sdk, root):
     servers, clients = chosen_cpus()
+    os.sched_setaffinity(0, clients)
     plan = root / "plan.json"
     subprocess.run(pin(clients, *test_args(binary, "frontend_budget_export_plan")), check=True,
                    env=os.environ | {"FRONTEND_BUDGET_PLAN": str(plan)})

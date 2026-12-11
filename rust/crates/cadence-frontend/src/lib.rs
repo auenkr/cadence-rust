@@ -17,10 +17,10 @@ pub mod config;
 pub mod domain_guard;
 pub mod es_query;
 pub mod es_visibility;
-pub mod global_ratelimit;
-pub mod grpc_outbound;
 #[cfg(test)]
 mod frontend_budget;
+pub mod global_ratelimit;
+pub mod grpc_outbound;
 pub mod handler_admin;
 pub mod handler_admin_history;
 pub mod handler_batch;

@@ -518,13 +518,23 @@ impl GrpcOutbound {
                 get_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "PollMutableState" => {
-                let reply = peer_rpc!(client, poll_mutable_state, method, r!(poll_mutable_state_request(env, domain_id)?))
-                    .map_err(st_err)?;
+                let reply = peer_rpc!(
+                    client,
+                    poll_mutable_state,
+                    method,
+                    r!(poll_mutable_state_request(env, domain_id)?)
+                )
+                .map_err(st_err)?;
                 poll_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "RespondDecisionTaskCompleted" => {
-                let reply = peer_rpc!(client, respond_decision_task_completed, method, r!(decision_completed_request(env, domain_id)?))
-                    .map_err(st_err)?;
+                let reply = peer_rpc!(
+                    client,
+                    respond_decision_task_completed,
+                    method,
+                    r!(decision_completed_request(env, domain_id)?)
+                )
+                .map_err(st_err)?;
                 decision_completed_response(reply.into_inner()).map_err(st_err)
             }
             "DescribeWorkflowExecution" => {
@@ -578,8 +588,7 @@ impl GrpcOutbound {
                         .map_or(0, |t| t + 1),
                     task_list: task_list.map(convert::task_list_out),
                 };
-                peer_rpc!(client, cancel_outstanding_poll, method, r!(msg))
-                    .map_err(st_err)?;
+                peer_rpc!(client, cancel_outstanding_poll, method, r!(msg)).map_err(st_err)?;
                 Ok(Struct::default())
             }
             "RespondQueryTaskCompleted" => {
@@ -648,13 +657,23 @@ impl GrpcOutbound {
                     .to_thrift())
             }
             "PollForDecisionTask" => {
-                let reply = peer_rpc!(client, poll_for_decision_task, method, r!(poll_decision_request(env)?))
-                    .map_err(st_err)?;
+                let reply = peer_rpc!(
+                    client,
+                    poll_for_decision_task,
+                    method,
+                    r!(poll_decision_request(env)?)
+                )
+                .map_err(st_err)?;
                 poll_decision_response(reply.into_inner()).map_err(st_err)
             }
             "PollForActivityTask" => {
-                let reply = peer_rpc!(client, poll_for_activity_task, method, r!(poll_activity_request(env)?))
-                    .map_err(st_err)?;
+                let reply = peer_rpc!(
+                    client,
+                    poll_for_activity_task,
+                    method,
+                    r!(poll_activity_request(env)?)
+                )
+                .map_err(st_err)?;
                 poll_activity_response(reply.into_inner()).map_err(st_err)
             }
             other => Err(internal(format!("no gRPC mapping for Matching {other}"))),
