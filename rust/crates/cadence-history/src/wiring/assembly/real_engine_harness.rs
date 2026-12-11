@@ -1227,10 +1227,7 @@ impl RowShardStore for MemExecutions {
             .as_mut()
             .filter(|current| current.shard_id == row.shard_id)
             .ok_or_else(|| {
-                HistoryPersistenceError::Internal(format!(
-                    "shard {} does not exist",
-                    row.shard_id
-                ))
+                HistoryPersistenceError::Internal(format!("shard {} does not exist", row.shard_id))
             })?;
         if current.range_id != previous_range_id {
             return Err(HistoryPersistenceError::ShardOwnershipLost {
@@ -1345,7 +1342,9 @@ impl Harness {
                 store.create_shard(0, owner).expect("create shard row");
             }
             let persistence = Arc::new(SqlShardPersistence::new(execs.clone()));
-            let lease = persistence.get_shard(0).expect("decode persisted shard row");
+            let lease = persistence
+                .get_shard(0)
+                .expect("decode persisted shard row");
             (lease, persistence)
         } else {
             (

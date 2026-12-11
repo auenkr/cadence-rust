@@ -160,7 +160,11 @@ async fn persisted_shard_checkpoint_survives_handoff_and_fences_stale_ack() {
     let original = Harness::with_shared_shard_lease();
     let transfer = HistoryTaskCategory::Transfer;
     let ack = HistoryTaskKey::immediate(21);
-    original.core.shard.update_queue_ack_level(transfer, ack).unwrap();
+    original
+        .core
+        .shard
+        .update_queue_ack_level(transfer, ack)
+        .unwrap();
     let persistence = SqlShardPersistence::new(original.execs.clone());
     let before = persistence.get_shard(0).unwrap();
     assert_eq!(before.owner, "original");
@@ -172,7 +176,10 @@ async fn persisted_shard_checkpoint_survives_handoff_and_fences_stale_ack() {
 
     let stale_ack = HistoryTaskKey::immediate(90);
     assert!(matches!(
-        original.core.shard.update_queue_ack_level(transfer, stale_ack),
+        original
+            .core
+            .shard
+            .update_queue_ack_level(transfer, stale_ack),
         Err(ShardContextError::ShardOwnershipLost(_))
     ));
     assert!(original.core.shard.is_closed());
@@ -183,8 +190,15 @@ async fn persisted_shard_checkpoint_survives_handoff_and_fences_stale_ack() {
     assert_eq!(after.queue_states, before.queue_states);
 
     let new_ack = HistoryTaskKey::immediate(25);
-    successor.core.shard.update_queue_ack_level(transfer, new_ack).unwrap();
-    assert_eq!(persistence.get_shard(0).unwrap().transfer_ack_level, new_ack.task_id);
+    successor
+        .core
+        .shard
+        .update_queue_ack_level(transfer, new_ack)
+        .unwrap();
+    assert_eq!(
+        persistence.get_shard(0).unwrap().transfer_ack_level,
+        new_ack.task_id
+    );
 }
 
 #[tokio::test]
