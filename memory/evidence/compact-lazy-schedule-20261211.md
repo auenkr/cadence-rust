@@ -38,3 +38,14 @@ The [package evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/4
 matched GitHub's SHA-256
 `56cb40c26cc46ce653d2a928c8df3483ea6072c7c83f9c1b3d204977dceb454f`.
 Standalone recovery and the durable comparisons are still running.
+
+The [package and standalone restart run](https://github.com/auenkr/cadence-rust/actions/runs/48785911112)
+concluded **success** at `403492ec49c94e5fb97e856e98868fbc59f7e655`.
+The original signal-counter workflow advanced from one to two
+completed decisions after SIGKILL of all four roles. Both database
+inodes and WAL modes matched before and after restart. All eight
+live executable digest checks passed. The original SDK completed 20
+follow-up echoes with zero failures. The
+[recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48785911112/artifacts/16523704467)
+ZIP matched SHA-256
+`370a4f7f500dfc947672589ef1a8e35851d2fee824fca1602998151cd01bc88f`.
