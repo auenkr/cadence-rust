@@ -84,11 +84,19 @@ def run_cell(root, work, tools, binaries, mode, shape, server_cpus, sdk_cpus):
             for role, binary in binaries.items()
         }
         with (work / "domain.log").open("wb") as log:
-            subprocess.run(
-                [str(tools / "cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc",
-                 "--domain", DOMAIN, "domain", "register", "--rd", "1"],
-                cwd=work, stdout=log, stderr=log, check=True, timeout=30,
-            )
+            cli = [str(tools / "cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc",
+                   "--domain", DOMAIN, "domain"]
+            for _ in range(15):
+                for command in (["register", "--rd", "1"], ["describe"]):
+                    registration = subprocess.run(cli + command, cwd=work, stdout=log,
+                                                  stderr=log, timeout=10)
+                    if registration.returncode == 0:
+                        break
+                if registration.returncode == 0:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError(f"domain registration failed; see {work}/domain.log")
         start = work / "measure-start"
         ready = work / "measure-ready"
         result = work / "sdk.json"

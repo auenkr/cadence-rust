@@ -24,6 +24,7 @@ use super::real_engine_harness::DOMAIN_ID;
 type RunKey = (String, String, String);
 #[cfg(test)]
 pub type ConflictHook = Box<dyn FnOnce(&mut HashMap<RunKey, pc::WorkflowSnapshot>) + Send>;
+#[cfg(test)]
 pub type PersistencePause = (Arc<Notify>, Arc<Notify>);
 
 #[derive(Default)]
