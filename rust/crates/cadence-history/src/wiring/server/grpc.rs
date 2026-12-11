@@ -874,6 +874,33 @@ mod continuation_tests {
         assert!(panic.message().contains("history mutation panic"));
         assert_eq!(continue_inline(None, async { Ok(42) }).await.unwrap(), 42);
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn inline_poll_can_complete_after_the_transport_deadline() {
+        let limit = Duration::from_millis(20);
+        let (release, wait) = std::sync::mpsc::channel();
+        let mut spawned = tokio::spawn(async move {
+            tokio::task::block_in_place(|| wait.recv_timeout(Duration::from_secs(5))).unwrap();
+        });
+        // The control is free to time out before the synchronous operation can return.
+        assert!(tokio::time::timeout(limit, &mut spawned).await.is_err());
+        release.send(()).unwrap();
+        spawned.await.unwrap();
+
+        // Both Tonic's transport timeout and Tokio's timeout poll the inner future before the
+        // timer. History's synchronous SQL adapter can block in that poll until after the deadline.
+        let started = Instant::now();
+        let result = tokio::time::timeout(
+            limit,
+            continue_inline(Some(started + limit), async {
+                tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(100)));
+                Ok(())
+            }),
+        )
+        .await;
+        assert!(started.elapsed() > limit);
+        assert!(result.unwrap().is_ok(), "inline poll wins against the expired timer");
+    }
 }
 
 #[cfg(test)]
