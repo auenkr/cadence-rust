@@ -9,6 +9,11 @@ on:
       - evals/e2e/gates/run-history-mysql-socket.py
       - evals/compat/go-sdk/mixed_matching.go
   workflow_dispatch:
+    inputs:
+      inline_grpc_mutations:
+        description: Exercise cancellation continuations over Go Frontend's gRPC calls
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,6 +70,9 @@ jobs:
           (cd evals/compat/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" "$RUNNER_TEMP"/socket-go-{server,sdk} | tee out/binaries.sha256
       - name: Recover original SDK runs across History and MySQL restarts and TCP fallback
+        env:
+          CADENCE_HISTORY_GRPC_INLINE_MUTATIONS: ${{ inputs.inline_grpc_mutations && '1' || '0' }}
+          RUST_LOG: ${{ inputs.inline_grpc_mutations && 'warn,cadence_history::launcher=info,history_grpc_mutation_handoff=trace' || 'warn,cadence_history::launcher=info' }}
         run: |
           result=0
           evals/e2e/gates/run-frontend-mysql-lane.sh out/gate \

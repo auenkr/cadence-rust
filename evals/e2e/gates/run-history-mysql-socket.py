@@ -46,9 +46,12 @@ def configure(out, tcp, unix, root_password):
     go = out / "config"
     go.mkdir()
     shutil.copyfile(source / "base.yaml", go / "base.yaml")
-    shutil.copyfile(source / "dynamicconfig/development.yaml", out / "go-dynamic.yaml")
+    dynamic = (source / "dynamicconfig/development.yaml").read_text()
+    grpc = "\nsystem.enableGRPCOutbound:\n  - value: true\n"
+    inline = os.environ.get("CADENCE_HISTORY_GRPC_INLINE_MUTATIONS") == "1"
+    (out / "go-dynamic.yaml").write_text(dynamic + (grpc if inline else ""))
     (out / "history-dynamic.yaml").write_text(
-        (out / "go-dynamic.yaml").read_text() + "\nsystem.enableGRPCOutbound:\n  - value: true\n"
+        dynamic + grpc
     )
 
     def development(path, source_file, dynamic):
@@ -274,6 +277,18 @@ def main():
         finish("carried")
         wait_for(lambda: snapshot("fallback", "tcp"), "TCP default store, visibility and peer sessions")
         assert history.poll() is None and go.poll() is None
+        if env.get("CADENCE_HISTORY_GRPC_INLINE_MUTATIONS") == "1":
+            counts = {}
+            for log in sorted(out.glob("history-*.log")):
+                trace = [line for line in log.read_text().splitlines()
+                         if "history_grpc_mutation_handoff" in line]
+                assert not any("spawn on entry" in line for line in trace), log
+                counts[log.stem] = {
+                    "inlineCompleted": sum("inline completed" in line for line in trace),
+                    "spawnOnDrop": sum("spawn on drop" in line for line in trace),
+                }
+                assert counts[log.stem]["inlineCompleted"] > 0, (log, counts)
+            results["grpcMutationHandoffs"] = counts
         results["conclusion"] = "passed"
         save()
     finally:
