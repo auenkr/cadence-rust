@@ -101,14 +101,15 @@ fn index_transfer_tasks<'a>(
         .filter_map(|categories| categories.get(&TRANSFER_CATEGORY))
         .flatten()
     {
-        if index.contains_key(&task.task_id) || staged.insert(task.task_id, task.clone()).is_some() {
+        if index.contains_key(&task.task_id) || staged.insert(task.task_id, task.clone()).is_some()
+        {
             return Err(PersistenceError::Internal(format!(
                 "duplicate transfer task {}",
                 task.task_id
             )));
         }
     }
-    index.append(&mut staged);
+    index.extend(staged);
     Ok(())
 }
 
@@ -414,8 +415,11 @@ impl pc::GoExecutionStore for MemExecutions {
         }
         index_transfer_tasks(
             &mut g.transfer_index,
-            std::iter::once(&m.tasks_by_category)
-                .chain(r.new_workflow_snapshot.iter().map(|next| &next.tasks_by_category)),
+            std::iter::once(&m.tasks_by_category).chain(
+                r.new_workflow_snapshot
+                    .iter()
+                    .map(|next| &next.tasks_by_category),
+            ),
         )?;
         apply_mutation(snap, &m);
         snap.condition = snap.execution_info.next_event_id;

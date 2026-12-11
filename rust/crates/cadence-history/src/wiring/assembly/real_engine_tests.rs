@@ -249,7 +249,12 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
     let successor = original.acquire_as("successor");
     let mut request = start_req("new-workflow");
     request.start_request.as_mut().unwrap().workflow_id = "wf-2".into();
-    let new_run = successor.engine.start_workflow_execution(&request).await.unwrap().run_id;
+    let new_run = successor
+        .engine
+        .start_workflow_execution(&request)
+        .await
+        .unwrap()
+        .run_id;
 
     let queue = SqlExecutionManager::new(successor.execs.clone(), successor.core.shard.shard_id());
     let query = GetHistoryTasksRequest {
@@ -306,9 +311,19 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
         .await
         .unwrap();
     assert_eq!(skipped.tasks_completed, 0);
-    let completed = queue.range_complete_history_task(complete.clone()).await.unwrap();
+    let completed = queue
+        .range_complete_history_task(complete.clone())
+        .await
+        .unwrap();
     assert_eq!(completed.tasks_completed, 1);
-    assert_eq!(queue.range_complete_history_task(complete).await.unwrap().tasks_completed, 0);
+    assert_eq!(
+        queue
+            .range_complete_history_task(complete)
+            .await
+            .unwrap()
+            .tasks_completed,
+        0
+    );
     let remaining = queue.get_history_tasks(query).await.unwrap();
     assert_eq!(remaining.tasks.len(), 1);
     assert_eq!(remaining.tasks[0].get_task_id(), new.get_task_id());
