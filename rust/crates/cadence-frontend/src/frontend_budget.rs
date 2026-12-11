@@ -14,6 +14,7 @@ use cadence_api::{service_types as st, tasks as tk, types as ty};
 use cadence_persistence::history_reader::{HistoryNodeRow, HistoryNodeStore};
 use cadence_proto::{admin, convert as cv, history as h, matching as m, shared};
 use cadence_service_core::handlers::AppState;
+use cadence_service_core::tchannel_json_client::{call_thrift, JsonCallError, ThriftResponse};
 use cadence_thrift::{
     protocol::{Reader, Writer},
     value::{read_struct, write_struct, Struct, ToThrift, Value},
@@ -282,8 +283,8 @@ impl Call {
         ]
     }
 
-    async fn via_socket(&self) -> (Struct, bool) {
-        let reply = cadence_service_core::tchannel_json_client::call_thrift(
+    async fn socket_reply(&self) -> Result<ThriftResponse, JsonCallError> {
+        call_thrift(
             &format!("127.0.0.1:{PRIMARY_PORT}"),
             "cadence-frontend",
             &format!("WorkflowService::{}", self.method),
@@ -293,7 +294,10 @@ impl Call {
             Duration::from_millis(self.timeout_ms),
         )
         .await
-        .unwrap();
+    }
+
+    async fn via_socket(&self) -> (Struct, bool) {
+        let reply = self.socket_reply().await.unwrap();
         (
             read_struct(&mut Reader::new(&reply.body)).unwrap(),
             reply.application_error,
@@ -1148,11 +1152,17 @@ async fn frontend_budget_verify_socket() {
     record_wire(&mut cases, "completion-decision-limit", &wire, error);
     completion.identity = "x".repeat(1001);
     completion.task_token = b"invalid-task-token".to_vec();
-    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "policy".into(), &completion)
-        .via_socket()
-        .await;
-    assert!(error && exception_message(&wire) != "Identity length exceeds limit.");
-    record_wire(&mut cases, "completion-token-before-identity", &wire, error);
+    let error = Call::new("RespondDecisionTaskCompleted", "policy".into(), &completion)
+        .socket_reply()
+        .await
+        .unwrap_err();
+    let JsonCallError::Transport(error) = error else {
+        panic!("expected a TChannel transport error for the malformed token");
+    };
+    let error = error.to_string();
+    assert!(error.contains("TChannel error 5: cadence internal uncategorized error"));
+    assert!(error.contains("expected value at line 1 column 1"));
+    cases.push(("completion-token-before-identity".into(), true, error));
 
     let mut history = decode(find("local-history"))
         .opt_struct::<st::GetWorkflowExecutionHistoryRequest>(1)
