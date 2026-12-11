@@ -97,7 +97,8 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_PANIC=unwind \
     RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
-RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
+RUN export RUSTFLAGS="$RUSTFLAGS -C llvm-args=-enable-machine-outliner=always"; \
+    if [ "$COMPACT_LLD_RELR" = 1 ]; then \
         export RUSTFLAGS="$RUSTFLAGS -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe,--pack-dyn-relocs=relr"; \
     fi; \
     case ",$COMPACT_FEATURES," in \

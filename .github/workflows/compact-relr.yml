@@ -1,8 +1,8 @@
-name: Compact SQLite gRPC pool package and recovery
+name: Compact SQLite machine outliner package and recovery
 
 on:
   push:
-    branches: [t3/grpc-peer-pool-compact]
+    branches: [t3/compact-machine-outliner]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/**
@@ -44,6 +44,7 @@ jobs:
             git rev-parse HEAD
             git rev-parse HEAD:rust
             sha256sum rust/Cargo.lock
+            echo "LLVM machine outlining: always"
             echo "Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=$COMPACT_FEATURES, panic=unwind"
           } > out/source.txt
           status=0
