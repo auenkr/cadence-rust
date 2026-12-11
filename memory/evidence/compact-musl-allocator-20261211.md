@@ -29,3 +29,21 @@ It verifies package and live executable hashes and measures CPU per
 workflow, throughput, p99, and sampled peak stack memory on fresh
 file-backed SQLite. Both arms use the same pinned Go SDK driver.
 Package size, memory and performance are pending.
+
+## Built package
+
+The candidate ELF is **46,294,224 bytes (−0.83%)** and the compressed
+archive is **14,060,092 bytes (−0.92%)**. The build asserted the
+normal dependency graph excludes jemalloc. It preserved static PIE,
+RELR, unwind sections and the three hardlinked launch names.
+The ELF's zero-fill `.bss` shrank from 2,168,848 to 31,120 bytes.
+Resident memory under load is measured separately by the benchmark.
+Standalone recovery and the paired runtime measurement are in progress.
+
+The ELF SHA-256 is
+`7fc47efe66326bfa07ad8686b33efd789d813477b55a35c8175d95c594467f7d`.
+The archive SHA-256 is
+`ec0ba80df2f8aa88cc949e6d5ae8e002cb9b1f333c3ecc678e9b771d73705a05`.
+The [package evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787107675/artifacts/16524734079)
+matched GitHub's SHA-256
+`63d88256f94e6e5428e3c36306e1703caa9df0776f93fd7802930760c1ee1e0f`.
