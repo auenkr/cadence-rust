@@ -38,6 +38,8 @@ jobs:
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
       CONTROL: ${{ matrix.control }}
+      CANDIDATE_RUN: '48773456359'
+      CANDIDATE_SOURCE: 903aa0e041dcabdaaf06c170d5f1987d77c477b5
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -50,9 +52,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
-      - name: Select the sealed control and candidate package
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Select the sealed control package
         run: |
           set -euo pipefail
           case "$CONTROL" in
@@ -75,13 +75,6 @@ jobs:
           PACKAGE
               ;;
           esac
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow compact-relr.yml \
-            --branch "${GITHUB_REF_NAME}" --limit 1 \
-            --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv')
-          read -r id source <<< "$run"
-          test -n "$id"
-          test -n "$source"
-          printf 'CANDIDATE_RUN=%s\nCANDIDATE_SOURCE=%s\n' "$id" "$source" >> "$GITHUB_ENV"
       - name: Verify the source delta and build the shared SDK driver
         run: |
           set -euo pipefail
