@@ -1,0 +1,214 @@
+{
+  "server_cpus": "0,1",
+  "sdk_cpus": "2,3",
+  "cells": [
+    {
+      "cell": "echo-0-sqlite",
+      "shape": "echo",
+      "mode": "sqlite",
+      "successful": 1200,
+      "workflows_per_second": 137.05048685330135,
+      "latency_ms": {
+        "p50": 997.273506,
+        "p95": 1364.8003330000001,
+        "p99": 1430.070986
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 5.416666666666667,
+        "matching": 1.9416666666666667,
+        "frontend": 3.558333333333334,
+        "worker": 0.03333333333333334
+      },
+      "execution_rows": 1281,
+      "history_nodes": 7746,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "echo-0-memory",
+      "shape": "echo",
+      "mode": "memory",
+      "successful": 1200,
+      "workflows_per_second": 181.40720607415386,
+      "latency_ms": {
+        "p50": 779.012656,
+        "p95": 934.165725,
+        "p99": 1141.799802
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 3.8833333333333333,
+        "matching": 1.8666666666666667,
+        "frontend": 3.333333333333333,
+        "worker": 0.01666666666666666
+      },
+      "execution_rows": 0,
+      "history_nodes": 7724,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "echo-1-memory",
+      "shape": "echo",
+      "mode": "memory",
+      "successful": 1200,
+      "workflows_per_second": 168.61964835688974,
+      "latency_ms": {
+        "p50": 781.2695950000001,
+        "p95": 1491.690909,
+        "p99": 1507.521876
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 3.9083333333333328,
+        "matching": 1.9416666666666667,
+        "frontend": 3.358333333333333,
+        "worker": 0.025
+      },
+      "execution_rows": 0,
+      "history_nodes": 7732,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "echo-1-sqlite",
+      "shape": "echo",
+      "mode": "sqlite",
+      "successful": 1200,
+      "workflows_per_second": 136.58969406124356,
+      "latency_ms": {
+        "p50": 972.740048,
+        "p95": 1370.683864,
+        "p99": 1489.536885
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 5.175,
+        "matching": 1.9083333333333334,
+        "frontend": 3.4916666666666667,
+        "worker": 0.025
+      },
+      "execution_rows": 1281,
+      "history_nodes": 7738,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "activities-0-sqlite",
+      "shape": "activities",
+      "mode": "sqlite",
+      "successful": 200,
+      "workflows_per_second": 31.746572884003537,
+      "latency_ms": {
+        "p50": 3263.888191,
+        "p95": 4579.794481000001,
+        "p99": 4682.688917
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 20.4,
+        "matching": 9.9,
+        "frontend": 16.500000000000004,
+        "worker": 0.10000000000000009
+      },
+      "execution_rows": 281,
+      "history_nodes": 8433,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "activities-0-memory",
+      "shape": "activities",
+      "mode": "memory",
+      "successful": 200,
+      "workflows_per_second": 43.59018675720114,
+      "latency_ms": {
+        "p50": 2338.311455,
+        "p95": 3236.466575,
+        "p99": 3376.6918960000003
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 14.95,
+        "matching": 9.75,
+        "frontend": 15.7,
+        "worker": 0.09999999999999995
+      },
+      "execution_rows": 0,
+      "history_nodes": 8286,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "activities-1-memory",
+      "shape": "activities",
+      "mode": "memory",
+      "successful": 200,
+      "workflows_per_second": 33.60838005302441,
+      "latency_ms": {
+        "p50": 3122.837251,
+        "p95": 4361.529262,
+        "p99": 4425.08165
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 15.350000000000001,
+        "matching": 9.899999999999999,
+        "frontend": 16.0,
+        "worker": 0.10000000000000009
+      },
+      "execution_rows": 0,
+      "history_nodes": 8296,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    },
+    {
+      "cell": "activities-1-sqlite",
+      "shape": "activities",
+      "mode": "sqlite",
+      "successful": 200,
+      "workflows_per_second": 32.25584477814507,
+      "latency_ms": {
+        "p50": 3250.265703,
+        "p95": 4541.8832760000005,
+        "p99": 4663.221243999999
+      },
+      "server_cpu_ms_per_workflow": {
+        "history": 20.4,
+        "matching": 9.999999999999998,
+        "frontend": 16.45,
+        "worker": 0.09999999999999995
+      },
+      "execution_rows": 281,
+      "history_nodes": 8439,
+      "live_binaries": {
+        "history": "e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec",
+        "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+        "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57"
+      }
+    }
+  ]
+}

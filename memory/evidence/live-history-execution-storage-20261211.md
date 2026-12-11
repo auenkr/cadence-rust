@@ -39,3 +39,39 @@ loaded executable digests, zero SDK failures, SQLite WAL, and the presence
 of History event nodes. The control must have SQL execution rows and the
 volatile arm must have zero.
 [Benchmark runner](../../evals/benchmark/history-volatile/run.py) · [Actions workflow](../../.github/workflows/history-volatile-execution.yml)
+
+## Hosted live result
+
+Run `48759297646` passed at `6463988cb30d2f166b453d4862783daaa14d5edc`,
+Rust tree `d2d6d3291ec671ca71b47fc30210fe24646325b0`. All 5,600 measured
+SDK workflows completed with zero failures across the eight cells. The
+AMD EPYC 9V74 runner assigned logical CPUs 0 and 1 to the four server
+roles and CPUs 2 and 3 to the SDK. All 32 live digest checks matched their
+respective files. Both arms retained SQLite event nodes. Each volatile
+cell had zero SQLite execution rows, while the controls had 1,281 rows
+per echo cell and 281 per ten-activity cell, including warmups.
+[Run](https://github.com/auenkr/cadence-rust/actions/runs/48759297646) · [Evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48759297646/artifacts/16511825319)
+
+| Workload and pair | SQLite workflows/s | Volatile workflows/s | SQLite → volatile stack CPU-ms per workflow | SQLite → volatile p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Echo, SQLite first | 137.05 | 181.41 | 10.950 → 9.100 | 1,430 → 1,142 |
+| Echo, volatile first | 136.59 | 168.62 | 10.600 → 9.233 | 1,490 → 1,508 |
+| Ten activities, SQLite first | 31.75 | 43.59 | 46.900 → 40.500 | 4,683 → 3,377 |
+| Ten activities, volatile first | 32.26 | 33.61 | 46.950 → 41.350 | 4,663 → 4,425 |
+
+Echo throughput rose 23–32% and History CPU per completion fell
+24–28%. The ten-activity throughput gain varied between 4% and 37% on
+the short runs. The fastest echo used 9.10 stack CPU-ms per workflow,
+17.7× the entire 0.513 ms two-CPU budget for 3,899 SDK echoes/s. The
+other three roles used 5.22 CPU-ms per echo in that cell. The volatile
+arm retains the SQL event append and measures the combined effect of
+substituting the shard, execution, and task store. Its throughput and
+CPU figures describe a diagnostic with process-local state.
+
+The evidence ZIP SHA-256 was
+`2f4a2e24afc6f0e397c42475c303b58167f8a864b6aa9644c5f6355fc01a4568`.
+The History ELF SHA-256 was
+`e834710a9372cfbd9097ba1bc6b1525b14a83b6a883a68c22b560240dd8604ec`,
+and all three peers used the compact ELF SHA-256
+`8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57`.
+[Verified cell results](live-history-execution-storage-20261211.json)
