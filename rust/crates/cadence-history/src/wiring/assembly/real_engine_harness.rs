@@ -9,6 +9,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cadence_persistence::history_contract as pc;
+use cadence_persistence::history_sql::{
+    decode_history_node_page_token, encode_history_node_page_token,
+};
+use cadence_persistence::history_task_sql::{HistoryTaskPage, HistoryTaskQuery};
 use pc::PersistenceError;
 use tokio::sync::Notify;
 
@@ -39,6 +43,8 @@ pub type PersistencePause = (Arc<Notify>, Arc<Notify>);
 #[derive(Default)]
 pub struct Inner {
     shard_lease: Option<ShardInfoData>,
+    // Present for the single-shard, lease-fenced test mode.
+    transfer_index: Option<BTreeMap<i64, pc::Task>>,
     pub runs: HashMap<RunKey, pc::WorkflowSnapshot>,
     pub current: HashMap<(String, String), pc::CurrentExecution>,
     pub transfer: Vec<pc::Task>,
@@ -77,10 +83,41 @@ fn merge_keyed<K: Clone + Ord>(
     dst.sort_by(|a, b| a.key.cmp(&b.key));
 }
 
+const TRANSFER_CATEGORY: pc::HistoryTaskCategory = pc::HistoryTaskCategory {
+    category_type: 1,
+    category_id: 1,
+};
+
+fn index_transfer_tasks<'a>(
+    index: &mut Option<BTreeMap<i64, pc::Task>>,
+    batches: impl IntoIterator<Item = &'a BTreeMap<pc::HistoryTaskCategory, Vec<pc::Task>>>,
+) -> Result<(), PersistenceError> {
+    let Some(index) = index else {
+        return Ok(());
+    };
+    let mut staged = BTreeMap::new();
+    for task in batches
+        .into_iter()
+        .filter_map(|categories| categories.get(&TRANSFER_CATEGORY))
+        .flatten()
+    {
+        if index.contains_key(&task.task_id) || staged.insert(task.task_id, task.clone()).is_some() {
+            return Err(PersistenceError::Internal(format!(
+                "duplicate transfer task {}",
+                task.task_id
+            )));
+        }
+    }
+    index.append(&mut staged);
+    Ok(())
+}
+
 fn store_tasks(inner: &mut Inner, tasks: &BTreeMap<pc::HistoryTaskCategory, Vec<pc::Task>>) {
     for (cat, ts) in tasks {
         match cat.category_type {
-            1 => inner.transfer.extend(ts.iter().cloned()),
+            1 if cat != &TRANSFER_CATEGORY || inner.transfer_index.is_none() => {
+                inner.transfer.extend(ts.iter().cloned())
+            }
             2 => inner.timer.extend(ts.iter().cloned()),
             _ => {}
         }
@@ -218,13 +255,11 @@ impl MemExecutions {
             .cloned()
     }
     pub fn transfer_types(&self) -> Vec<i32> {
-        self.inner
-            .lock()
-            .unwrap()
-            .transfer
-            .iter()
-            .map(|t| t.task_type)
-            .collect()
+        let inner = self.inner.lock().unwrap();
+        match &inner.transfer_index {
+            Some(index) => index.values().map(|task| task.task_type).collect(),
+            None => inner.transfer.iter().map(|task| task.task_type).collect(),
+        }
     }
     pub fn timer_types(&self) -> Vec<i32> {
         self.inner
@@ -297,6 +332,7 @@ impl pc::GoExecutionStore for MemExecutions {
                 "no current run".into(),
             ));
         }
+        index_transfer_tasks(&mut g.transfer_index, [&s.tasks_by_category])?;
         store_tasks(&mut g, &s.tasks_by_category);
         if !matches!(r.mode, pc::CreateWorkflowMode::Zombie) {
             Self::set_current(&mut g, &info, s.start_version, s.last_write_version);
@@ -341,8 +377,9 @@ impl pc::GoExecutionStore for MemExecutions {
             entered.notify_one();
             resume.notified().await;
         }
-        let mut g = self.inner.lock().unwrap();
-        Self::check_shard_range(&g, r.shard_id, r.range_id)?;
+        let mut inner = self.inner.lock().unwrap();
+        let g = &mut *inner;
+        Self::check_shard_range(g, r.shard_id, r.range_id)?;
         if let Some(e) = g.update_errors.pop_front() {
             return Err(e);
         }
@@ -375,16 +412,21 @@ impl pc::GoExecutionStore for MemExecutions {
                 snap.execution_info.next_event_id, m.condition
             )));
         }
+        index_transfer_tasks(
+            &mut g.transfer_index,
+            std::iter::once(&m.tasks_by_category)
+                .chain(r.new_workflow_snapshot.iter().map(|next| &next.tasks_by_category)),
+        )?;
         apply_mutation(snap, &m);
         snap.condition = snap.execution_info.next_event_id;
-        store_tasks(&mut g, &m.tasks_by_category);
+        store_tasks(g, &m.tasks_by_category);
         if matches!(r.mode, pc::UpdateWorkflowMode::UpdateCurrent) {
-            Self::set_current(&mut g, info, m.start_version, m.last_write_version);
+            Self::set_current(g, info, m.start_version, m.last_write_version);
         }
         if let Some(n) = r.new_workflow_snapshot {
             let ni = n.execution_info.clone();
-            store_tasks(&mut g, &n.tasks_by_category);
-            Self::set_current(&mut g, &ni, n.start_version, n.last_write_version);
+            store_tasks(g, &n.tasks_by_category);
+            Self::set_current(g, &ni, n.start_version, n.last_write_version);
             g.runs.insert(
                 (
                     ni.domain_id.clone(),
@@ -404,6 +446,7 @@ impl pc::GoExecutionStore for MemExecutions {
         r: pc::ConflictResolveWorkflowExecutionRequest,
     ) -> Result<(), PersistenceError> {
         let mut g = self.inner.lock().unwrap();
+        Self::check_shard_range(&g, r.shard_id, r.range_id)?;
         let reset = r.reset_workflow_snapshot;
         let cur_wf = r.current_workflow_mutation;
         let new_wf = r.new_workflow_snapshot;
@@ -490,6 +533,12 @@ impl pc::GoExecutionStore for MemExecutions {
                 _ => {}
             }
         }
+        index_transfer_tasks(
+            &mut g.transfer_index,
+            std::iter::once(&reset.tasks_by_category)
+                .chain(cur_wf.iter().map(|mutation| &mutation.tasks_by_category))
+                .chain(new_wf.iter().map(|next| &next.tasks_by_category)),
+        )?;
         if let Some((info, sv, lw)) = pending_current {
             Self::set_current(&mut g, &info, sv, lw);
         }
@@ -783,9 +832,38 @@ impl pc::GoExecutionStore for MemExecutions {
     }
     async fn get_history_task_page(
         &self,
-        _: cadence_persistence::history_task_sql::HistoryTaskQuery,
-    ) -> Result<cadence_persistence::history_task_sql::HistoryTaskPage, PersistenceError> {
-        Err(PersistenceError::Internal("unsupported".into()))
+        query: HistoryTaskQuery,
+    ) -> Result<HistoryTaskPage, PersistenceError> {
+        let inner = self.inner.lock().unwrap();
+        let index = inner
+            .transfer_index
+            .as_ref()
+            .filter(|_| query.category == TRANSFER_CATEGORY)
+            .ok_or_else(|| PersistenceError::Internal("unsupported".into()))?;
+        let min = if query.next_page_token.is_empty() {
+            query.min_task_id
+        } else {
+            decode_history_node_page_token(&query.next_page_token)
+                .map_err(|error| PersistenceError::Internal(error.to_string()))?
+        };
+        if query.shard_id != 0 || min >= query.max_task_id {
+            return Ok(HistoryTaskPage::default());
+        }
+        let tasks: Vec<_> = index
+            .range(min..query.max_task_id)
+            .take(query.page_size.max(0) as usize)
+            .map(|(_, task)| task.clone())
+            .collect();
+        let next_page_token = tasks
+            .last()
+            .map(|task| task.task_id + 1)
+            .filter(|next| *next < query.max_task_id)
+            .map(encode_history_node_page_token)
+            .unwrap_or_default();
+        Ok(HistoryTaskPage {
+            tasks,
+            next_page_token,
+        })
     }
     async fn complete_history_task_batch(
         &self,
@@ -797,9 +875,31 @@ impl pc::GoExecutionStore for MemExecutions {
     }
     async fn range_complete_history_task_page(
         &self,
-        _: cadence_persistence::history_task_sql::HistoryTaskQuery,
+        query: HistoryTaskQuery,
     ) -> Result<u64, PersistenceError> {
-        Ok(0)
+        let mut inner = self.inner.lock().unwrap();
+        let Some(index) = &mut inner.transfer_index else {
+            return Ok(0);
+        };
+        if query.category != TRANSFER_CATEGORY {
+            return Err(PersistenceError::Internal("unsupported".into()));
+        }
+        if query.shard_id != 0 || query.min_task_id >= query.max_task_id {
+            return Ok(0);
+        }
+        let limit = usize::try_from(query.page_size)
+            .ok()
+            .filter(|limit| *limit > 0)
+            .unwrap_or(usize::MAX);
+        let ids: Vec<_> = index
+            .range(query.min_task_id..query.max_task_id)
+            .take(limit)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &ids {
+            index.remove(id);
+        }
+        Ok(ids.len() as u64)
     }
     async fn create_failover_markers_with_range(
         &self,
@@ -1042,10 +1142,14 @@ impl Harness {
 
     pub fn with_shared_shard_lease() -> Self {
         let execs = Arc::new(MemExecutions::default());
-        execs.inner.lock().unwrap().shard_lease = Some(ShardInfoData {
-            range_id: 1,
-            ..Default::default()
-        });
+        {
+            let mut inner = execs.inner.lock().unwrap();
+            inner.shard_lease = Some(ShardInfoData {
+                range_id: 1,
+                ..Default::default()
+            });
+            inner.transfer_index = Some(BTreeMap::new());
+        }
         Self::build_engine(
             execs,
             Arc::new(MemHistory::default()),

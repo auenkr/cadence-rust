@@ -181,9 +181,9 @@ async fn shared_shard_lease_fences_inflight_create() {
         let state = successor.execs.inner.lock().unwrap();
         assert!(state.current.is_empty());
         assert!(state.runs.is_empty());
-        assert!(state.transfer.is_empty());
         assert!(state.timer.is_empty());
     }
+    assert!(successor.execs.transfer_types().is_empty());
     assert_last_append_is_readable(&successor).await;
     let run = start(&successor).await;
     assert_eq!(successor.execs.current_run(WF).unwrap().run_id, run);
@@ -234,6 +234,84 @@ async fn shared_shard_lease_fences_inflight_update() {
             .next_event_id
             > before.execution_info.next_event_id
     );
+}
+
+#[tokio::test]
+async fn successor_pages_and_completes_committed_transfer_tasks() {
+    use crate::queuev2::deps::{
+        ExecutionManager, GetHistoryTasksRequest, HistoryTaskCategory, HistoryTaskKey,
+        RangeCompleteHistoryTaskRequest,
+    };
+    use crate::wiring::persistence::queues::SqlExecutionManager;
+
+    let original = Harness::with_shared_shard_lease();
+    let old_run = start(&original).await;
+    let successor = original.acquire_as("successor");
+    let mut request = start_req("new-workflow");
+    request.start_request.as_mut().unwrap().workflow_id = "wf-2".into();
+    let new_run = successor.engine.start_workflow_execution(&request).await.unwrap().run_id;
+
+    let queue = SqlExecutionManager::new(successor.execs.clone(), successor.core.shard.shard_id());
+    let query = GetHistoryTasksRequest {
+        task_category: HistoryTaskCategory::TRANSFER,
+        inclusive_min_task_key: HistoryTaskKey::new_immediate(0),
+        exclusive_max_task_key: HistoryTaskKey::new_immediate(i64::MAX),
+        page_size: 1,
+        next_page_token: None,
+        shard_id: None,
+    };
+    let page = queue.get_history_tasks(query.clone()).await.unwrap();
+    assert_eq!(page.tasks.len(), 1);
+    let old = &page.tasks[0];
+    assert_eq!(old.get_workflow_id(), WF);
+    assert_eq!(old.get_run_id(), old_run);
+    let page = queue
+        .get_history_tasks(GetHistoryTasksRequest {
+            next_page_token: Some(page.next_page_token.expect("continuation after old task")),
+            ..query.clone()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.tasks.len(), 1);
+    let new = &page.tasks[0];
+    assert_eq!(new.get_workflow_id(), "wf-2");
+    assert_eq!(new.get_run_id(), new_run);
+    assert!(old.get_task_id() < new.get_task_id());
+
+    // The max key is exclusive. Another shard cannot read or complete these tasks.
+    for (shard_id, max_task_id) in [(None, old.get_task_id()), (Some(1), i64::MAX)] {
+        let page = queue
+            .get_history_tasks(GetHistoryTasksRequest {
+                exclusive_max_task_key: HistoryTaskKey::new_immediate(max_task_id),
+                shard_id,
+                ..query.clone()
+            })
+            .await
+            .unwrap();
+        assert!(page.tasks.is_empty());
+        assert!(page.next_page_token.is_none());
+    }
+    let complete = RangeCompleteHistoryTaskRequest {
+        task_category: HistoryTaskCategory::TRANSFER,
+        inclusive_min_task_key: old.get_task_key(),
+        exclusive_max_task_key: new.get_task_key(),
+        page_size: 1,
+        shard_id: None,
+    };
+    let skipped = queue
+        .range_complete_history_task(RangeCompleteHistoryTaskRequest {
+            shard_id: Some(1),
+            ..complete.clone()
+        })
+        .await
+        .unwrap();
+    assert_eq!(skipped.tasks_completed, 0);
+    let completed = queue.range_complete_history_task(complete.clone()).await.unwrap();
+    assert_eq!(completed.tasks_completed, 1);
+    assert_eq!(queue.range_complete_history_task(complete).await.unwrap().tasks_completed, 0);
+    let remaining = queue.get_history_tasks(query).await.unwrap();
+    assert_eq!(remaining.tasks.len(), 1);
+    assert_eq!(remaining.tasks[0].get_task_id(), new.get_task_id());
 }
 
 fn token(run: &str, schedule_id: i64) -> Vec<u8> {
