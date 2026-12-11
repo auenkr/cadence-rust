@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/history-replay-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/history-replay-target
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_RELEASE_LTO: thin
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
