@@ -19,7 +19,10 @@ fn main() {
     let echoes = [local.as_slice(), matching.as_slice()];
     assert_eq!(echoes.map(<[_]>::len), [6, 7]);
     for echo in echoes {
-        assert!(echo.windows(2).all(|pair| pair[0].source_epoch <= pair[1].source_epoch));
+        assert!(
+            echo.windows(2)
+                .all(|pair| pair[0].source_epoch <= pair[1].source_epoch)
+        );
     }
     match (mode.as_str(), rest) {
         ("faults", []) => faults::run(directory, fixtures, echoes),

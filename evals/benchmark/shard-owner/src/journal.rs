@@ -115,7 +115,9 @@ impl Journal {
         while journal.end < length {
             let mut first = [0; HEADER];
             let available = usize::try_from((length - journal.end).min(HEADER as u64)).unwrap();
-            journal.file.read_exact_at(&mut first[..available], journal.end)?;
+            journal
+                .file
+                .read_exact_at(&mut first[..available], journal.end)?;
             if first == [0; HEADER] {
                 // A run of zeroes marks the unconsumed area of the extent.
                 break;
@@ -131,17 +133,25 @@ impl Journal {
                 return Err(invalid("frame magic, position or size"));
             }
             if journal.end + size as u64 > length {
+                if capacity != 0 {
+                    return Err(invalid("frame exceeds initialized extent"));
+                }
                 journal.repair_tail(size)?;
                 break;
             }
             journal.buffer.resize(size, 0);
-            journal.file.read_exact_at(&mut journal.buffer, journal.end)?;
+            journal
+                .file
+                .read_exact_at(&mut journal.buffer, journal.end)?;
             let seal = &journal.buffer[size - SEAL.len()..];
-            if (0..SEAL.len()).any(|n| seal[..n] == SEAL[..n] && seal[n..].iter().all(|&b| b == 0)) {
+            if (0..SEAL.len()).any(|n| seal[..n] == SEAL[..n] && seal[n..].iter().all(|&b| b == 0))
+            {
                 // Refuse to silently discard a detectable subsequent frame.
                 let mut next = [0; 4];
                 if journal.end + size as u64 + 4 <= length {
-                    journal.file.read_exact_at(&mut next, journal.end + size as u64)?;
+                    journal
+                        .file
+                        .read_exact_at(&mut next, journal.end + size as u64)?;
                 }
                 if next != [0; 4] {
                     return Err(invalid("unsealed interior frame"));
@@ -149,7 +159,11 @@ impl Journal {
                 journal.repair_tail(size)?;
                 break;
             }
-            replay(epoch, Receipt(offset), checked_payload(&journal.buffer, payload)?)?;
+            replay(
+                epoch,
+                Receipt(offset),
+                checked_payload(&journal.buffer, payload)?,
+            )?;
             journal.end += size as u64;
         }
         Ok((journal, epoch))
@@ -170,7 +184,8 @@ impl Journal {
             return Ok(length - self.end < HEADER as u64);
         }
         let mut remaining = [0; BLOCK - HEADER];
-        self.file.read_exact_at(&mut remaining, self.end + HEADER as u64)?;
+        self.file
+            .read_exact_at(&mut remaining, self.end + HEADER as u64)?;
         Ok(remaining.iter().all(|&byte| byte == 0))
     }
 
@@ -196,7 +211,8 @@ impl Journal {
         }
         self.buffer.clear();
         self.buffer.extend_from_slice(&FRAME);
-        self.buffer.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        self.buffer
+            .extend_from_slice(&(data.len() as u32).to_le_bytes());
         self.buffer.extend_from_slice(&self.end.to_le_bytes());
         self.buffer.extend_from_slice(data);
         let checksum = crc32fast::hash(&self.buffer);
@@ -205,13 +221,15 @@ impl Journal {
         self.buffer.extend_from_slice(&SEAL);
 
         let result = if matches!(fault, IoFault::ShortThenResume | IoFault::ShortUnknown) {
-            self.file.write_all_at(&self.buffer[..137], self.end).and_then(|()| {
-                if fault == IoFault::ShortUnknown {
-                    Err(io::Error::other("unknown after writing 137 bytes"))
-                } else {
-                    self.file.write_all_at(&self.buffer[137..], self.end + 137)
-                }
-            })
+            self.file
+                .write_all_at(&self.buffer[..137], self.end)
+                .and_then(|()| {
+                    if fault == IoFault::ShortUnknown {
+                        Err(io::Error::other("unknown after writing 137 bytes"))
+                    } else {
+                        self.file.write_all_at(&self.buffer[137..], self.end + 137)
+                    }
+                })
         } else {
             self.file.write_all_at(&self.buffer, self.end)
         };
@@ -227,14 +245,19 @@ impl Journal {
 
     pub fn read(&self, receipt: Receipt) -> io::Result<Vec<u8>> {
         if receipt.0 >= self.end {
-            return Err(io::Error::new(ErrorKind::NotFound, "receipt not acknowledged"));
+            return Err(io::Error::new(
+                ErrorKind::NotFound,
+                "receipt not acknowledged",
+            ));
         }
         let mut header = [0; HEADER];
         self.file.read_exact_at(&mut header, receipt.0)?;
         let len = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
         let offset = u64::from_le_bytes(header[8..16].try_into().unwrap());
         let size = frame_size(len);
-        if header[..4] != FRAME || offset != receipt.0 || size > MAX_FRAME
+        if header[..4] != FRAME
+            || offset != receipt.0
+            || size > MAX_FRAME
             || offset + size as u64 > self.end
         {
             return Err(invalid("receipt header"));

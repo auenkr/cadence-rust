@@ -37,8 +37,11 @@ fn workload(
         // Match the observed SDK activity routes over every 1,000 instances.
         let fallback = usize::from((instance * 397) % 1000 >= 922);
         let mut last_append = None;
-        owner.run(echoes[fallback].iter().map(|&step| Command::new(instance as i64, LEASE, step)), |notice| {
-            match notice {
+        owner.run(
+            echoes[fallback]
+                .iter()
+                .map(|&step| Command::new(instance as i64, LEASE, step)),
+            |notice| match notice {
                 Notice::Appended(receipt) => {
                     assert!(last_append.replace(receipt).is_none());
                     stats.records += 1;
@@ -49,13 +52,14 @@ fn workload(
                     let commit = reply.mutation.unwrap().unwrap();
                     assert!(!commit.duplicate && append.0 < commit.receipt.0);
                     stats.records += 1;
+                    black_box(commit.task_rows);
                     stats.tasks += commit.task_ids.len();
                     for id in commit.task_ids {
                         stats.task_sum = stats.task_sum.wrapping_add(id as u64);
                     }
                 }
-            }
-        });
+            },
+        );
         stats.workflows += 1;
         stats.fallback += fallback;
         let second = start.elapsed().as_secs().min(SECONDS as u64 - 1) as usize;
@@ -107,46 +111,80 @@ fn delta(before: Ticks, after: Ticks) -> (f64, f64) {
     // SAFETY: sysconf takes no pointers. Linux reports /proc/stat in these units.
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
     assert!(hz > 0.0);
-    ((after.busy - before.busy) as f64 / hz, (after.kernel - before.kernel) as f64 / hz)
+    (
+        (after.busy - before.busy) as f64 / hz,
+        (after.kernel - before.kernel) as f64 / hz,
+    )
 }
 
 pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
-    let ids = echoes.map(|route| route.iter().flat_map(|step| task_ids(Reader(step.tasks)).unwrap()).collect::<Vec<_>>());
+    let ids = echoes.map(|route| {
+        route
+            .iter()
+            .flat_map(|step| task_ids(Reader(step.tasks)).unwrap())
+            .collect::<Vec<_>>()
+    });
     for (cell, initialized) in [false, true, true, false].into_iter().enumerate() {
         let directory = root.join(format!("cell-{cell}"));
         fs::create_dir(&directory).unwrap();
-        let paths: Vec<_> = (0..SHARDS).map(|i| directory.join(format!("shard-{i}"))).collect();
+        let paths: Vec<_> = (0..SHARDS)
+            .map(|i| directory.join(format!("shard-{i}")))
+            .collect();
         let capacity = if initialized { EXTENT } else { 0 };
-        let owners: Vec<_> = paths.iter().map(|path| Owner::create(path, LEASE, capacity).unwrap()).collect();
-        let frag = Process::new("filefrag").arg("-v").arg(&paths[0]).output().unwrap();
+        let owners: Vec<_> = paths
+            .iter()
+            .map(|path| Owner::create(path, LEASE, capacity).unwrap())
+            .collect();
+        let frag = Process::new("filefrag")
+            .arg("-v")
+            .arg(&paths[0])
+            .output()
+            .unwrap();
         assert!(frag.status.success());
         let extents = String::from_utf8(frag.stdout).unwrap();
-        assert!(!extents.contains("unwritten") && !extents.contains("delalloc"), "{extents}");
+        assert!(
+            !extents.contains("unwritten") && !extents.contains("delalloc"),
+            "{extents}"
+        );
         println!("extent cell={cell} initialized={initialized}\n{extents}");
         let barrier = Arc::new(Barrier::new(SHARDS + 1));
         let start = OnceLock::new();
         let (stats, wall, process, host) = std::thread::scope(|scope| {
-            let workers: Vec<_> = owners.into_iter().enumerate().map(|(shard, owner)| {
-                let barrier = Arc::clone(&barrier);
-                let start = &start;
-                scope.spawn(move || {
-                    barrier.wait();
-                    workload(owner, shard, *start.get().unwrap(), echoes)
+            let workers: Vec<_> = owners
+                .into_iter()
+                .enumerate()
+                .map(|(shard, owner)| {
+                    let barrier = Arc::clone(&barrier);
+                    let start = &start;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        workload(owner, shard, *start.get().unwrap(), echoes)
+                    })
                 })
-            }).collect();
+                .collect();
             let host_start = host_cpu(&cpus);
             let cpu_start = process_cpu();
             let begin = Instant::now();
             start.set(begin).unwrap();
             barrier.wait();
-            let stats: Vec<_> = workers.into_iter().map(|worker| worker.join().unwrap()).collect();
+            let stats: Vec<_> = workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect();
             let wall = begin.elapsed().as_secs_f64();
             let cpu_end = process_cpu();
             let host_end = host_cpu(&cpus);
-            (stats, wall, (cpu_end.0 - cpu_start.0, cpu_end.1 - cpu_start.1),
-                (delta(host_start.0, host_end.0), delta(host_start.1, host_end.1)))
+            (
+                stats,
+                wall,
+                (cpu_end.0 - cpu_start.0, cpu_end.1 - cpu_start.1),
+                (
+                    delta(host_start.0, host_end.0),
+                    delta(host_start.1, host_end.1),
+                ),
+            )
         });
 
         let mut snapshot = ShardStats::default();
@@ -158,7 +196,10 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
             assert_eq!(stats.records, 2 * transitions);
             assert_eq!(owner.counts(), (transitions, transitions, stats.tasks));
             assert_eq!(owner.end(), stats.end);
-            let ready_sum = owner.ready().map(|(_, id)| id as u64).fold(0_u64, u64::wrapping_add);
+            let ready_sum = owner
+                .ready()
+                .map(|(_, id)| id as u64)
+                .fold(0_u64, u64::wrapping_add);
             assert_eq!(ready_sum, stats.task_sum);
             let mut ready = owner.ready();
             for sequence in 0..stats.workflows {
@@ -187,8 +228,18 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
         let middle = snapshot.completions[3..9].iter().sum::<usize>() as f64 / 6.0;
         println!(
             "{{\"cell\":{cell},\"initialized\":{initialized},\"shards\":{SHARDS},\"wall_s\":{wall:.6},\"recovery_s\":{recovery:.6},\"workflows\":{},\"fallback\":{},\"records\":{},\"tasks\":{},\"bytes\":{},\"middle_workflows_per_s\":{middle:.3},\"user_s\":{:.6},\"system_s\":{:.6},\"pair_busy_s\":{:.6},\"pair_kernel_s\":{:.6},\"guest_busy_s\":{:.6},\"guest_kernel_s\":{:.6},\"completion_buckets\":{:?}}}",
-            snapshot.workflows, snapshot.fallback, snapshot.records, snapshot.tasks, snapshot.end,
-            process.0, process.1, host.0.0, host.0.1, host.1.0, host.1.1, snapshot.completions
+            snapshot.workflows,
+            snapshot.fallback,
+            snapshot.records,
+            snapshot.tasks,
+            snapshot.end,
+            process.0,
+            process.1,
+            host.0.0,
+            host.0.1,
+            host.1.0,
+            host.1.1,
+            snapshot.completions
         );
         fs::remove_dir_all(directory).unwrap();
     }

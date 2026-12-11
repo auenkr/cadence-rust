@@ -14,7 +14,11 @@ struct Identity<'a> {
 
 impl<'a> From<Step<'a>> for Identity<'a> {
     fn from(value: Step<'a>) -> Self {
-        Self { domain: value.domain, run: value.run, workflow: value.workflow }
+        Self {
+            domain: value.domain,
+            run: value.run,
+            workflow: value.workflow,
+        }
     }
 }
 
@@ -37,7 +41,11 @@ impl<'a> Record<'a> {
         Ok(Self {
             instance: r.number()?,
             node: r.number()?,
-            identity: Identity { domain: r.array()?, run: r.array()?, workflow: r.bytes()? },
+            identity: Identity {
+                domain: r.array()?,
+                run: r.array()?,
+                workflow: r.bytes()?,
+            },
         })
     }
 
@@ -132,17 +140,21 @@ impl View {
     }
 
     fn apply(&mut self, record: &Record<'_>, next: i64, receipt: Receipt, ids: &[i64]) {
-        let current = self.current.entry(record.instance).or_insert_with(|| Current {
-            domain: record.identity.domain,
-            run: record.identity.run,
-            workflow: record.identity.workflow.to_vec(),
-            next,
-            latest: receipt,
-        });
+        let current = self
+            .current
+            .entry(record.instance)
+            .or_insert_with(|| Current {
+                domain: record.identity.domain,
+                run: record.identity.run,
+                workflow: record.identity.workflow.to_vec(),
+                next,
+                latest: receipt,
+            });
         current.next = next;
         current.latest = receipt;
         self.mutations.insert(record.key(), receipt);
-        self.ready.extend(ids.iter().map(|&id| (record.instance, id, receipt)));
+        self.ready
+            .extend(ids.iter().map(|&id| (record.instance, id, receipt)));
     }
 
     fn replay(&mut self, epoch: i64, receipt: Receipt, data: &[u8]) -> io::Result<()> {
@@ -191,26 +203,33 @@ pub struct Command<'a> {
 
 impl<'a> Command<'a> {
     pub fn new(instance: i64, lease: i64, step: Step<'a>) -> Self {
-        Self { instance, lease, step, append_io: IoFault::Normal, mutation_io: IoFault::Normal }
+        Self {
+            instance,
+            lease,
+            step,
+            append_io: IoFault::Normal,
+            mutation_io: IoFault::Normal,
+        }
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Commit {
+pub struct Commit<'a> {
     pub receipt: Receipt,
     pub task_ids: Vec<i64>,
+    pub task_rows: &'a [u8],
     pub duplicate: bool,
 }
 
 #[derive(Debug)]
-pub struct Reply {
+pub struct Reply<'a> {
     pub append: Result<Receipt, Rejection>,
-    pub mutation: Option<Result<Commit, Rejection>>,
+    pub mutation: Option<Result<Commit<'a>, Rejection>>,
 }
 
-pub enum Notice {
+pub enum Notice<'a> {
     Appended(Receipt),
-    Finished(Reply),
+    Finished(Reply<'a>),
 }
 
 pub struct Owner {
@@ -222,20 +241,29 @@ pub struct Owner {
 
 impl Owner {
     pub fn create(path: &Path, epoch: i64, capacity: u64) -> io::Result<Self> {
-        Ok(Self { journal: Journal::create(path, epoch, capacity)?, epoch,
-            view: View::default(), encoded: Vec::new() })
+        Ok(Self {
+            journal: Journal::create(path, epoch, capacity)?,
+            epoch,
+            view: View::default(),
+            encoded: Vec::new(),
+        })
     }
 
     pub fn reopen(path: &Path) -> io::Result<Self> {
         let mut view = View::default();
         let (journal, epoch) = Journal::reopen(path, |e, r, data| view.replay(e, r, data))?;
-        Ok(Self { journal, epoch, view, encoded: Vec::new() })
+        Ok(Self {
+            journal,
+            epoch,
+            view,
+            encoded: Vec::new(),
+        })
     }
 
     pub fn run<'a>(
         &mut self,
         commands: impl IntoIterator<Item = Command<'a>>,
-        mut send: impl FnMut(Notice),
+        mut send: impl FnMut(Notice<'a>),
     ) {
         for command in commands {
             let reply = self.execute(command, |receipt| send(Notice::Appended(receipt)), |_| {});
@@ -243,41 +271,62 @@ impl Owner {
         }
     }
 
-    pub fn execute(
+    pub fn execute<'a>(
         &mut self,
-        command: Command<'_>,
+        command: Command<'a>,
         appended: impl FnOnce(Receipt),
         mut checkpoint: impl FnMut(Checkpoint),
-    ) -> Reply {
+    ) -> Reply<'a> {
         if self.journal.stopped() {
-            return Reply { append: Err(Rejection::Storage(WriteError::Unknown)), mutation: None };
+            return Reply {
+                append: Err(Rejection::Storage(WriteError::Unknown)),
+                mutation: None,
+            };
         }
         let step = command.step;
-        let record = Record { instance: command.instance, node: step.node, identity: step.into() };
+        let record = Record {
+            instance: command.instance,
+            node: step.node,
+            identity: step.into(),
+        };
         self.encoded.clear();
         number(&mut self.encoded, 1);
         record.encode(&mut self.encoded);
         bytes(&mut self.encoded, step.batch);
         let append = match self.view.appends.get(&record.append_key()) {
             Some(&receipt) => self.same_bytes(receipt).map(|()| receipt),
-            None => self.journal.write(&self.encoded, command.append_io)
+            None => self
+                .journal
+                .write(&self.encoded, command.append_io)
                 .inspect(|&receipt| {
                     self.view.appends.insert(record.append_key(), receipt);
                 })
                 .map_err(Rejection::Storage),
         };
         let Ok(append) = append else {
-            return Reply { append, mutation: None };
+            return Reply {
+                append,
+                mutation: None,
+            };
         };
         appended(append);
         checkpoint(Checkpoint::AfterAppend);
-        let mutation = Mutation { append, epoch: command.lease, expected: step.expected, next: step.next,
-            row: step.row, tasks: step.tasks };
+        let mutation = Mutation {
+            append,
+            epoch: command.lease,
+            expected: step.expected,
+            next: step.next,
+            row: step.row,
+            tasks: step.tasks,
+        };
         let result = self.commit(&record, &mutation, command.mutation_io, &mut checkpoint);
         if matches!(result, Err(Rejection::Storage(WriteError::Unknown))) {
             checkpoint(Checkpoint::MutationUnknown);
         }
-        Reply { append: Ok(append), mutation: Some(result) }
+        Reply {
+            append: Ok(append),
+            mutation: Some(result),
+        }
     }
 
     fn same_bytes(&self, receipt: Receipt) -> Result<(), Rejection> {
@@ -288,13 +337,13 @@ impl Owner {
         }
     }
 
-    fn commit(
+    fn commit<'a>(
         &mut self,
         record: &Record<'_>,
-        mutation: &Mutation<'_>,
+        mutation: &Mutation<'a>,
         fault: IoFault,
         checkpoint: &mut impl FnMut(Checkpoint),
-    ) -> Result<Commit, Rejection> {
+    ) -> Result<Commit<'a>, Rejection> {
         if mutation.epoch != self.epoch {
             return Err(Rejection::StaleOwner);
         }
@@ -308,55 +357,87 @@ impl Owner {
                 return Err(Rejection::CurrentRun);
             }
             self.same_bytes(receipt)?;
-            return Ok(Commit { receipt, task_ids: Vec::new(), duplicate: true });
+            return Ok(Commit {
+                receipt,
+                task_ids: Vec::new(),
+                task_rows: &[],
+                duplicate: true,
+            });
         }
 
         self.view.fence(self.epoch, record, mutation)?;
         let ids = task_ids(Reader(mutation.tasks)).map_err(|_| Rejection::Condition)?;
-        let receipt = self.journal.write(&self.encoded, fault).map_err(Rejection::Storage)?;
+        let receipt = self
+            .journal
+            .write(&self.encoded, fault)
+            .map_err(Rejection::Storage)?;
         checkpoint(Checkpoint::AfterMutation);
         self.view.apply(record, mutation.next, receipt, &ids);
         checkpoint(Checkpoint::BeforeHandoff);
-        Ok(Commit { receipt, task_ids: ids, duplicate: false })
+        Ok(Commit {
+            receipt,
+            task_ids: ids,
+            task_rows: mutation.tasks,
+            duplicate: false,
+        })
     }
 
     pub fn append(&self, instance: i64, step: Step<'_>) -> io::Result<Option<Vec<u8>>> {
-        self.view.appends.get(&(instance, step.run, step.node)).map(|&receipt| {
-            let data = self.journal.read(receipt)?;
-            let mut reader = Reader(&data);
-            assert_eq!(reader.number()?, 1);
-            Record::parse(&mut reader)?;
-            Ok(reader.bytes()?.to_vec())
-        }).transpose()
+        self.view
+            .appends
+            .get(&(instance, step.run, step.node))
+            .map(|&receipt| {
+                let data = self.journal.read(receipt)?;
+                let mut reader = Reader(&data);
+                assert_eq!(reader.number()?, 1);
+                Record::parse(&mut reader)?;
+                Ok(reader.bytes()?.to_vec())
+            })
+            .transpose()
     }
 
     pub fn execution(&self, instance: i64) -> io::Result<Option<(i64, Vec<u8>)>> {
-        self.view.current.get(&instance).map(|current| {
-            let data = self.journal.read(current.latest)?;
-            let mut reader = Reader(&data);
-            assert_eq!(reader.number()?, 2);
-            Record::parse(&mut reader)?;
-            let mutation = Mutation::parse(&mut reader)?;
-            Ok((current.next, mutation.row.to_vec()))
-        }).transpose()
+        self.view
+            .current
+            .get(&instance)
+            .map(|current| {
+                let data = self.journal.read(current.latest)?;
+                let mut reader = Reader(&data);
+                assert_eq!(reader.number()?, 2);
+                Record::parse(&mut reader)?;
+                let mutation = Mutation::parse(&mut reader)?;
+                Ok((current.next, mutation.row.to_vec()))
+            })
+            .transpose()
     }
 
     pub fn task_rows(&self, instance: i64, node: i64) -> io::Result<Option<Vec<u8>>> {
-        self.view.mutations.get(&(instance, node)).map(|&receipt| {
-            let data = self.journal.read(receipt)?;
-            let mut reader = Reader(&data);
-            assert_eq!(reader.number()?, 2);
-            Record::parse(&mut reader)?;
-            Ok(Mutation::parse(&mut reader)?.tasks.to_vec())
-        }).transpose()
+        self.view
+            .mutations
+            .get(&(instance, node))
+            .map(|&receipt| {
+                let data = self.journal.read(receipt)?;
+                let mut reader = Reader(&data);
+                assert_eq!(reader.number()?, 2);
+                Record::parse(&mut reader)?;
+                Ok(Mutation::parse(&mut reader)?.tasks.to_vec())
+            })
+            .transpose()
     }
 
     pub fn ready(&self) -> impl Iterator<Item = (i64, i64)> + '_ {
-        self.view.ready.iter().map(|&(instance, id, _)| (instance, id))
+        self.view
+            .ready
+            .iter()
+            .map(|&(instance, id, _)| (instance, id))
     }
 
     pub fn counts(&self) -> (usize, usize, usize) {
-        (self.view.appends.len(), self.view.mutations.len(), self.view.ready.len())
+        (
+            self.view.appends.len(),
+            self.view.mutations.len(),
+            self.view.ready.len(),
+        )
     }
 
     pub fn end(&self) -> u64 {

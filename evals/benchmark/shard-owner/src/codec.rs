@@ -9,7 +9,10 @@ pub struct Reader<'a>(pub &'a [u8]);
 
 impl<'a> Reader<'a> {
     pub fn take(&mut self, count: usize) -> io::Result<&'a [u8]> {
-        let (value, tail) = self.0.split_at_checked(count).ok_or_else(|| invalid("short row"))?;
+        let (value, tail) = self
+            .0
+            .split_at_checked(count)
+            .ok_or_else(|| invalid("short row"))?;
         self.0 = tail;
         Ok(value)
     }
@@ -23,12 +26,19 @@ impl<'a> Reader<'a> {
     }
 
     pub fn bytes(&mut self) -> io::Result<&'a [u8]> {
-        let count = self.number()?.try_into().map_err(|_| invalid("negative row length"))?;
+        let count = self
+            .number()?
+            .try_into()
+            .map_err(|_| invalid("negative row length"))?;
         self.take(count)
     }
 
     pub fn finish(self) -> io::Result<()> {
-        if self.0.is_empty() { Ok(()) } else { Err(invalid("trailing row bytes")) }
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid("trailing row bytes"))
+        }
     }
 }
 
@@ -56,7 +66,10 @@ pub struct Step<'a> {
 }
 
 pub fn steps(data: &[u8]) -> io::Result<Vec<Step<'_>>> {
-    let mut r = Reader(data.strip_prefix(b"echo-v1\0").ok_or_else(|| invalid("fixture version"))?);
+    let mut r = Reader(
+        data.strip_prefix(b"echo-v1\0")
+            .ok_or_else(|| invalid("fixture version"))?,
+    );
     let mut steps = Vec::new();
     while !r.0.is_empty() {
         steps.push(Step {
@@ -76,7 +89,10 @@ pub fn steps(data: &[u8]) -> io::Result<Vec<Step<'_>>> {
 }
 
 pub fn load(path: &Path) -> io::Result<[Vec<u8>; 2]> {
-    Ok([std::fs::read(path.join("local.bin"))?, std::fs::read(path.join("matching.bin"))?])
+    Ok([
+        std::fs::read(path.join("local.bin"))?,
+        std::fs::read(path.join("matching.bin"))?,
+    ])
 }
 
 pub fn task_ids(mut r: Reader<'_>) -> io::Result<Vec<i64>> {
@@ -109,7 +125,10 @@ mod tests {
             ),
         ] {
             let decoded = steps(source).unwrap();
-            assert_eq!(decoded.iter().map(|step| step.node).collect::<Vec<_>>(), expected_nodes);
+            assert_eq!(
+                decoded.iter().map(|step| step.node).collect::<Vec<_>>(),
+                expected_nodes
+            );
             assert_eq!(decoded[0].expected, 0);
             assert_eq!(decoded.last().unwrap().next, 12);
             assert_eq!(task_ids(Reader(decoded[0].tasks)).unwrap(), first_tasks);

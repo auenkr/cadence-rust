@@ -15,14 +15,14 @@ const INSTANCE: i64 = 1;
 const LEASE: i64 = 1;
 const SMALL_EXTENT: u64 = 1024 * 1024;
 
-fn execute(owner: &mut Owner, command: Command<'_>) -> Reply {
+fn execute<'a>(owner: &mut Owner, command: Command<'a>) -> Reply<'a> {
     let mut append = None;
     let reply = owner.execute(command, |receipt| append = Some(receipt), |_| {});
     assert_eq!(reply.append.as_ref().ok().copied(), append);
     reply
 }
 
-fn commit(owner: &mut Owner, step: Step<'_>) -> Commit {
+fn commit<'a>(owner: &mut Owner, step: Step<'a>) -> Commit<'a> {
     let reply = execute(owner, Command::new(INSTANCE, LEASE, step));
     let append = reply.append.unwrap();
     let commit = reply.mutation.unwrap().unwrap();
@@ -33,8 +33,14 @@ fn commit(owner: &mut Owner, step: Step<'_>) -> Commit {
 fn verify(owner: &Owner, played: &[Step<'_>]) {
     let mut expected_ids = Vec::new();
     for &step in played {
-        assert_eq!(owner.append(INSTANCE, step).unwrap().as_deref(), Some(step.batch));
-        assert_eq!(owner.task_rows(INSTANCE, step.node).unwrap().as_deref(), Some(step.tasks));
+        assert_eq!(
+            owner.append(INSTANCE, step).unwrap().as_deref(),
+            Some(step.batch)
+        );
+        assert_eq!(
+            owner.task_rows(INSTANCE, step.node).unwrap().as_deref(),
+            Some(step.tasks)
+        );
         expected_ids.extend(task_ids(Reader(step.tasks)).unwrap());
     }
     assert_eq!(
@@ -43,7 +49,10 @@ fn verify(owner: &Owner, played: &[Step<'_>]) {
     );
     assert_eq!(
         owner.ready().collect::<Vec<_>>(),
-        expected_ids.iter().map(|&id| (INSTANCE, id)).collect::<Vec<_>>()
+        expected_ids
+            .iter()
+            .map(|&id| (INSTANCE, id))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -55,13 +64,14 @@ fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, 
     for (index, &step) in echo.iter().enumerate() {
         let committed = commit(&mut owner, step);
         assert!(!committed.duplicate);
+        assert_eq!(committed.task_rows, step.tasks);
         assert_eq!(committed.task_ids, task_ids(Reader(step.tasks)).unwrap());
         verify(&owner, &echo[..=index]);
     }
     let counts = owner.counts();
     let end = owner.end();
     let duplicate = commit(&mut owner, echo[0]);
-    assert!(duplicate.duplicate && duplicate.task_ids.is_empty());
+    assert!(duplicate.duplicate && duplicate.task_ids.is_empty() && duplicate.task_rows.is_empty());
     assert_eq!(counts, owner.counts());
     assert_eq!(end, owner.end());
     drop(owner);
@@ -70,24 +80,31 @@ fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, 
     assert!(commit(&mut reopened, echo[echo.len() - 1]).duplicate);
     let mut conflict = echo[0];
     conflict.row = echo[1].row;
-    assert_eq!(execute(&mut reopened, Command::new(INSTANCE, LEASE, conflict)).mutation,
-        Some(Err(Rejection::ConflictingRetry)));
-    println!("differential mode={mode} route={route} appends={} mutations={} tasks={} bytes={end} duplicate=true",
-        counts.0, counts.1, counts.2);
+    assert_eq!(
+        execute(&mut reopened, Command::new(INSTANCE, LEASE, conflict)).mutation,
+        Some(Err(Rejection::ConflictingRetry))
+    );
+    println!(
+        "differential mode={mode} route={route} appends={} mutations={} tasks={} bytes={end} duplicate=true",
+        counts.0, counts.1, counts.2
+    );
 }
 
-fn fence_cases(
-    directory: &Path,
-    echoes: [&[Step<'_>]; 2],
-    mode: &str,
-    capacity: u64,
-) {
+fn fence_cases(directory: &Path, echoes: [&[Step<'_>]; 2], mode: &str, capacity: u64) {
     // Matching fallback's activity scheduling mutation has observable task rows.
     let echo = echoes[1];
     let step = echo[2];
     assert!(!task_ids(Reader(step.tasks)).unwrap().is_empty());
     for (case, invalid, lease, rejection) in [
-        ("next-event", Step { expected: step.expected + 1, ..step }, LEASE, Rejection::Condition),
+        (
+            "next-event",
+            Step {
+                expected: step.expected + 1,
+                ..step
+            },
+            LEASE,
+            Rejection::Condition,
+        ),
         ("stale-owner", step, LEASE - 1, Rejection::StaleOwner),
         ("current-run", echoes[0][2], LEASE, Rejection::CurrentRun),
     ] {
@@ -100,20 +117,31 @@ fn fence_cases(
         let appended = reply.append.unwrap();
         assert_eq!(reply.mutation, Some(Err(rejection)));
         verify(&owner, &echo[..2]);
-        assert_eq!(owner.append(INSTANCE, invalid).unwrap().as_deref(), Some(invalid.batch));
+        assert_eq!(
+            owner.append(INSTANCE, invalid).unwrap().as_deref(),
+            Some(invalid.batch)
+        );
         assert!(owner.task_rows(INSTANCE, step.node).unwrap().is_none());
         assert_eq!(owner.counts().0, 3);
         drop(owner);
         let mut owner = Owner::reopen(&path).unwrap();
         verify(&owner, &echo[..2]);
-        assert_eq!(owner.append(INSTANCE, invalid).unwrap().as_deref(), Some(invalid.batch));
+        assert_eq!(
+            owner.append(INSTANCE, invalid).unwrap().as_deref(),
+            Some(invalid.batch)
+        );
         let reply = execute(&mut owner, Command::new(INSTANCE, LEASE, step));
         if case != "current-run" {
             assert_eq!(reply.append.unwrap(), appended);
         }
-        assert_eq!(reply.mutation.unwrap().unwrap().task_ids, task_ids(Reader(step.tasks)).unwrap());
+        assert_eq!(
+            reply.mutation.unwrap().unwrap().task_ids,
+            task_ids(Reader(step.tasks)).unwrap()
+        );
         verify(&owner, &echo[..3]);
-        println!("fault mode={mode} case={case} rejected=true append_reopened=true mutation_before_retry=false");
+        println!(
+            "fault mode={mode} case={case} rejected=true append_reopened=true mutation_before_retry=false"
+        );
     }
 }
 
@@ -121,15 +149,31 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
     for mutation in [false, true] {
         let phase = if mutation { "mutation" } else { "append" };
         for (label, fault, error) in [
-            ("known-unwritten", IoFault::KnownUnwritten, Some(WriteError::Unwritten)),
+            (
+                "known-unwritten",
+                IoFault::KnownUnwritten,
+                Some(WriteError::Unwritten),
+            ),
             ("short-then-resume", IoFault::ShortThenResume, None),
-            ("short-unknown", IoFault::ShortUnknown, Some(WriteError::Unknown)),
-            ("full-unknown", IoFault::FullUnknown, Some(WriteError::Unknown)),
+            (
+                "short-unknown",
+                IoFault::ShortUnknown,
+                Some(WriteError::Unknown),
+            ),
+            (
+                "full-unknown",
+                IoFault::FullUnknown,
+                Some(WriteError::Unknown),
+            ),
         ] {
             let path = directory.join(format!("{mode}-{phase}-{label}"));
             let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
             let mut command = Command::new(INSTANCE, LEASE, step);
-            if mutation { command.mutation_io = fault; } else { command.append_io = fault; }
+            if mutation {
+                command.mutation_io = fault;
+            } else {
+                command.append_io = fault;
+            }
             let reply = execute(&mut owner, command);
             match error {
                 Some(error) if mutation => {
@@ -140,7 +184,10 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
                     assert_eq!(reply.append, Err(Rejection::Storage(error)));
                     assert!(reply.mutation.is_none());
                 }
-                None => assert_eq!(reply.mutation.unwrap().unwrap().task_ids, task_ids(Reader(step.tasks)).unwrap()),
+                None => assert_eq!(
+                    reply.mutation.unwrap().unwrap().task_ids,
+                    task_ids(Reader(step.tasks)).unwrap()
+                ),
             }
             if matches!(fault, IoFault::ShortUnknown | IoFault::FullUnknown) {
                 let blocked = execute(&mut owner, Command::new(INSTANCE + 1, LEASE, step));
@@ -149,13 +196,27 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
             }
             drop(owner);
             let mut owner = Owner::reopen(&path).unwrap();
-            let has_append = mutation || matches!(fault, IoFault::ShortThenResume | IoFault::FullUnknown);
-            let has_mutation = fault == IoFault::ShortThenResume || (mutation && fault == IoFault::FullUnknown);
-            verify(&owner, if has_mutation { std::slice::from_ref(&step) } else { &[] });
-            assert_eq!(owner.append(INSTANCE, step).unwrap().as_deref(), has_append.then_some(step.batch));
+            let has_append =
+                mutation || matches!(fault, IoFault::ShortThenResume | IoFault::FullUnknown);
+            let has_mutation =
+                fault == IoFault::ShortThenResume || (mutation && fault == IoFault::FullUnknown);
+            verify(
+                &owner,
+                if has_mutation {
+                    std::slice::from_ref(&step)
+                } else {
+                    &[]
+                },
+            );
+            assert_eq!(
+                owner.append(INSTANCE, step).unwrap().as_deref(),
+                has_append.then_some(step.batch)
+            );
             assert_eq!(commit(&mut owner, step).duplicate, has_mutation);
             verify(&owner, &[step]);
-            println!("fault mode={mode} phase={phase} case={label} recovered_append={has_append} recovered_mutation={has_mutation}");
+            println!(
+                "fault mode={mode} phase={phase} case={label} recovered_append={has_append} recovered_mutation={has_mutation}"
+            );
         }
     }
 }
@@ -170,35 +231,53 @@ fn independent(directory: &Path, step: Step<'_>) {
         let faulting = scope.spawn(move || {
             let mut command = Command::new(INSTANCE, LEASE, step);
             command.mutation_io = IoFault::ShortUnknown;
-            b.execute(command, |_| {}, |point| {
-                if point == Checkpoint::MutationUnknown {
-                    held.send(()).unwrap();
-                    released.recv_timeout(Duration::from_secs(10)).unwrap();
-                }
-            })
+            b.execute(
+                command,
+                |_| {},
+                |point| {
+                    if point == Checkpoint::MutationUnknown {
+                        held.send(()).unwrap();
+                        released.recv_timeout(Duration::from_secs(10)).unwrap();
+                    }
+                },
+            )
         });
         fault_held.recv_timeout(Duration::from_secs(10)).unwrap();
         scope.spawn(move || {
             let mut appended = None;
-            a.run([Command::new(INSTANCE, LEASE, step)], |notice| match notice {
-                Notice::Appended(receipt) => appended = Some(receipt),
-                Notice::Finished(reply) => {
-                    assert_eq!(reply.append.unwrap(), appended.unwrap());
-                    done.send(reply.mutation.unwrap().unwrap()).unwrap();
-                }
-            });
+            a.run(
+                [Command::new(INSTANCE, LEASE, step)],
+                |notice| match notice {
+                    Notice::Appended(receipt) => appended = Some(receipt),
+                    Notice::Finished(reply) => {
+                        assert_eq!(reply.append.unwrap(), appended.unwrap());
+                        done.send(reply.mutation.unwrap().unwrap()).unwrap();
+                    }
+                },
+            );
         });
         let acknowledged = a_done.recv_timeout(Duration::from_secs(5));
         release.send(()).unwrap();
-        assert_eq!(acknowledged.unwrap().task_ids, task_ids(Reader(step.tasks)).unwrap());
+        let acknowledged = acknowledged.unwrap();
+        assert_eq!(acknowledged.task_rows, step.tasks);
+        assert_eq!(acknowledged.task_ids, task_ids(Reader(step.tasks)).unwrap());
         let reply = faulting.join().unwrap();
         assert!(reply.append.is_ok());
-        assert_eq!(reply.mutation, Some(Err(Rejection::Storage(WriteError::Unknown))));
+        assert_eq!(
+            reply.mutation,
+            Some(Err(Rejection::Storage(WriteError::Unknown)))
+        );
     });
-    verify(&Owner::reopen(&directory.join("independent-a")).unwrap(), &[step]);
+    verify(
+        &Owner::reopen(&directory.join("independent-a")).unwrap(),
+        &[step],
+    );
     let b = Owner::reopen(&directory.join("independent-b")).unwrap();
     verify(&b, &[]);
-    assert_eq!(b.append(INSTANCE, step).unwrap().as_deref(), Some(step.batch));
+    assert_eq!(
+        b.append(INSTANCE, step).unwrap().as_deref(),
+        Some(step.batch)
+    );
     println!("fault case=independent A=acknowledged_before_B_released B=append_only");
 }
 
@@ -214,16 +293,26 @@ fn parse_checkpoint(name: &str) -> Checkpoint {
 pub fn child(directory: &Path, fixture: &[u8], mode: &str, name: &str) {
     let echo = steps(fixture).unwrap();
     let step = echo[0];
-    let capacity = if mode == "initialized" { SMALL_EXTENT } else { 0 };
+    let capacity = if mode == "initialized" {
+        SMALL_EXTENT
+    } else {
+        0
+    };
     let mut owner = Owner::create(directory, LEASE, capacity).unwrap();
     let target = parse_checkpoint(name);
-    owner.execute(Command::new(INSTANCE, LEASE, step), |_| {}, |point| {
-        if point == target {
-            println!("{name}");
-            io::stdout().flush().unwrap();
-            loop { std::thread::park(); }
-        }
-    });
+    owner.execute(
+        Command::new(INSTANCE, LEASE, step),
+        |_| {},
+        |point| {
+            if point == target {
+                println!("{name}");
+                io::stdout().flush().unwrap();
+                loop {
+                    std::thread::park();
+                }
+            }
+        },
+    );
     panic!("checkpoint not reached");
 }
 
@@ -231,21 +320,41 @@ fn kill_cases(directory: &Path, fixtures: &Path, step: Step<'_>, mode: &str) {
     for point in ["after-append", "after-mutation", "before-handoff"] {
         let path = directory.join(format!("{mode}-kill-{point}"));
         let mut child = Process::new(std::env::current_exe().unwrap())
-            .arg("crash").arg(fixtures).arg(&path).arg(mode).arg(point)
-            .stdout(Stdio::piped()).spawn().unwrap();
+            .arg("crash")
+            .arg(fixtures)
+            .arg(&path)
+            .arg(mode)
+            .arg(point)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         let mut name = String::new();
-        BufReader::new(child.stdout.take().unwrap()).read_line(&mut name).unwrap();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut name)
+            .unwrap();
         assert_eq!(name.trim(), point);
         child.kill().unwrap();
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
         let mut owner = Owner::reopen(&path).unwrap();
         let committed = point != "after-append";
-        verify(&owner, if committed { std::slice::from_ref(&step) } else { &[] });
-        assert_eq!(owner.append(INSTANCE, step).unwrap().as_deref(), Some(step.batch));
+        verify(
+            &owner,
+            if committed {
+                std::slice::from_ref(&step)
+            } else {
+                &[]
+            },
+        );
+        assert_eq!(
+            owner.append(INSTANCE, step).unwrap().as_deref(),
+            Some(step.batch)
+        );
         let recovered: Vec<_> = owner.ready().map(|(_, id)| id).collect();
         assert_eq!(commit(&mut owner, step).duplicate, committed);
         verify(&owner, &[step]);
-        println!("fault mode={mode} signal=SIGKILL checkpoint={point} recovered_append=true recovered_mutation={committed} recovered_task_ids={recovered:?}");
+        println!(
+            "fault mode={mode} signal=SIGKILL checkpoint={point} recovered_append=true recovered_mutation={committed} recovered_task_ids={recovered:?}"
+        );
     }
 }
 
@@ -254,7 +363,11 @@ fn corrupt_frame(directory: &Path, step: Step<'_>) {
     let mut owner = Owner::create(&path, LEASE, SMALL_EXTENT).unwrap();
     let receipt = commit(&mut owner, step).receipt;
     drop(owner);
-    let file = OpenOptions::new().read(true).write(true).open(&path).unwrap();
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
     let mut value = [0];
     file.read_exact_at(&mut value, receipt.0 + 200).unwrap();
     file.write_all_at(&[value[0] ^ 1], receipt.0 + 200).unwrap();
