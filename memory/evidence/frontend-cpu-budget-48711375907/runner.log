@@ -1,0 +1,22 @@
+
+running 1 test
+test frontend_budget::frontend_budget_export_plan ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.00s
+
+0-dispatch-direct
+0-socket-direct
+0-dispatch-grpc
+0-socket-grpc
+1-socket-grpc
+1-dispatch-grpc
+1-socket-direct
+1-dispatch-direct
+2-socket-direct
+2-socket-grpc
+2-dispatch-direct
+2-dispatch-grpc
+3-dispatch-grpc
+3-dispatch-direct
+3-socket-grpc
+3-socket-direct

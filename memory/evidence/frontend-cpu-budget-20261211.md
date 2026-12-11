@@ -28,3 +28,32 @@ The workflow uses a fresh optimized target on a standard hosted Ubuntu runner. T
 | [48710909881](https://github.com/auenkr/cadence-rust/actions/runs/48710909881) | `911d9aaea69573e0e894c5a3570357bd3b184ee4` | Passed both Go builds and supplied the Rust and Go formatting patch. The original SDK binary matched the capture hash `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`. |
 | [48710318738](https://github.com/auenkr/cadence-rust/actions/runs/48710318738) | `04748045d35a91bbebf6bda4d823e137553aca5e` | Frontend test compilation found a generated-service macro lifetime mismatch and a static method-label borrow. Both were corrected on the branch. |
 | [48711413821](https://github.com/auenkr/cadence-rust/actions/runs/48711413821) | `90d695ea4` | Workspace Clippy completed type checking and flagged the fixture helper's large `tonic::Status` error type. The helper now follows the generated tonic interface with a scoped lint allowance. |
+| [48711375907](https://github.com/auenkr/cadence-rust/actions/runs/48711375907) | `90d695ea47f52bf74bbfd5a690d98b4f7f06bd0b` | Passed release compilation, both SDK and policy checks on both peer modes, and all 16 timing cells. No formatting changes were applied. |
+
+## Measured budget
+
+All 320,000 timed fixture echoes completed, with 2,264,960 public requests and the same number of downstream exchanges. In each of the two public-listener verification cells, the peer counted 23 successful calls before cancellation. Both oversized identity and short poll deadline were rejected before reaching the peer. The parked call brought the count to 24. The dropped public connection led to one Matching cancellation, which carried the original poller ID, domain and task list. The pending count returned to zero. The original Go SDK verified the expected start run ID, decoded 1,024-byte result, 11 event IDs and types, timestamps, and activity and decision links for both histories. [Raw cells](frontend-cpu-budget-48711375907/cells.json) · [Inline peer SDK and policy checks](frontend-cpu-budget-48711375907/socket-inline) · [gRPC peer SDK and policy checks](frontend-cpu-budget-48711375907/socket-grpc)
+
+All four arms ran four times on one AMD EPYC 9V45 runner. Frontend and both fixture peers used logical CPUs 0–1, two SMT siblings. The driver and sampler used logical CPUs 2–3 on the other physical core. User and system columns are independent medians. Ranges show the minimum and maximum across the four repeats.
+
+| Public ingress | Peer exchange | Process CPU-ms per echo | Range | User / system CPU-ms | Fixture echoes/s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Socket-free | Typed fixture | **0.501** | 0.480–0.540 | 0.464 / 0.039 | 3,960 |
+| TChannel | Typed fixture | **0.713** | 0.684–0.749 | 0.570 / 0.143 | 2,749 |
+| Socket-free | Loopback gRPC fixture | **1.109** | 1.086–1.177 | 0.895 / 0.215 | 1,738 |
+| TChannel | Loopback gRPC fixture | **1.475** | 1.460–1.505 | 1.116 / 0.359 | 1,295 |
+
+With the public listener held constant, the loopback gRPC peer exchange added **0.758 CPU-ms per echo** (paired range 0.747–0.794). With public sockets absent, it added **0.611** (0.581–0.655). The public listener added **0.215** (0.174–0.233) with the inline peer and **0.357** (0.328–0.393) with gRPC. The median paired interaction was **0.154** (0.101–0.189). This difference rules out attributing a single additive socket cost to both topologies. The peer delta covers request encoding, peer dispatch and reply encoding, transport CPU and scheduling on both ends. The per-core busy sample for the fully wired case was 1.457 CPU-ms per echo versus 1.475 in process accounting. Per-core IRQ and softirq time was 0.073 ms per echo, with possible overlap with process accounting. [Paired differences](frontend-cpu-budget-48711375907/summary.json)
+
+The typed-reply public TChannel arm alone costs **0.713 CPU-ms per echo**, 39% over the entire 0.513 CPU-ms target. Socket-free dispatch with typed replies uses 0.501 ms before production History execution, storage durability or Matching task delivery. These figures describe the tested handler and fixture. The lower envelope still contains production admission, Thrift/JSON conversions, task shaping, asynchronous branch reading and fixture work, so it cannot establish an inherent protocol floor. The extra gRPC work is substantial but eliminating even that entire fixture delta would leave the public arm over budget. The independent History replay ran on a different runner and its CPU numbers should not be subtracted from these arms to assign residuals.
+
+Archive this experiment without a production prototype. The paired cuts isolate whole transport envelopes, including mandatory public ingress and synthetic peer-side work. They do not demonstrate a single removable production operation with real task delivery and durability. A structural candidate needs to reduce repeated peer crossings together with core per-request or history-delivery work. In particular, moving only the peer wire format or the placement of the same handler and calls cannot meet the budget shown by the inline-peer arm.
+
+| Measured input or executable | SHA-256 |
+| --- | --- |
+| Optimized Rust Frontend fixture | `1d51e201436f63b7d15b4b64262c263ee8568e39233da6bf642d1ec2e7690a2d` |
+| Original Go SDK echo driver | `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970` |
+| Go YARPC replay and SDK verification driver | `d6347d8016985d5ed7bd359deaaf8619012ebef3e02f5da07bc46856591c7379` |
+| Hosted artifact ZIP, verified against the GitHub digest | `dbac63849bbf025387aa55458104b9925dcaafce62c72c09aa815125c296ec13` |
+
+The optimized run used Rust 1.100.1 and Go 1.26.10. Its measurement head precedes the scoped Clippy allowance in `5c50472d7`. That follow-up changes lint handling only. [Hosted artifact](https://github.com/auenkr/cadence-rust/actions/runs/48711375907/artifacts/16485708674) · [Retained evidence](frontend-cpu-budget-48711375907)
