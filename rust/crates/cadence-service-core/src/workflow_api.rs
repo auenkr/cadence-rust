@@ -862,13 +862,14 @@ pub async fn dispatch_thrift(
     let def = find_method(method).ok_or_else(|| format!("unknown method {method}"))?;
     #[cfg(feature = "frontend-dispatch-fixture")]
     if !redirected && api.fixture_uses_typed_reply(method, &ctx) {
-        let result = if method == "RespondDecisionTaskCompleted" && api.fixture_uses_typed_completion() {
-            api.fixture_thrift_completion(decode_thrift_request(args)?, ctx)
-                .await
-        } else {
-            api.fixture_thrift_response(method, (codec.decode)(args)?, ctx)
-                .await
-        };
+        let result =
+            if method == "RespondDecisionTaskCompleted" && api.fixture_uses_typed_completion() {
+                api.fixture_thrift_completion(decode_thrift_request(args)?, ctx)
+                    .await
+            } else {
+                api.fixture_thrift_response(method, (codec.decode)(args)?, ctx)
+                    .await
+            };
         return match result {
             Ok(FixtureReply::Typed(response)) => Ok(Some((thrift_success(&*response), None))),
             Ok(FixtureReply::Json(response)) => Ok(Some(((codec.encode)(response)?, None))),

@@ -147,7 +147,9 @@ impl Fixture {
                 .unwrap();
             assert_eq!(&self.completion_requests[stage], actual, "{stage}");
             assert_eq!(
-                crate::workflow_backend::FIXTURE_COMPLETION.try_with(|_| ()).is_ok(),
+                crate::workflow_backend::FIXTURE_COMPLETION
+                    .try_with(|_| ())
+                    .is_ok(),
                 uses_typed_completion()
             );
             self.verified_completions.fetch_add(1, Relaxed);
@@ -351,7 +353,11 @@ struct Echo {
 }
 
 fn returned_completion(echo: &Echo) -> tk::RespondDecisionTaskCompletedRequest {
-    let call = echo.calls.iter().find(|call| call.stage == "local-schedule").unwrap();
+    let call = echo
+        .calls
+        .iter()
+        .find(|call| call.stage == "local-schedule")
+        .unwrap();
     let mut request = read_struct(&mut Reader::new(&call.request))
         .unwrap()
         .opt_struct::<tk::RespondDecisionTaskCompletedRequest>(1)
@@ -360,17 +366,34 @@ fn returned_completion(echo: &Echo) -> tk::RespondDecisionTaskCompletedRequest {
     request.execution_context = vec![0, 255, 128];
     request.force_create_new_decision_task = true;
     request.sticky_attributes = Some(ty::StickyExecutionAttributes {
-        worker_task_list: Some(ty::TaskList { name: "sticky".into(), ..Default::default() }),
+        worker_task_list: Some(ty::TaskList {
+            name: "sticky".into(),
+            ..Default::default()
+        }),
         schedule_to_start_timeout_seconds: Some(12),
     });
     request.query_results = Some(HashMap::from([
-        ("first".into(), tk::WorkflowQueryResult { answer: vec![1, 255], ..Default::default() }),
-        ("second".into(), tk::WorkflowQueryResult { error_message: "fixture query error".into(), ..Default::default() }),
+        (
+            "first".into(),
+            tk::WorkflowQueryResult {
+                answer: vec![1, 255],
+                ..Default::default()
+            },
+        ),
+        (
+            "second".into(),
+            tk::WorkflowQueryResult {
+                error_message: "fixture query error".into(),
+                ..Default::default()
+            },
+        ),
     ]));
     request
 }
 
-fn expected_completion_requests(echoes: &[Echo]) -> HashMap<String, h::RespondDecisionTaskCompletedRequest> {
+fn expected_completion_requests(
+    echoes: &[Echo],
+) -> HashMap<String, h::RespondDecisionTaskCompletedRequest> {
     let mut expected: HashMap<_, _> = echoes
         .iter()
         .flat_map(|echo| &echo.calls)
@@ -384,14 +407,19 @@ fn expected_completion_requests(echoes: &[Echo]) -> HashMap<String, h::RespondDe
             (call.stage.clone(), decision_completion_envelope(request))
         })
         .collect();
-    expected.insert("local-returned".into(), decision_completion_envelope(returned_completion(&echoes[0])));
+    expected.insert(
+        "local-returned".into(),
+        decision_completion_envelope(returned_completion(&echoes[0])),
+    );
     expected
 }
 
-fn decision_completion_envelope(request: tk::RespondDecisionTaskCompletedRequest) -> h::RespondDecisionTaskCompletedRequest {
+fn decision_completion_envelope(
+    request: tk::RespondDecisionTaskCompletedRequest,
+) -> h::RespondDecisionTaskCompletedRequest {
     h::RespondDecisionTaskCompletedRequest {
         domain_id: DOMAIN_ID.into(),
-        request: Some(cv::respond_decision_completed_request_out(request).unwrap()),
+        request: Some(cv::client::respond_decision_completed_request_out(request).unwrap()),
     }
 }
 
@@ -767,7 +795,8 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
         Arc::new(Fixture {
             responses,
             direct,
-            completion_requests: if std::env::var_os("FRONTEND_BUDGET_VERIFY_COMPLETION").is_some() {
+            completion_requests: if std::env::var_os("FRONTEND_BUDGET_VERIFY_COMPLETION").is_some()
+            {
                 assert!(direct, "request verification requires the inline peer");
                 expected_completion_requests(&echoes)
             } else {
@@ -804,7 +833,10 @@ pub(crate) fn uses_typed_reply(operation: &str) -> bool {
         "PollForDecisionTask" | "RespondDecisionTaskCompleted" | "GetWorkflowExecutionHistory"
     ) && *ENABLED.get_or_init(|| {
         FIXTURE.get().is_some()
-            && matches!(std::env::var("FRONTEND_BUDGET_HANDLER").as_deref(), Ok("typed" | "typed-request"))
+            && matches!(
+                std::env::var("FRONTEND_BUDGET_HANDLER").as_deref(),
+                Ok("typed" | "typed-request")
+            )
     })
 }
 
