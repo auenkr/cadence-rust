@@ -1,0 +1,784 @@
+{
+  "go": {
+    "closed": {
+      "frozen": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 29.384623896188145,
+        "elapsed_s": 40.837684506,
+        "latency_ms": {
+          "p50": 1081.551076,
+          "p95": 1800.2072469999998,
+          "p99": 1986.115294
+        }
+      },
+      "profiled": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 21.830534365276755,
+        "elapsed_s": 54.968878907,
+        "latency_ms": {
+          "p50": 1397.131627,
+          "p95": 2572.007455,
+          "p99": 3329.236876
+        },
+        "cpu_ms_per_workflow": 1.9457025,
+        "cpu_fraction": 0.021237862645427447
+      },
+      "capacity": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 24.817481326254157,
+        "elapsed_s": 48.353013113,
+        "latency_ms": {
+          "p50": 1298.500833,
+          "p95": 1928.903946,
+          "p99": 2414.566598
+        },
+        "cpu_ms_per_workflow": 1.8906508333333332,
+        "cpu_fraction": 0.023460595875358432
+      }
+    },
+    "open": {
+      "unique": {
+        "global_rate": 19,
+        "duration_s": 20.0,
+        "window_start_ns": 1796997775105270397,
+        "window_end_ns": 1796997795105270397,
+        "shards": 2,
+        "queue_policy": "unique",
+        "payload_bytes": 1024,
+        "sticky": false,
+        "scheduled": 380,
+        "starts_in_window": 380,
+        "started": 380,
+        "starts_after_window": 0,
+        "successful": 380,
+        "failed": 0,
+        "dropped": 0,
+        "completed_in_window": 379,
+        "completed_after_window": 1,
+        "in_window_started_per_s": 19.0,
+        "in_window_completion_per_s": 18.95,
+        "middle_half_completion_per_s": 19.8,
+        "drained_completion_per_s": 18.979530518448286,
+        "latency_ms": {
+          "p50": 49.396652,
+          "p95": 853.647746,
+          "p99": 1234.166567
+        },
+        "scheduled_to_completion_ms": {
+          "p50": 50.081604,
+          "p95": 854.67503,
+          "p99": 1234.210419
+        },
+        "generator_lag_ms": {
+          "p50": 0.5559,
+          "p95": 1.035031,
+          "p99": 1.074458
+        },
+        "clients": [
+          {
+            "shard": 0,
+            "task_list": "benchmark-e14d710b-9f7b-484e-9bef-951ed394e06d-0",
+            "cpu_affinity": "2",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.350418,
+            "cpu_equivalent_cores": 0.017520541124128073,
+            "cpu_ms_per_success": 1.8443052631578947,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.128713,
+            "drain_ms": 0.538376
+          },
+          {
+            "shard": 1,
+            "task_list": "benchmark-e14d710b-9f7b-484e-9bef-951ed394e06d-1",
+            "cpu_affinity": "3",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.352068,
+            "cpu_equivalent_cores": 0.01758453071006565,
+            "cpu_ms_per_success": 1.8529894736842105,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.128874,
+            "drain_ms": 21.590112
+          }
+        ],
+        "per_second": [
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 10
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 12
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 33
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          }
+        ],
+        "errors": [],
+        "minimum_completion_per_s": 17.1,
+        "max_generator_p99_ms": 20,
+        "qualification_errors": []
+      },
+      "shared": {
+        "global_rate": 19,
+        "duration_s": 20.0,
+        "window_start_ns": 1796997804717594282,
+        "window_end_ns": 1796997824717594282,
+        "shards": 2,
+        "queue_policy": "shared",
+        "payload_bytes": 1024,
+        "sticky": false,
+        "scheduled": 380,
+        "starts_in_window": 380,
+        "started": 380,
+        "starts_after_window": 0,
+        "successful": 380,
+        "failed": 0,
+        "dropped": 0,
+        "completed_in_window": 379,
+        "completed_after_window": 1,
+        "in_window_started_per_s": 19.0,
+        "in_window_completion_per_s": 18.95,
+        "middle_half_completion_per_s": 18.9,
+        "drained_completion_per_s": 12.660274031786006,
+        "latency_ms": {
+          "p50": 49.686145,
+          "p95": 183.254256,
+          "p99": 327.468674
+        },
+        "scheduled_to_completion_ms": {
+          "p50": 50.560734,
+          "p95": 183.88929,
+          "p99": 328.33738
+        },
+        "generator_lag_ms": {
+          "p50": 0.55151,
+          "p95": 1.024613,
+          "p99": 1.078845
+        },
+        "clients": [
+          {
+            "shard": 0,
+            "task_list": "benchmark-860eaf65-f056-49b0-9d14-13309fc96dae",
+            "cpu_affinity": "2",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.335017,
+            "cpu_equivalent_cores": 0.01675063132888332,
+            "cpu_ms_per_success": 1.7632473684210526,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.13422,
+            "drain_ms": 0.39531
+          },
+          {
+            "shard": 1,
+            "task_list": "benchmark-860eaf65-f056-49b0-9d14-13309fc96dae",
+            "cpu_affinity": "3",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.343034,
+            "cpu_equivalent_cores": 0.011428739517291493,
+            "cpu_ms_per_success": 1.805442105263158,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.1275,
+            "drain_ms": 10015.161046
+          }
+        ],
+        "per_second": [
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 17
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 21
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 16
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 23
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          }
+        ],
+        "errors": [],
+        "minimum_completion_per_s": 17.1,
+        "max_generator_p99_ms": 20,
+        "qualification_errors": []
+      }
+    }
+  },
+  "rust": {
+    "closed": {
+      "frozen": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 44.18984017292444,
+        "elapsed_s": 27.155563254,
+        "latency_ms": {
+          "p50": 682.604424,
+          "p95": 1259.976634,
+          "p99": 1946.161797
+        }
+      },
+      "profiled": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 44.45893984871911,
+        "elapsed_s": 26.991196913,
+        "latency_ms": {
+          "p50": 649.88992,
+          "p95": 1596.006714,
+          "p99": 2204.612399
+        },
+        "cpu_ms_per_workflow": 1.7453141666666667,
+        "cpu_fraction": 0.038797408776475334
+      },
+      "capacity": {
+        "successful": 1200,
+        "failed": 0,
+        "completion_per_s": 49.54102610880397,
+        "elapsed_s": 24.222348511,
+        "latency_ms": {
+          "p50": 657.053713,
+          "p95": 977.630573,
+          "p99": 1604.639872
+        },
+        "cpu_ms_per_workflow": 1.8979225,
+        "cpu_fraction": 0.04701251406249325
+      }
+    },
+    "open": {
+      "unique": {
+        "global_rate": 19,
+        "duration_s": 20.0,
+        "window_start_ns": 1796997868425780698,
+        "window_end_ns": 1796997888425780698,
+        "shards": 2,
+        "queue_policy": "unique",
+        "payload_bytes": 1024,
+        "sticky": false,
+        "scheduled": 380,
+        "starts_in_window": 380,
+        "started": 380,
+        "starts_after_window": 0,
+        "successful": 380,
+        "failed": 0,
+        "dropped": 0,
+        "completed_in_window": 348,
+        "completed_after_window": 32,
+        "in_window_started_per_s": 19.0,
+        "in_window_completion_per_s": 17.4,
+        "middle_half_completion_per_s": 19.1,
+        "drained_completion_per_s": 17.906520800978203,
+        "latency_ms": {
+          "p50": 155.918049,
+          "p95": 1901.839347,
+          "p99": 2513.888436
+        },
+        "scheduled_to_completion_ms": {
+          "p50": 156.197222,
+          "p95": 1902.090269,
+          "p99": 2514.149995
+        },
+        "generator_lag_ms": {
+          "p50": 0.560143,
+          "p95": 1.009458,
+          "p99": 1.068963
+        },
+        "clients": [
+          {
+            "shard": 0,
+            "task_list": "benchmark-c80d4d3b-2d8c-4823-8e1f-1f2b30a3d647-0",
+            "cpu_affinity": "2",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.299284,
+            "cpu_equivalent_cores": 0.014103058801587149,
+            "cpu_ms_per_success": 1.575178947368421,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.129785,
+            "drain_ms": 1221.341737
+          },
+          {
+            "shard": 1,
+            "task_list": "benchmark-c80d4d3b-2d8c-4823-8e1f-1f2b30a3d647-1",
+            "cpu_affinity": "3",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.301767,
+            "cpu_equivalent_cores": 0.014253001577362591,
+            "cpu_ms_per_success": 1.5882473684210525,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.130386,
+            "drain_ms": 1172.302322
+          }
+        ],
+        "per_second": [
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 17
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 15
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 25
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 12
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 26
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 6
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 32
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 13
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 22
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 8
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 9
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 12
+          }
+        ],
+        "errors": [],
+        "minimum_completion_per_s": 17.1,
+        "max_generator_p99_ms": 20,
+        "qualification_errors": []
+      },
+      "shared": {
+        "global_rate": 19,
+        "duration_s": 20.0,
+        "window_start_ns": 1796997901678352547,
+        "window_end_ns": 1796997921678352547,
+        "shards": 2,
+        "queue_policy": "shared",
+        "payload_bytes": 1024,
+        "sticky": false,
+        "scheduled": 380,
+        "starts_in_window": 380,
+        "started": 380,
+        "starts_after_window": 0,
+        "successful": 380,
+        "failed": 0,
+        "dropped": 0,
+        "completed_in_window": 380,
+        "completed_after_window": 0,
+        "in_window_started_per_s": 19.0,
+        "in_window_completion_per_s": 19.0,
+        "middle_half_completion_per_s": 19.8,
+        "drained_completion_per_s": 19.0,
+        "latency_ms": {
+          "p50": 28.350738,
+          "p95": 281.701606,
+          "p99": 468.84084
+        },
+        "scheduled_to_completion_ms": {
+          "p50": 28.911361,
+          "p95": 282.550692,
+          "p99": 469.619998
+        },
+        "generator_lag_ms": {
+          "p50": 0.584707,
+          "p95": 1.010894,
+          "p99": 1.035604
+        },
+        "clients": [
+          {
+            "shard": 0,
+            "task_list": "benchmark-c8b3ffff-bfa6-468c-83ca-e43a587648ed",
+            "cpu_affinity": "2",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.30345,
+            "cpu_equivalent_cores": 0.015172576874136619,
+            "cpu_ms_per_success": 1.5971052631578946,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.129665,
+            "drain_ms": 0.028332
+          },
+          {
+            "shard": 1,
+            "task_list": "benchmark-c8b3ffff-bfa6-468c-83ca-e43a587648ed",
+            "cpu_affinity": "3",
+            "gomaxprocs": 1,
+            "cpu_seconds": 0.323984,
+            "cpu_equivalent_cores": 0.016198680722941734,
+            "cpu_ms_per_success": 1.705178947368421,
+            "successful": 190,
+            "failed": 0,
+            "dropped": 0,
+            "start_offset_ms": 0.129596,
+            "drain_ms": 0.770731
+          }
+        ],
+        "per_second": [
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 15
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 15
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 27
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 20
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 18
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 21
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          },
+          {
+            "offered": 19,
+            "started": 19,
+            "completed": 19
+          }
+        ],
+        "errors": [],
+        "minimum_completion_per_s": 17.1,
+        "max_generator_p99_ms": 20,
+        "qualification_errors": []
+      }
+    }
+  }
+}
