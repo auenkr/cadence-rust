@@ -1,8 +1,8 @@
-name: Compact SQLite gRPC pool package and recovery
+name: Compact SQLite lazy Schedule package and recovery
 
 on:
   push:
-    branches: [t3/grpc-peer-pool-compact]
+    branches: [t3/lazy-schedule-compact]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/**

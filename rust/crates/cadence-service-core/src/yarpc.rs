@@ -2644,29 +2644,23 @@ pub async fn dispatch_with_transport(
         // Schedule APIs run the local handler inside the redirection policy
         // (Go calls it from the policy callback); owned captures keep the
         // closure 'static.
-        let local: crate::workflow_api::LocalCall = {
-            let state = state.clone();
-            let method = method.to_owned();
-            let body = body.clone();
-            let headers = caller_headers.clone();
-            Arc::new(move || {
+        if let Some(reply) =
+            crate::workflow_api::dispatch_redirected_with_local(api, method, body, &ctx, || {
                 let state = state.clone();
-                let method = method.clone();
+                let method = method.to_owned();
                 let body = body.clone();
-                let headers = headers.clone();
-                Box::pin(async move {
-                    dispatch_local(&state, &method, &body, deadline, headers, transport).await
+                let headers = caller_headers.clone();
+                Arc::new(move || {
+                    let state = state.clone();
+                    let method = method.clone();
+                    let body = body.clone();
+                    let headers = headers.clone();
+                    Box::pin(async move {
+                        dispatch_local(&state, &method, &body, deadline, headers, transport).await
+                    })
                 })
             })
-        };
-        if let Some(reply) = crate::workflow_api::dispatch_redirected_with_local(
-            api,
-            method,
-            body,
-            ctx.clone(),
-            local,
-        )
-        .await?
+            .await?
         {
             return Ok(reply);
         }
