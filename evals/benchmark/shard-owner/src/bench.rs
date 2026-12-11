@@ -59,7 +59,13 @@ pub(crate) fn replay(
     if joined {
         for &step in echoes[fallback] {
             let commit = owner
-                .execute_joined(instance as i64, LEASE, step, crate::journal::IoFault::Normal, || {})
+                .execute_joined(
+                    instance as i64,
+                    LEASE,
+                    step,
+                    crate::journal::IoFault::Normal,
+                    || {},
+                )
                 .unwrap();
             assert!(!commit.duplicate);
             stats.records += 1;

@@ -530,7 +530,6 @@ fn direct_multiblock(directory: &Path) {
     );
 }
 
-
 pub fn joined(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     for (echo, route) in echoes.into_iter().zip(["local", "matching"]) {
         let path = directory.join(format!("{route}-joined"));
@@ -562,12 +561,19 @@ pub fn joined(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
             reopened.execute_joined(INSTANCE, LEASE, conflict, IoFault::Normal, || {}),
             Err(Rejection::ConflictingRetry)
         );
-        println!("differential mode=joined route={route} transitions={} slots_per_transition={slots:?}", echo.len());
+        println!(
+            "differential mode=joined route={route} transitions={} slots_per_transition={slots:?}",
+            echo.len()
+        );
     }
     kill_cases(directory, fixtures, echoes[1][0], "joined");
 
     let step = echoes[1][0];
-    for fault in [IoFault::KnownUnwritten, IoFault::ShortUnknown, IoFault::FullUnknown] {
+    for fault in [
+        IoFault::KnownUnwritten,
+        IoFault::ShortUnknown,
+        IoFault::FullUnknown,
+    ] {
         let (label, expected, joined_present) = match fault {
             IoFault::KnownUnwritten => ("known-unwritten", WriteError::Unwritten, false),
             IoFault::ShortUnknown => ("partial-unknown", WriteError::Unknown, false),
@@ -589,16 +595,31 @@ pub fn joined(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
         drop((split, joined));
         let split = Owner::reopen(&split_path).unwrap();
         let joined = Owner::reopen(&joined_path).unwrap();
-        assert_eq!(split.append(INSTANCE, step).unwrap().as_deref(), Some(step.batch));
+        assert_eq!(
+            split.append(INSTANCE, step).unwrap().as_deref(),
+            Some(step.batch)
+        );
         assert_eq!(
             joined.append(INSTANCE, step).unwrap().as_deref(),
             joined_present.then_some(step.batch)
         );
-        let committed = if joined_present { std::slice::from_ref(&step) } else { &[] };
+        let committed = if joined_present {
+            std::slice::from_ref(&step)
+        } else {
+            &[]
+        };
         verify(&joined, committed);
-        assert_eq!(split.execution(INSTANCE).unwrap(), joined.execution(INSTANCE).unwrap());
-        assert_eq!(split.ready().collect::<Vec<_>>(), joined.ready().collect::<Vec<_>>());
-        println!("fault case={label} split_append=true joined_append={joined_present} both_mutations={joined_present}");
+        assert_eq!(
+            split.execution(INSTANCE).unwrap(),
+            joined.execution(INSTANCE).unwrap()
+        );
+        assert_eq!(
+            split.ready().collect::<Vec<_>>(),
+            joined.ready().collect::<Vec<_>>()
+        );
+        println!(
+            "fault case={label} split_append=true joined_append={joined_present} both_mutations={joined_present}"
+        );
     }
 
     let mut stale = create(&directory.join("joined-stale"), "joined");

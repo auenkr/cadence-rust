@@ -43,12 +43,19 @@ fn client(
             break;
         }
         let instance = stats.journal.workflows * shards + shard;
-        bench::replay(&mut owner, instance, echoes, &mut stats.journal, joined, || {
-            let now = Instant::now();
-            if (measured..end).contains(&now) {
-                stats.acknowledgments[(now - measured).as_secs() as usize] += 1;
-            }
-        });
+        bench::replay(
+            &mut owner,
+            instance,
+            echoes,
+            &mut stats.journal,
+            joined,
+            || {
+                let now = Instant::now();
+                if (measured..end).contains(&now) {
+                    stats.acknowledgments[(now - measured).as_secs() as usize] += 1;
+                }
+            },
+        );
         let finished = Instant::now();
         if (measured..end).contains(&finished) {
             stats.completions[(finished - measured).as_secs() as usize] += 1;

@@ -46,9 +46,17 @@ fn main() {
             );
         }
         ("short-depth", [cpus, devices @ ..]) => {
-            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short, false);
+            depth::run(
+                directory,
+                echoes,
+                cpus,
+                32,
+                devices,
+                journal::Layout::Short,
+                false,
+            );
         }
-        ("direct-depth", [cpus, devices @ ..]) => {
+        ("direct-depth" | "joined-depth", [cpus, devices @ ..]) => {
             depth::run(
                 directory,
                 echoes,
@@ -56,6 +64,7 @@ fn main() {
                 32,
                 devices,
                 journal::Layout::Direct,
+                mode == "joined-depth",
             );
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
