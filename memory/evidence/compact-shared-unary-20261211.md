@@ -72,3 +72,41 @@ formatting, Clippy, and 4,094 tests passed at
 `ad5a916829944102a7e1762eb8933aad453a16f7`, with zero failures and 45
 ignored. That commit has the same Rust tree as the packaged candidate.
 [Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16514328196) · [Fresh workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48765633418)
+
+## Paired durable SDK results
+
+Run `48766822569` passed at `a9074d64fbe55e856a2a07e4b2427836e0ee89f8`,
+Rust tree `88cbbdf0d9becb2761046cc3484ce6ac1671d171`. All 60,000 timed
+workflows completed with zero failures. Each shape ran four reverse-order
+pairs at concurrency 128 with two server logical CPUs and separate SDK
+CPUs. There were 128 matching live ELF digest checks in the timed cells,
+four before and four after each cell. The SDK driver SHA-256 was
+`af38d1fa5ee75b2e83f66a20433b530a17a1a935f37e5b8751b194216de465ca`
+in both jobs. Echo ran on an AMD EPYC 7763 and ten activities on an AMD
+EPYC 9V45. Each used file-backed SQLite WAL/FULL on ext4 with
+`nobarrier`. The crash gate exercised process recovery on the same
+mount.
+[Benchmark run](https://github.com/auenkr/cadence-rust/actions/runs/48766822569)
+
+| Median paired change | Echo | Ten activities |
+| --- | ---: | ---: |
+| Full throughput | +2.51% | +1.27% |
+| Middle-half throughput | +3.56% | −0.34% |
+| Server CPU per completion | −2.76% | +0.61% |
+| p99 | −0.39% | +2.53% |
+| Sampled peak stack memory | +1.51% | −1.47% |
+
+Echo full throughput rose in all four pairs and server CPU fell by
+1.60–4.81%. The best candidate echo cell reached 100.09 workflows/s and
+used 17.03 server CPU-ms per completion. Ten-activity p99 rose in all
+four pairs, by 1.92–8.16%. One echo pair also saw a 7.84% p99 increase.
+The compact candidate stays on the opt-in evaluation branch. It reduces
+binary size and echo CPU, with a measured activity-tail tradeoff. The
+3,899/s goal remains open.
+
+The verified ZIP SHA-256 values are
+`8f82fc1edc5d44b8c439f8289cf2509e5737113178842e255549845a81f63e1c`
+for echo and
+`c078bdd6a877c1761cf2c441469588d3c9c78cfdea0659b8ae0c26b9ead1de5e`
+for activities.
+[Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48766822569/artifacts/16515788108) · [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48766822569/artifacts/16516131959) · [Echo cells](compact-shared-unary-20261211/echo.json) · [Activity cells](compact-shared-unary-20261211/activities.json)
