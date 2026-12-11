@@ -21,3 +21,34 @@ Four alternating-order pairs per workload reuse the original same-runner protoco
 Tuned PGO reduced the ELF by 126,336 bytes (0.23%) and the archive by 85,116 bytes (0.50%) versus archived PGO. The largest section reductions were `.text` (100,800 bytes), `.gcc_except_table` (19,028 bytes), and `.eh_frame` (4,760 bytes). There are still 7,027,568 excess `.text` bytes versus the control, and both the ELF (+15.74%) and archive (+19.13%) exceed the 10% qualification growth ceiling.
 
 The hosted compiler accepted both tuning flags and emitted zero profile warnings. The archive verified after download. The ELF has static PIE, RELR and unwind records, with no instrumentation sections. Source, toolchain, APK package lists and recipe records match the sealed control. [Build job](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/job/149770629613) · [Tuned package and build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/artifacts/16491941468)
+
+## Terminal result
+
+**Archive the tuned package.** Hosted run `48722069535` concluded **success** at head `f6eadd0ea5d0c2542c7d60ad1b66afc0ec6b504c`. Both workloads reproduced the stack CPU gain and passed the median latency, completion-rate and RSS criteria. Both package growth figures exceeded the experiment's size budget, so workspace and exact-archive release qualification jobs were skipped. [Terminal run](https://github.com/auenkr/cadence-rust/actions/runs/48722069535) · [Measurement job](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/job/149778940992)
+
+One four-CPU AMD EPYC 9V74 runner completed 32,000 echo and 9,600 ten-activity workflows with zero failures. All 128 before/after live executable reads matched the corresponding ELF digests above. Each cell kept its four role PIDs and opened a fresh disk-backed database pair. Both databases reported WAL before and after. The pinned SQLite build defaults to FULL synchronous in WAL mode. The ext4 runner mount used `nobarrier`, which limits the evidence to this filesystem and process-recovery context. The unchanged Go SDK digest is `0ff0c05279cde0029f6a6f5c108f771c9e38025806822f1149a77160e1cbbec8`.
+
+| Median paired change, tuned PGO relative to control | Echo | Ten activities |
+| --- | ---: | ---: |
+| Stack CPU per successful workflow | −24.0% | −25.1% |
+| Stack + SDK CPU per successful workflow | −21.4% | −21.8% |
+| Completed workflows/s | +21.9% | +25.1% |
+| Workflow p95 | −8.3% | −9.5% |
+| Workflow p99 | −6.0% | −9.6% |
+| Peak sampled sum of process RSS | −5.1% | −6.7% |
+| Peak sampled aggregate cgroup memory | +3.3% | +0.6% |
+
+Stack CPU fell in every pair. Ten-activity p95 increased in one pair (+24.5%) and p99 increased in two (+37.2% and +2.2%). The median activity tail met the criterion, with substantial variation between pairs. The first archived PGO run used its own paired control, so the different tail result leaves the effect of the compiler knobs on tail latency uncertain.
+
+| Shape | Pair | Execution order | Stack CPU ms/success, control → tuned | Workflows/s, control → tuned | p95 / p99 ms, control → tuned |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Echo | 1 | Control → tuned | 11.80 → 8.83 | 121.29 → 146.98 | 1844 / 2326 → 1753 / 2455 |
+| Echo | 2 | Tuned → control | 11.34 → 8.72 | 139.53 → 152.10 | 1509 / 1664 → 1460 / 1761 |
+| Echo | 3 | Control → tuned | 11.29 → 8.74 | 136.97 → 167.89 | 1490 / 1577 → 1247 / 1302 |
+| Echo | 4 | Tuned → control | 11.73 → 8.82 | 130.94 → 166.64 | 1542 / 1910 → 1363 / 1432 |
+| Ten activities | 1 | Control → tuned | 53.38 → 41.30 | 27.74 → 29.73 | 3224 / 3652 → 4015 / 5010 |
+| Ten activities | 2 | Tuned → control | 55.64 → 40.43 | 22.56 → 32.57 | 4931 / 5894 → 2980 / 3357 |
+| Ten activities | 3 | Control → tuned | 52.86 → 39.40 | 26.34 → 32.39 | 3556 / 3863 → 3467 / 3946 |
+| Ten activities | 4 | Tuned → control | 52.84 → 39.80 | 25.47 → 32.40 | 3993 / 4686 → 3331 / 3686 |
+
+The paired evidence ZIP registered SHA256 `e8048687f299245cdf9c5c69649d4519612eb26e072de834051e7cdc21e058a3`. The reduced evidence preserves section sizes, paired metrics, artifact digests, executable check counts and qualification conclusions after hosted artifacts expire. [Raw evidence](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/artifacts/16492004524) · [Reduced evidence](compact-llvm-pgo-sizing-20261211.json)
