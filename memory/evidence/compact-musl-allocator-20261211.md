@@ -57,3 +57,32 @@ preserved, and 20 subsequent SDK echoes completed without failures.
 The [recovery evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787107675/artifacts/16525740536)
 matched SHA-256
 `8bfaf9f8a7647e1d989d8f0b34f87977eb13f211491d1640eee8cf884412a1db`.
+
+## Durable SDK result
+
+The [paired run](https://github.com/auenkr/cadence-rust/actions/runs/48787180931)
+concluded **success** at `ae5f6909a7193fa19df2dcc3f4cfc801ffc7b61b`.
+All **60,000** measured workflows completed with zero SDK errors.
+All **128** live executable checks matched sealed packages. The echo
+pairs ran on an AMD EPYC 9V45 and ten activities on an Intel Xeon
+6975P-C. Each workload used two logical server CPUs and separate
+SDK CPUs. Values are medians from four matched pairs per shape.
+
+| Metric | Echo | Ten activities |
+| --- | ---: | ---: |
+| Full throughput | −17.99% | −16.31% |
+| Middle-half throughput | −19.84% | −14.72% |
+| Stack CPU per completion | +28.36% | +24.21% |
+| p99 | +8.32% | +12.06% |
+| Sampled peak stack cgroup memory | −6.16% | −8.12% |
+
+Peak sampled cgroup memory fell in all eight pairs. Throughput fell
+and p99 rose in every pair. The fastest musl echo cell reached
+**113.31/s** against the 3,899/s goal. The lower memory and small
+package reduction came with a durable throughput loss, so the
+qualified compact package keeps jemalloc.
+
+[Verified echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48787180931/artifacts/16524948013)
+· [Verified activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48787180931/artifacts/16525034773)
+· [Echo pairs and raw ZIP digest](compact-musl-allocator-20261211/echo.json)
+· [Activity pairs and raw ZIP digest](compact-musl-allocator-20261211/activities.json)
