@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use crate::codec::{Reader, Step, bytes, invalid, number, task_ids};
-use crate::journal::{Layout, IoFault, Journal, Receipt, WriteError};
+use crate::journal::{IoFault, Journal, Layout, Receipt, WriteError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Identity<'a> {

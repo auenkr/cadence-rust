@@ -242,7 +242,8 @@ impl Journal {
         self.buffer.extend_from_slice(&self.end.to_le_bytes());
         self.buffer.extend_from_slice(data);
         let checksum = crc32fast::hash(&self.buffer);
-        self.buffer.resize(self.layout.write_len(data.len()) - FOOTER, 0);
+        self.buffer
+            .resize(self.layout.write_len(data.len()) - FOOTER, 0);
         self.buffer.extend_from_slice(&checksum.to_le_bytes());
         self.buffer.extend_from_slice(&SEAL);
 

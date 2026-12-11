@@ -414,13 +414,15 @@ fn slot_boundaries(directory: &Path) {
 
         // Preserve only the submitted prefix of the second record.
         let file = OpenOptions::new().write(true).open(&path).unwrap();
-        file.write_all_at(&vec![0; write_len - prefix], second.0 + prefix as u64).unwrap();
+        file.write_all_at(&vec![0; write_len - prefix], second.0 + prefix as u64)
+            .unwrap();
         file.sync_data().unwrap();
         drop(file);
         let (mut journal, _) = Journal::reopen(&path, |epoch, offset, bytes| {
             assert_eq!((epoch, offset, bytes), (LEASE, first, &b"first"[..]));
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(journal.read(first).unwrap(), b"first");
         assert_eq!(journal.end(), second.0);
         assert_eq!(journal.write(b"retry", IoFault::Normal).unwrap(), second);
@@ -431,11 +433,14 @@ fn slot_boundaries(directory: &Path) {
         let (journal, _) = Journal::reopen(&path, |_, _, _| {
             count += 1;
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(count, 2);
         assert_eq!(journal.read(second).unwrap(), b"retry");
     }
-    println!("fault mode=short case=multiblock-prefix-and-partial-seal adjacent_record_preserved=true");
+    println!(
+        "fault mode=short case=multiblock-prefix-and-partial-seal adjacent_record_preserved=true"
+    );
 }
 
 pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {

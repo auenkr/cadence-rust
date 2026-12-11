@@ -81,8 +81,13 @@ impl Counters {
         let time = Instant::now();
         let process_io = fs::read_to_string("/proc/self/io").unwrap();
         let count = |name| {
-            process_io.lines().find_map(|line| line.strip_prefix(name))
-                .unwrap().trim().parse().unwrap()
+            process_io
+                .lines()
+                .find_map(|line| line.strip_prefix(name))
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
         };
         Self {
             time,
