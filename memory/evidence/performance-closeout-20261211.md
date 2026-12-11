@@ -110,6 +110,15 @@ signal-counter workflow, and then ran 20 fresh Go SDK echoes.
 [Exact ELF and archive hashes](matching-history-peer-pool.md) ·
 [Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48669912655/artifacts/16469086411)
 
+The tool-free archive contains `cadence-server-real` and its
+`cadence-history` and `cadence-worker` hard links. It requires the
+SQLite configuration and initialized workflow and visibility schemas.
+The pinned [packaging workflow](https://github.com/auenkr/cadence-rust/blob/cbfaef1cf53faf18afbe0e02f02fd96ea7f29921/.github/workflows/compact-relr.yml)
+contains the image, schema-tool, and standalone launch setup. The exact
+archive also reached **191.01 echoes/s** in a separate same-runner
+compact SQLite pool comparison on an Intel Xeon 6975P-C.
+[Compact pool comparison](https://github.com/auenkr/cadence-rust/actions/runs/48670083508)
+
 ## Experiments archived
 
 Tuned compact LLVM PGO saved about 24–25% server CPU in its eight
@@ -151,3 +160,69 @@ binary identities come from verified Actions artifacts.
 The standard and advanced Rust canary executable hashes match the Docker drop-in
 release hashes. Workspace evidence ZIP SHA-256 is
 `43c80ec4998cfd6dc16ce964027756c73bdf1536bafa2e60f118b02aeb07de36`.
+
+## Follow-up package experiments
+
+The smaller rustls package evaluated at
+`1ce78b5c00d24b274110abe2758ef1850697cbb4` measured **39.76 MiB
+installed and 12.19 MiB compressed**, 10.70% and 9.95% below the
+qualified compact package. The two-CPU benchmark completed 60,000
+workflows and measured median throughput changes of −0.58% for echo
+and +4.24% for ten activities. One echo pair had 49.75% higher p99.
+Compact package recovery and fresh workspace Clippy and tests passed.
+[Package and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48746950259) ·
+[SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48750196050) ·
+[Workspace](https://github.com/auenkr/cadence-rust/actions/runs/48751418494)
+
+The [extended Frontend HTTPS gate](https://github.com/auenkr/cadence-rust/actions/runs/48792944019)
+passed at `3a031b9b1daebd65f4f7d856483645ae9f776765`. Both sealed
+packages fetched JWKS via direct TLS 1.2 and 1.3 and via TLS 1.2 over a
+configured HTTP CONNECT proxy. `NO_PROXY` bypassed the proxy. Both
+packages rejected the untrusted CA, including through the proxy, and
+rejected a hostname mismatch before sending an HTTP request. The
+successful Frontends matched their sealed ELF digests. The test
+covered Frontend JWKS startup. Cloud archival and live provider
+compatibility remain unverified. The smaller package remains an
+evaluation.
+[Gate logs and digests](https://github.com/auenkr/cadence-rust/actions/runs/48792944019/artifacts/16524879627) ·
+[Package measurements](https://github.com/auenkr/cadence-rust/blob/7b4027291/memory/evidence/compact-native-roots-rustls-20261211.md)
+
+The allocator and machine outlining comparisons each completed 60,000
+durable workflows with zero SDK errors. Musl malloc reduced peak sampled
+memory by 6–8% and reduced throughput by 16–18% at the median.
+Machine outlining reduced median throughput by 18–22% and increased
+compressed size by 11.86%. Both remain evaluations.
+[Allocator](https://github.com/auenkr/cadence-rust/actions/runs/48787180931) ·
+[Machine outlining](https://github.com/auenkr/cadence-rust/actions/runs/48787739898)
+
+
+The lazy Schedule dispatch follow-up passed four matched-rate pairs
+per workload at 40 echo and 20 ten-activity starts/s. All 23,200
+workflows completed and all 128 live executable checks matched the
+sealed packages. Median stack CPU per completion changed +0.27% for
+echo and −0.37% for ten activities. Median p99 changed +0.96% and
+−0.28%, respectively. One ten-activity pair saw p99 rise 31.27%.
+The patch stays on its evaluation branch. Its workspace, Frontend
+with original Go peers, and compact SIGKILL recovery gates passed.
+[Matched-rate run](https://github.com/auenkr/cadence-rust/actions/runs/48792509346) ·
+[Echo measurements](compact-lazy-schedule-paced-20261211/echo.json) ·
+[Ten-activity measurements](compact-lazy-schedule-paced-20261211/activities.json) ·
+[Workspace](https://github.com/auenkr/cadence-rust/actions/runs/48787278353) ·
+[Go peers](https://github.com/auenkr/cadence-rust/actions/runs/48787278428) ·
+[Compact recovery](https://github.com/auenkr/cadence-rust/actions/runs/48785911112)
+
+## Capacity evaluation
+
+The fixed-arrival SDK harness passed its hosted Python and Go tests,
+formatting, vet, and builds at `7c5a271b6a8fd0560236f65d4b2199697fc1379d`.
+The dedicated harness test ran without a server. The live MySQL closeout
+verified separate client shards and arrival accounting at 27 starts/s.
+[Harness CI](https://github.com/auenkr/cadence-rust/actions/runs/48715345552) ·
+[Client sizing and launch protocol](sdk-client-capacity-20261210.md)
+
+The live History diagnostic completed 5,600 SDK workflows using a
+process-local substitute for History shard, execution, and task rows.
+Even its fastest echo cell reached 181.41/s and took 9.10 CPU-ms per
+completion. The compact deployment above keeps durable execution rows.
+[Live diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48759297646) ·
+[Diagnostic report](https://github.com/auenkr/cadence-rust/blob/a3dfcaa3f2be45111621d9d622237ae0271cadc4/memory/evidence/live-history-execution-storage-20261211.md)
