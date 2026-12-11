@@ -1,8 +1,8 @@
-name: Compact SQLite gRPC pool benchmark
+name: Compact SQLite rustls benchmark
 
 on:
   push:
-    branches: [t3/grpc-peer-pool-compact]
+    branches: [t3/compact-native-roots-rustls]
     paths:
       - .github/workflows/compact-sqlite-adapter-benchmark.yml
       - evals/e2e/frontend-gate/benchmark/**
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compact-sqlite-grpc-pool-benchmark-${{ github.ref }}
+  group: compact-sqlite-rustls-benchmark-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,12 +35,12 @@ jobs:
       SHAPE: ${{ matrix.shape }}
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
-      CONTROL_RUN: '48523451292'
-      CONTROL_SOURCE: 9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8
-      CONTROL_ELF: bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57
-      CONTROL_ARCHIVE: 919fd53137c706273d9a803e10b3936fe45a90c3b74da0d233982416a3ebe9cd
-      CANDIDATE_RUN: '48669912655'
-      CANDIDATE_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+      CONTROL_RUN: '48669912655'
+      CONTROL_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+      CONTROL_ELF: 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57
+      CONTROL_ARCHIVE: ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222
+      CANDIDATE_RUN: '48746950259'
+      CANDIDATE_SOURCE: 1ce78b5c00d24b274110abe2758ef1850697cbb4
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -59,7 +59,11 @@ jobs:
           mkdir -p out
           git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
           test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
-          test "$(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)" = rust/crates/cadence-matching/src/matching_history.rs
+          diff -u <(printf '%s\n' \
+            rust/Cargo.lock rust/Dockerfile rust/crates/cadence-frontend/Cargo.toml \
+            rust/crates/cadence-service-core/Cargo.toml rust/crates/cadence-worker/Cargo.toml) \
+            <(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)
+          git diff --exit-code "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- go scripts/go-overlay.sh
           git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
           (
             cd evals/e2e/frontend-gate
@@ -93,13 +97,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          timeout 3000 bash -c '
-            until gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/rust"; do
-              state=$(gh run view "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --json status,conclusion --jq ".status + \"/\" + .conclusion")
-              [[ "$state" != completed/* ]] || exit 1
-              sleep 60
-            done
-          '
+          gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
+            -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/rust"
           gh run download "$CONTROL_RUN" --repo "$GITHUB_REPOSITORY" \
             -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/control"
           for arm in control rust; do
@@ -169,7 +168,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-sqlite-grpc-pool-${{ matrix.shape }}
+          name: compact-sqlite-rustls-${{ matrix.shape }}
           path: |
             out/
             !out/cadence-benchmark
