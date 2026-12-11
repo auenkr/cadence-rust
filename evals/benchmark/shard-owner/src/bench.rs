@@ -34,7 +34,7 @@ fn workload(
     let deadline = start + Duration::from_secs(SECONDS as u64);
     while Instant::now() < deadline {
         let instance = stats.workflows * SHARDS + shard;
-        replay(&mut owner, instance, echoes, &mut stats, || {});
+        replay(&mut owner, instance, echoes, &mut stats, false, || {});
         let second = start.elapsed().as_secs().min(SECONDS as u64 - 1) as usize;
         stats.completions[second] += 1;
     }
@@ -52,37 +52,54 @@ pub(crate) fn replay(
     instance: usize,
     echoes: [&[Step<'_>]; 2],
     stats: &mut ShardStats,
+    joined: bool,
     mut acknowledged: impl FnMut(),
 ) {
     let fallback = route(instance);
-    let mut last_append = None;
-    owner.run(
-        echoes[fallback]
-            .iter()
-            .map(|&step| Command::new(instance as i64, LEASE, step)),
-        |notice| match notice {
-            Notice::Appended(receipt) => {
-                assert!(last_append.replace(receipt).is_none());
-                stats.records += 1;
-                acknowledged();
-            }
-            Notice::Finished(reply) => {
-                let append = reply.append.unwrap();
-                assert_eq!(Some(append), last_append.take());
-                let commit = reply.mutation.unwrap().unwrap();
-                assert!(!commit.duplicate && append.0 < commit.receipt.0);
-                stats.records += 1;
-                acknowledged();
-                black_box(commit.task_rows);
-                stats.tasks += commit.task_ids.len();
-                for id in commit.task_ids {
-                    stats.task_sum = stats.task_sum.wrapping_add(id as u64);
+    if joined {
+        for &step in echoes[fallback] {
+            let commit = owner
+                .execute_joined(instance as i64, LEASE, step, crate::journal::IoFault::Normal, || {})
+                .unwrap();
+            assert!(!commit.duplicate);
+            stats.records += 1;
+            acknowledged();
+            track_tasks(stats, commit);
+        }
+    } else {
+        let mut last_append = None;
+        owner.run(
+            echoes[fallback]
+                .iter()
+                .map(|&step| Command::new(instance as i64, LEASE, step)),
+            |notice| match notice {
+                Notice::Appended(receipt) => {
+                    assert!(last_append.replace(receipt).is_none());
+                    stats.records += 1;
+                    acknowledged();
                 }
-            }
-        },
-    );
+                Notice::Finished(reply) => {
+                    let append = reply.append.unwrap();
+                    assert_eq!(Some(append), last_append.take());
+                    let commit = reply.mutation.unwrap().unwrap();
+                    assert!(!commit.duplicate && append.0 < commit.receipt.0);
+                    stats.records += 1;
+                    acknowledged();
+                    track_tasks(stats, commit);
+                }
+            },
+        );
+    }
     stats.workflows += 1;
     stats.fallback += fallback;
+}
+
+fn track_tasks(stats: &mut ShardStats, commit: crate::owner::Commit<'_>) {
+    black_box(commit.task_rows);
+    stats.tasks += commit.task_ids.len();
+    for id in commit.task_ids {
+        stats.task_sum = stats.task_sum.wrapping_add(id as u64);
+    }
 }
 
 pub(crate) fn process_cpu() -> (f64, f64) {
@@ -201,7 +218,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
         let mut snapshot = ShardStats::default();
         let reopened_start = Instant::now();
         for (shard, (path, stats)) in paths.iter().zip(stats).enumerate() {
-            verify(path, &stats, shard, SHARDS, echoes, &ids);
+            verify(path, &stats, shard, SHARDS, echoes, &ids, false);
             snapshot.workflows += stats.workflows;
             snapshot.fallback += stats.fallback;
             snapshot.records += stats.records;
@@ -248,11 +265,12 @@ pub(crate) fn verify(
     shards: usize,
     echoes: [&[Step<'_>]; 2],
     ids: &[Vec<i64>; 2],
+    joined: bool,
 ) {
     let owner = Owner::reopen(path).unwrap();
     let transitions =
         (stats.workflows - stats.fallback) * echoes[0].len() + stats.fallback * echoes[1].len();
-    assert_eq!(stats.records, 2 * transitions);
+    assert_eq!(stats.records, transitions * if joined { 1 } else { 2 });
     assert_eq!(owner.counts(), (transitions, transitions, stats.tasks));
     assert_eq!(owner.end(), stats.end);
     let ready_sum = owner

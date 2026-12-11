@@ -45,8 +45,12 @@ def sizes(root):
 
 
 def summarize(root, treatment="short"):
-    prefix = "short-frame" if treatment == "short" else "direct-io"
-    order = ("padded", treatment, treatment, "padded")
+    prefix, baseline = {
+        "short": ("short-frame", "padded"),
+        "direct": ("direct-io", "padded"),
+        "joined": ("joined-transition", "direct"),
+    }[treatment]
+    order = (baseline, treatment, treatment, baseline)
     cells = [reduce_cell(log) for log in sorted(root.glob(f"{prefix}-*.log"))]
     if treatment == "direct" and cells and cells[0]["name"].endswith("-direct"):
         order = (treatment, "padded", "padded", treatment)
@@ -66,19 +70,30 @@ def summarize(root, treatment="short"):
             device["write_bytes_per_record"] = device["write_bytes_per_s"] / cell["durable_records_per_s"]
     by_arm = {
         arm: median(cell["durable_records_per_s"] for cell in cells if cell["arm"] == arm)
-        for arm in ("padded", treatment)
+        for arm in (baseline, treatment)
+    }
+    rates = {
+        arm: median(cell["replays_per_s"] for cell in cells if cell["arm"] == arm)
+        for arm in by_arm
     }
     return {
         "target_sdk_workflows_per_s": TARGET,
-        "target_records_per_s": TARGET * (0.922 * 12 + 0.078 * 14),
+        "target_records_per_s": TARGET * (0.922 * 12 + 0.078 * 14) / (2 if treatment == "joined" else 1),
         "slot_bytes": SLOT,
         "median_records_per_s": by_arm,
-        f"median_{treatment}_to_padded_record_rate": by_arm[treatment] / by_arm["padded"],
+        f"median_{treatment}_to_{baseline}_record_rate": by_arm[treatment] / by_arm[baseline],
+        "median_replays_per_s": rates,
+        f"median_{treatment}_to_{baseline}_replay_rate": rates[treatment] / rates[baseline],
         "cells": cells,
     }
 
 
 if __name__ == "__main__":
     command, path = sys.argv[1:]
-    actions = {"sizes": sizes, "summarize": summarize, "direct": lambda root: summarize(root, "direct")}
+    actions = {
+        "sizes": sizes,
+        "summarize": summarize,
+        "direct": lambda root: summarize(root, "direct"),
+        "joined": lambda root: summarize(root, "joined"),
+    }
     print(json.dumps(actions[command](Path(path)), indent=2))

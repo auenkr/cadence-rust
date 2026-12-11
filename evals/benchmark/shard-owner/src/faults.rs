@@ -20,7 +20,7 @@ fn create(path: &Path, mode: &str) -> Owner {
         "expanding" => (0, Layout::Padded),
         "initialized" => (SMALL_EXTENT, Layout::Padded),
         "short" => (SMALL_EXTENT, Layout::Short),
-        "direct" => (SMALL_EXTENT, Layout::Direct),
+        "direct" | "joined" => (SMALL_EXTENT, Layout::Direct),
         _ => panic!("unknown fault layout {mode}"),
     };
     Owner::create_with_layout(path, LEASE, capacity, layout).unwrap()
@@ -311,24 +311,39 @@ pub fn child(directory: &Path, fixture: &[u8], mode: &str, name: &str) {
     let step = echo[0];
     let mut owner = create(directory, mode);
     let target = parse_checkpoint(name);
-    owner.execute(
-        Command::new(INSTANCE, LEASE, step),
-        |_| {},
-        |point| {
-            if point == target {
-                println!("{name}");
-                io::stdout().flush().unwrap();
-                loop {
-                    std::thread::park();
+    let park = || {
+        println!("{name}");
+        io::stdout().flush().unwrap();
+        loop {
+            std::thread::park();
+        }
+    };
+    if mode == "joined" {
+        assert!(target == Checkpoint::AfterMutation);
+        owner
+            .execute_joined(INSTANCE, LEASE, step, IoFault::Normal, park)
+            .unwrap();
+    } else {
+        owner.execute(
+            Command::new(INSTANCE, LEASE, step),
+            |_| {},
+            |point| {
+                if point == target {
+                    park();
                 }
-            }
-        },
-    );
+            },
+        );
+    }
     panic!("checkpoint not reached");
 }
 
 fn kill_cases(directory: &Path, fixtures: &Path, step: Step<'_>, mode: &str) {
-    for point in ["after-append", "after-mutation", "before-handoff"] {
+    let points: &[_] = if mode == "joined" {
+        &["after-mutation"]
+    } else {
+        &["after-append", "after-mutation", "before-handoff"]
+    };
+    for &point in points {
         let path = directory.join(format!("{mode}-kill-{point}"));
         let mut child = Process::new(std::env::current_exe().unwrap())
             .arg("crash")
@@ -361,7 +376,14 @@ fn kill_cases(directory: &Path, fixtures: &Path, step: Step<'_>, mode: &str) {
             Some(step.batch)
         );
         let recovered: Vec<_> = owner.ready().map(|(_, id)| id).collect();
-        assert_eq!(commit(&mut owner, step).duplicate, committed);
+        let retry = if mode == "joined" {
+            owner
+                .execute_joined(INSTANCE, LEASE, step, IoFault::Normal, || {})
+                .unwrap()
+        } else {
+            commit(&mut owner, step)
+        };
+        assert_eq!(retry.duplicate, committed);
         verify(&owner, &[step]);
         println!(
             "fault mode={mode} signal=SIGKILL checkpoint={point} recovered_append=true recovered_mutation={committed} recovered_task_ids={recovered:?}"
@@ -506,4 +528,85 @@ fn direct_multiblock(directory: &Path) {
     println!(
         "fault mode=direct case=aligned-multiblock retry_same_offset=true torn_tail_reused=true"
     );
+}
+
+
+pub fn joined(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
+    for (echo, route) in echoes.into_iter().zip(["local", "matching"]) {
+        let path = directory.join(format!("{route}-joined"));
+        let mut owner = create(&path, "joined");
+        let mut slots = Vec::new();
+        for (index, &step) in echo.iter().enumerate() {
+            let before = owner.end();
+            let committed = owner
+                .execute_joined(INSTANCE, LEASE, step, IoFault::Normal, || {})
+                .unwrap();
+            assert_eq!(committed.receipt, Receipt(before));
+            assert_eq!(committed.task_rows, step.tasks);
+            assert_eq!(committed.task_ids, task_ids(Reader(step.tasks)).unwrap());
+            assert!(!committed.duplicate);
+            verify(&owner, &echo[..=index]);
+            slots.push((owner.end() - before) / crate::journal::BLOCK as u64);
+        }
+        drop(owner);
+        let mut reopened = Owner::reopen(&path).unwrap();
+        verify(&reopened, echo);
+        let step = *echo.last().unwrap();
+        let retry = reopened
+            .execute_joined(INSTANCE, LEASE, step, IoFault::Normal, || {})
+            .unwrap();
+        assert!(retry.duplicate && retry.task_ids.is_empty());
+        let mut conflict = step;
+        conflict.batch = echo[0].batch;
+        assert_eq!(
+            reopened.execute_joined(INSTANCE, LEASE, conflict, IoFault::Normal, || {}),
+            Err(Rejection::ConflictingRetry)
+        );
+        println!("differential mode=joined route={route} transitions={} slots_per_transition={slots:?}", echo.len());
+    }
+    kill_cases(directory, fixtures, echoes[1][0], "joined");
+
+    let step = echoes[1][0];
+    for fault in [IoFault::KnownUnwritten, IoFault::ShortUnknown, IoFault::FullUnknown] {
+        let (label, expected, joined_present) = match fault {
+            IoFault::KnownUnwritten => ("known-unwritten", WriteError::Unwritten, false),
+            IoFault::ShortUnknown => ("partial-unknown", WriteError::Unknown, false),
+            IoFault::FullUnknown => ("full-unknown", WriteError::Unknown, true),
+            _ => unreachable!(),
+        };
+        let split_path = directory.join(format!("split-{label}"));
+        let mut split = create(&split_path, "direct");
+        let mut command = Command::new(INSTANCE, LEASE, step);
+        command.mutation_io = fault;
+        let reply = execute(&mut split, command);
+        assert!(reply.append.is_ok());
+        let joined_path = directory.join(format!("joined-{label}"));
+        let mut joined = create(&joined_path, "joined");
+        assert_eq!(
+            joined.execute_joined(INSTANCE, LEASE, step, fault, || {}),
+            Err(Rejection::Storage(expected))
+        );
+        drop((split, joined));
+        let split = Owner::reopen(&split_path).unwrap();
+        let joined = Owner::reopen(&joined_path).unwrap();
+        assert_eq!(split.append(INSTANCE, step).unwrap().as_deref(), Some(step.batch));
+        assert_eq!(
+            joined.append(INSTANCE, step).unwrap().as_deref(),
+            joined_present.then_some(step.batch)
+        );
+        let committed = if joined_present { std::slice::from_ref(&step) } else { &[] };
+        verify(&joined, committed);
+        assert_eq!(split.execution(INSTANCE).unwrap(), joined.execution(INSTANCE).unwrap());
+        assert_eq!(split.ready().collect::<Vec<_>>(), joined.ready().collect::<Vec<_>>());
+        println!("fault case={label} split_append=true joined_append={joined_present} both_mutations={joined_present}");
+    }
+
+    let mut stale = create(&directory.join("joined-stale"), "joined");
+    assert_eq!(
+        stale.execute_joined(INSTANCE, LEASE + 1, step, IoFault::Normal, || {}),
+        Err(Rejection::StaleOwner)
+    );
+    verify(&stale, &[]);
+    assert_eq!(stale.append(INSTANCE, step).unwrap(), None);
+    println!("fault case=stale-joined fence_rejected=true append_absent=true");
 }

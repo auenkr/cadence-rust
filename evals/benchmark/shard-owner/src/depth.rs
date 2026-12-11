@@ -31,6 +31,7 @@ fn client(
     shards: usize,
     start: Instant,
     echoes: [&[Step<'_>]; 2],
+    joined: bool,
 ) -> ClientStats {
     let mut stats = ClientStats::default();
     let measured = start + Duration::from_secs(WARMUP);
@@ -42,7 +43,7 @@ fn client(
             break;
         }
         let instance = stats.journal.workflows * shards + shard;
-        bench::replay(&mut owner, instance, echoes, &mut stats.journal, || {
+        bench::replay(&mut owner, instance, echoes, &mut stats.journal, joined, || {
             let now = Instant::now();
             if (measured..end).contains(&now) {
                 stats.acknowledgments[(now - measured).as_secs() as usize] += 1;
@@ -159,6 +160,7 @@ pub fn run(
     shards: usize,
     devices: &[String],
     layout: Layout,
+    joined: bool,
 ) {
     assert!([32, 64, 96, 128].contains(&shards));
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
@@ -204,7 +206,7 @@ pub fn run(
                     ready.wait();
                     let start = *start.get().unwrap();
                     sleep_until(start);
-                    client(owner, shard, shards, start, echoes)
+                    client(owner, shard, shards, start, echoes, joined)
                 })
             })
             .collect();
@@ -237,7 +239,7 @@ pub fn run(
     let ids = bench::fixture_ids(echoes);
     let recovery = Instant::now();
     for (shard, (path, stats)) in paths.iter().zip(&clients).enumerate() {
-        bench::verify(path, &stats.journal, shard, shards, echoes, &ids);
+        bench::verify(path, &stats.journal, shard, shards, echoes, &ids, joined);
     }
     let recovery_s = recovery.elapsed().as_secs_f64();
     let occupied: Duration = clients.iter().map(|client| client.occupied).sum();

@@ -5,6 +5,10 @@ use std::path::Path;
 use crate::codec::{Reader, Step, bytes, invalid, number, task_ids};
 use crate::journal::{IoFault, Journal, Layout, Receipt, WriteError};
 
+const APPEND: i64 = 1;
+const MUTATION: i64 = 2;
+const JOINED: i64 = 3;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Identity<'a> {
     domain: [u8; 16],
@@ -97,6 +101,17 @@ impl<'a> Mutation<'a> {
     }
 }
 
+fn read_mutation<'a>(reader: &mut Reader<'a>, kind: i64) -> io::Result<Mutation<'a>> {
+    match kind {
+        JOINED => {
+            reader.bytes()?;
+        }
+        MUTATION => (),
+        _ => return Err(invalid("invalid mutation record kind")),
+    }
+    Mutation::parse(reader)
+}
+
 #[derive(Default)]
 struct View {
     appends: HashMap<(i64, [u8; 16], i64), Receipt>,
@@ -162,21 +177,32 @@ impl View {
         let kind = reader.number()?;
         let record = Record::parse(&mut reader)?;
         match kind {
-            1 => {
+            APPEND => {
                 reader.bytes()?;
                 if self.appends.insert(record.append_key(), receipt).is_some() {
                     return Err(invalid("duplicate append key"));
                 }
             }
-            2 => {
-                let mutation = Mutation::parse(&mut reader)?;
-                if self.appends.get(&record.append_key()) != Some(&mutation.append)
+            MUTATION | JOINED => {
+                let append = self.appends.get(&record.append_key()).copied();
+                let expected_append = if kind == JOINED && append.is_none() {
+                    Some(receipt)
+                } else if kind == MUTATION {
+                    append
+                } else {
+                    return Err(invalid("duplicate joined append key"));
+                };
+                let mutation = read_mutation(&mut reader, kind)?;
+                if expected_append != Some(mutation.append)
                     || self.mutations.contains_key(&record.key())
                     || self.fence(epoch, &record, &mutation).is_err()
                 {
                     return Err(invalid("mutation without matching append or fence"));
                 }
                 let ids = task_ids(Reader(mutation.tasks))?;
+                if kind == JOINED {
+                    self.appends.insert(record.append_key(), receipt);
+                }
                 self.apply(&record, mutation.next, receipt, &ids);
             }
             _ => return Err(invalid("record kind")),
@@ -299,7 +325,7 @@ impl Owner {
             identity: step.into(),
         };
         self.encoded.clear();
-        number(&mut self.encoded, 1);
+        number(&mut self.encoded, APPEND);
         record.encode(&mut self.encoded);
         bytes(&mut self.encoded, step.batch);
         let append = match self.view.appends.get(&record.append_key()) {
@@ -338,6 +364,73 @@ impl Owner {
         }
     }
 
+    pub fn execute_joined<'a>(
+        &mut self,
+        instance: i64,
+        lease: i64,
+        step: Step<'a>,
+        fault: IoFault,
+        durable: impl FnOnce(),
+    ) -> Result<Commit<'a>, Rejection> {
+        if self.journal.stopped() {
+            return Err(Rejection::Storage(WriteError::Unknown));
+        }
+        if lease != self.epoch {
+            return Err(Rejection::StaleOwner);
+        }
+        let record = Record {
+            instance,
+            node: step.node,
+            identity: step.into(),
+        };
+        let prior = self.view.mutations.get(&record.key()).copied();
+        let append = prior.unwrap_or(Receipt(self.journal.end()));
+        let mutation = Mutation {
+            append,
+            epoch: lease,
+            expected: step.expected,
+            next: step.next,
+            row: step.row,
+            tasks: step.tasks,
+        };
+        self.encoded.clear();
+        number(&mut self.encoded, JOINED);
+        record.encode(&mut self.encoded);
+        bytes(&mut self.encoded, step.batch);
+        mutation.encode(&mut self.encoded);
+        if let Some(receipt) = prior {
+            if self.view.current[&instance].run != record.identity.run {
+                return Err(Rejection::CurrentRun);
+            }
+            self.same_bytes(receipt)?;
+            return Ok(Commit {
+                receipt,
+                task_ids: Vec::new(),
+                task_rows: &[],
+                duplicate: true,
+            });
+        }
+        if self.view.appends.contains_key(&record.append_key()) {
+            return Err(Rejection::ConflictingRetry);
+        }
+        self.view.fence(self.epoch, &record, &mutation)?;
+        let ids = task_ids(Reader(mutation.tasks)).map_err(|_| Rejection::Condition)?;
+        let receipt = self
+            .journal
+            .write(&self.encoded, fault)
+            .map_err(Rejection::Storage)?;
+        assert_eq!(receipt, append);
+        durable();
+        self.view.appends.insert(record.append_key(), receipt);
+        self.view.apply(&record, mutation.next, receipt, &ids);
+        Ok(Commit {
+            receipt,
+            task_ids: ids,
+            task_rows: mutation.tasks,
+            duplicate: false,
+        })
+    }
+
     fn same_bytes(&self, receipt: Receipt) -> Result<(), Rejection> {
         match self.journal.read(receipt) {
             Ok(bytes) if bytes == self.encoded => Ok(()),
@@ -357,7 +450,7 @@ impl Owner {
             return Err(Rejection::StaleOwner);
         }
         self.encoded.clear();
-        number(&mut self.encoded, 2);
+        number(&mut self.encoded, MUTATION);
         record.encode(&mut self.encoded);
         mutation.encode(&mut self.encoded);
         if let Some(&receipt) = self.view.mutations.get(&record.key()) {
@@ -398,7 +491,7 @@ impl Owner {
             .map(|&receipt| {
                 let data = self.journal.read(receipt)?;
                 let mut reader = Reader(&data);
-                assert_eq!(reader.number()?, 1);
+                assert!(matches!(reader.number()?, APPEND | JOINED));
                 Record::parse(&mut reader)?;
                 Ok(reader.bytes()?.to_vec())
             })
@@ -412,9 +505,9 @@ impl Owner {
             .map(|current| {
                 let data = self.journal.read(current.latest)?;
                 let mut reader = Reader(&data);
-                assert_eq!(reader.number()?, 2);
+                let kind = reader.number()?;
                 Record::parse(&mut reader)?;
-                let mutation = Mutation::parse(&mut reader)?;
+                let mutation = read_mutation(&mut reader, kind)?;
                 Ok((current.next, mutation.row.to_vec()))
             })
             .transpose()
@@ -427,9 +520,9 @@ impl Owner {
             .map(|&receipt| {
                 let data = self.journal.read(receipt)?;
                 let mut reader = Reader(&data);
-                assert_eq!(reader.number()?, 2);
+                let kind = reader.number()?;
                 Record::parse(&mut reader)?;
-                Ok(Mutation::parse(&mut reader)?.tasks.to_vec())
+                Ok(read_mutation(&mut reader, kind)?.tasks.to_vec())
             })
             .transpose()
     }

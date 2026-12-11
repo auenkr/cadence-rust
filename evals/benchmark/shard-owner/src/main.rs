@@ -12,7 +12,7 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let [_, mode, fixtures, directory, rest @ ..] = args.as_slice() else {
         panic!(
-            "usage: shard-owner-eval <faults|short-faults|direct-faults|bench|depth|short-depth|direct-depth|crash> <fixtures> <work> [mode arguments]"
+            "usage: shard-owner-eval <faults|short-faults|direct-faults|joined-faults|bench|depth|short-depth|direct-depth|joined-depth|crash> <fixtures> <work> [mode arguments]"
         );
     };
     let fixtures = Path::new(fixtures);
@@ -32,6 +32,7 @@ fn main() {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("short-faults", []) => faults::short(directory, fixtures, echoes),
         ("direct-faults", []) => faults::direct(directory, fixtures, echoes),
+        ("joined-faults", []) => faults::joined(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
         ("depth", [cpus, shards, devices @ ..]) => {
             depth::run(
@@ -41,10 +42,11 @@ fn main() {
                 shards.parse().unwrap(),
                 devices,
                 journal::Layout::Padded,
+                false,
             );
         }
         ("short-depth", [cpus, devices @ ..]) => {
-            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short);
+            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short, false);
         }
         ("direct-depth", [cpus, devices @ ..]) => {
             depth::run(
