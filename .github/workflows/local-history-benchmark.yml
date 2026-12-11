@@ -7,9 +7,16 @@ on:
         type: choice
         options: [smoke, release]
         default: smoke
+      artifact_run_id:
+        description: Optional Actions run containing the immutable release binary set
+        default: ""
+      binary_source:
+        description: Full source commit expected in a replayed release artifact
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: memory-transport-${{ github.ref }}-${{ inputs.shape }}
@@ -17,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'auenkr/cadence-rust'
+    if: github.repository == 'auenkr/cadence-rust' && (inputs.shape == 'smoke' || inputs.artifact_run_id == '')
     runs-on: ubuntu-latest
     timeout-minutes: 89
     env:
@@ -105,7 +112,7 @@ jobs:
 
   paired:
     needs: build
-    if: github.repository == 'auenkr/cadence-rust' && inputs.shape == 'release'
+    if: always() && github.repository == 'auenkr/cadence-rust' && inputs.shape == 'release' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.artifact_run_id != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -121,15 +128,28 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: memory-transport-binaries
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
       - name: Verify release provenance and run alternating cells
         env:
           WORKLOAD: ${{ matrix.workload }}
           REVERSE: ${{ matrix.reverse }}
+          BINARY_SOURCE: ${{ inputs.binary_source || github.sha }}
         run: |
           sha256sum -c memory-transport.tar.zst.sha256
           tar --zstd -xf memory-transport.tar.zst -C "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/out" .
-          test "$(cat out/head.txt)" = "$GITHUB_SHA"
+          source_sha=$(cat out/head.txt)
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
+          test "$source_sha" = "$BINARY_SOURCE"
+          test "$(cat out/profile.txt)" = release
+          if [[ "$source_sha" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$source_sha"
+            for path in rust go go-overlay scripts/go-overlay.sh evals/e2e/frontend-gate; do
+              test "$(git rev-parse "$source_sha:$path")" = "$(git rev-parse "HEAD:$path")"
+            done
+          fi
+          git rev-parse HEAD > out/harness-head.txt
           (cd "$RUNNER_TEMP/memory-transport-bin" && sha256sum -c "$GITHUB_WORKSPACE/out/rust-binaries.sha256" && sha256sum -c "$GITHUB_WORKSPACE/out/go-binaries.sha256")
           cp memory-transport.tar.zst.sha256 out/
           bash evals/benchmark/paired/memory-transport-ci.sh "$WORKLOAD"
