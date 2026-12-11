@@ -1,5 +1,6 @@
 """Partition on-CPU History samples by tagged RPC and deepest identifiable phase."""
 from collections import Counter, defaultdict
+from functools import lru_cache
 import gzip
 import json
 from pathlib import Path
@@ -53,6 +54,7 @@ PHASES = {
     "scheduler": r"tokio::runtime|tokio::park|__schedule|raw_task::",
 }
 COMPILED = {name: re.compile(pattern) for name, pattern in PHASES.items()}
+PHASE_ORDER = {name: i for i, name in enumerate(PHASES)}
 VFS_PHASES = tuple(name for name in PHASES if name.startswith("vfs_"))
 
 
@@ -94,6 +96,12 @@ def classify_rpc(frames, tagged):
     return "outside_tagged_rpc" if tagged else "unclassified_rpc"
 
 
+@lru_cache(maxsize=16384)
+def frame_phases(frame):
+    symbol = frame.split(" (", 1)[0].split("+0x", 1)[0].split("::<", 1)[0]
+    return tuple(name for name, term in COMPILED.items() if term.search(symbol))
+
+
 def profile(cell, total_history_ms, completed, tagged):
     with gzip.open(cell / "history-stacks.json.gz", "rt") as archive:
         stacks = json.load(archive)
@@ -103,17 +111,15 @@ def profile(cell, total_history_ms, completed, tagged):
         cls = classify_rpc(frames, tagged)
         # C VFS can unwind through an optimized SQLite/libc frame. A recognizable
         # VFS frame is stronger evidence than a generic kernel/scheduler leaf.
-        symbols = [frame.split(" (", 1)[0].split("+0x", 1)[0].split("::<", 1)[0] for frame in frames]
-        hits = {
-            name: next((i for i, symbol in enumerate(symbols) if term.search(symbol)), len(symbols))
-            for name, term in COMPILED.items()
-        }
-        present = [name for name, depth in hits.items() if depth < len(frames)]
-        vfs = [name for name in VFS_PHASES if name in present]
-        nearest = min(vfs or present, default="unassigned", key=hits.get)
+        hits = {}
+        for depth, frame in enumerate(frames):
+            for phase in frame_phases(frame):
+                hits.setdefault(phase, depth)
+        vfs = [name for name in VFS_PHASES if name in hits]
+        nearest = min(vfs or hits, default="unassigned", key=lambda name: (hits[name], PHASE_ORDER[name]))
         for bucket in ("all", cls):
             rpc_samples[bucket]["samples"] += count
-            inclusive[bucket].update({name: count for name in present})
+            inclusive[bucket].update({name: count for name in PHASES if name in hits})
             exclusive[bucket][nearest] += count
             leaves[bucket][frames[0]] += count
 
