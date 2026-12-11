@@ -80,3 +80,13 @@ ZIP SHA-256 was
 `7cb23692bf3ce7f754ddcc8eba47def73b0f80cc6dfcbd2e4d0d54897aa962e6`.
 The fixture executable SHA-256 was
 `abf50b5c7cc6404d48e66e6523e76886dc2d0ae8294708dc076ccb7ec8784f68`.
+
+The [fresh scoped Frontend CI run](https://github.com/auenkr/cadence-rust/actions/runs/48789751837)
+concluded **success** at `368dc3b2455b4205d068f0c1f5fd373a2c794035`.
+That revision adds only the evidence to the measured Rust source.
+Formatting and Clippy passed, followed by 347 tests with zero
+failures and five ignored. The Clippy and test steps used the
+dedicated runner-local target and returned zero. The
+[validation evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48789751837/artifacts/16524009918)
+matched SHA-256
+`e57e986cf8a05458c6a73d42d368df6cac6bcf0e472474d1461ab95a5ce69960`.
