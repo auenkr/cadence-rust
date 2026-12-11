@@ -134,6 +134,96 @@ async fn decision_started(
         .await
 }
 
+async fn assert_last_append_is_readable(h: &Harness) {
+    use cadence_persistence::history_contract::GoHistoryV2Store;
+
+    let append = h.history.nodes.lock().unwrap().last().unwrap().clone();
+    let page = h
+        .history
+        .read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
+            min_node_id: append.node_id,
+            max_node_id: append.node_id + 1,
+            ..append.clone()
+        })
+        .await
+        .expect("read separately appended history");
+    assert_eq!(page.nodes.last(), Some(&append.data));
+}
+
+#[tokio::test]
+async fn shared_shard_lease_fences_inflight_create() {
+    let original = Harness::with_shared_shard_lease();
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let resume = std::sync::Arc::new(tokio::sync::Notify::new());
+    *original.execs.create_pause.lock().unwrap() = Some((entered.clone(), resume.clone()));
+    let engine = original.engine.clone();
+    let pending = tokio::spawn(async move {
+        engine.start_workflow_execution(&start_req("stale-start")).await
+    });
+    entered.notified().await;
+
+    let successor = original.acquire_as("successor");
+    assert_eq!(successor.core.shard.range_id(), original.core.shard.range_id() + 1);
+    *successor.execs.create_pause.lock().unwrap() = None;
+    resume.notify_one();
+    assert!(matches!(
+        pending.await.unwrap(),
+        Err(HistoryError::PersistenceShardOwnershipLost { .. })
+    ));
+    {
+        let state = successor.execs.inner.lock().unwrap();
+        assert!(state.current.is_empty());
+        assert!(state.runs.is_empty());
+        assert!(state.transfer.is_empty());
+        assert!(state.timer.is_empty());
+    }
+    assert_last_append_is_readable(&successor).await;
+    let run = start(&successor).await;
+    assert_eq!(successor.execs.current_run(WF).unwrap().run_id, run);
+    assert!(!successor.execs.transfer_types().is_empty());
+}
+
+#[tokio::test]
+async fn shared_shard_lease_fences_inflight_update() {
+    let original = Harness::with_shared_shard_lease();
+    let run = start(&original).await;
+    let before = original.execs.snapshot(WF, &run).unwrap();
+    let transfer = original.execs.transfer_types();
+    let timer = original.execs.timer_types();
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let resume = std::sync::Arc::new(tokio::sync::Notify::new());
+    *original.execs.update_pause.lock().unwrap() = Some((entered.clone(), resume.clone()));
+    let pending_run = run.clone();
+    let (successor, result) = tokio::join!(
+        async {
+            entered.notified().await;
+            let successor = original.acquire_as("successor");
+            *successor.execs.update_pause.lock().unwrap() = None;
+            resume.notify_one();
+            successor
+        },
+        decision_started(&original, &pending_run, 2, "stale-decision")
+    );
+
+    assert!(matches!(
+        result,
+        Err(HistoryError::PersistenceShardOwnershipLost { .. })
+    ));
+    assert_eq!(successor.execs.snapshot(WF, &run).unwrap(), before);
+    assert_eq!(successor.execs.transfer_types(), transfer);
+    assert_eq!(successor.execs.timer_types(), timer);
+    assert_eq!(successor.history.nodes.lock().unwrap().len(), 2);
+    assert_last_append_is_readable(&successor).await;
+
+    decision_started(&successor, &run, 2, "current-decision")
+        .await
+        .expect("new owner starts the decision");
+    assert!(
+        successor.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id
+            > before.execution_info.next_event_id
+    );
+}
+
 fn token(run: &str, schedule_id: i64) -> Vec<u8> {
     JsonTaskTokenSerializer::serialize(&TaskToken {
         domain_id: DOMAIN_ID.into(),

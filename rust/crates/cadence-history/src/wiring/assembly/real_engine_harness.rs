@@ -38,6 +38,7 @@ pub type PersistencePause = (Arc<Notify>, Arc<Notify>);
 
 #[derive(Default)]
 pub struct Inner {
+    shard_lease: Option<ShardInfoData>,
     pub runs: HashMap<RunKey, pc::WorkflowSnapshot>,
     pub current: HashMap<(String, String), pc::CurrentExecution>,
     pub transfer: Vec<pc::Task>,
@@ -145,6 +146,29 @@ fn apply_mutation(snap: &mut pc::WorkflowSnapshot, m: &pc::WorkflowMutation) {
 }
 
 impl MemExecutions {
+    fn check_shard_range(
+        inner: &Inner,
+        shard_id: i32,
+        range_id: i64,
+    ) -> Result<(), PersistenceError> {
+        let Some(lease) = &inner.shard_lease else {
+            return Ok(());
+        };
+        if lease.shard_id != shard_id {
+            return Err(PersistenceError::Internal(format!(
+                "Failed to lock shard with ID {shard_id} that does not exist."
+            )));
+        }
+        if lease.range_id != range_id {
+            return Err(PersistenceError::ShardOwnershipLost {
+                shard_id,
+                expected_range_id: range_id,
+                actual_range_id: lease.range_id,
+            });
+        }
+        Ok(())
+    }
+
     fn set_current(
         inner: &mut Inner,
         info: &pc::WorkflowExecutionInfo,
@@ -225,6 +249,7 @@ impl pc::GoExecutionStore for MemExecutions {
             resume.notified().await;
         }
         let mut g = self.inner.lock().unwrap();
+        Self::check_shard_range(&g, r.shard_id, r.range_id)?;
         let mode_name = match r.mode {
             pc::CreateWorkflowMode::BrandNew => "BrandNew",
             pc::CreateWorkflowMode::WorkflowIdReuse => "WorkflowIdReuse",
@@ -317,6 +342,7 @@ impl pc::GoExecutionStore for MemExecutions {
             resume.notified().await;
         }
         let mut g = self.inner.lock().unwrap();
+        Self::check_shard_range(&g, r.shard_id, r.range_id)?;
         if let Some(e) = g.update_errors.pop_front() {
             return Err(e);
         }
@@ -937,6 +963,20 @@ impl ShardPersistence for NoopShardPersistence {
         Ok(())
     }
 }
+impl ShardPersistence for MemExecutions {
+    fn update_shard(
+        &self,
+        info: &ShardInfoData,
+        previous_range: i64,
+    ) -> Result<(), ShardContextError> {
+        let mut inner = self.inner.lock().unwrap();
+        Self::check_shard_range(&inner, info.shard_id, previous_range)
+            .map_err(|error| ShardContextError::ShardOwnershipLost(error.to_string()))?;
+        inner.shard_lease = Some(info.clone());
+        Ok(())
+    }
+}
+
 struct OneCluster;
 impl ClusterInfo for OneCluster {
     fn current_cluster_name(&self) -> String {
@@ -991,22 +1031,69 @@ impl Harness {
         configure: impl FnOnce(&mut HistoryEngine),
         configure_config: impl FnOnce(&mut Config),
     ) -> Self {
+        Self::build_engine(
+            Arc::new(MemExecutions::default()),
+            Arc::new(MemHistory::default()),
+            "host",
+            configure,
+            configure_config,
+        )
+    }
+
+    pub fn with_shared_shard_lease() -> Self {
         let execs = Arc::new(MemExecutions::default());
-        let history = Arc::new(MemHistory::default());
+        execs.inner.lock().unwrap().shard_lease = Some(ShardInfoData {
+            range_id: 1,
+            ..Default::default()
+        });
+        Self::build_engine(
+            execs,
+            Arc::new(MemHistory::default()),
+            "original",
+            |_| {},
+            |_| {},
+        )
+    }
+
+    pub fn acquire_as(&self, owner: &str) -> Self {
+        Self::build_engine(
+            self.execs.clone(),
+            self.history.clone(),
+            owner,
+            |_| {},
+            |_| {},
+        )
+    }
+
+    fn build_engine(
+        execs: Arc<MemExecutions>,
+        history: Arc<MemHistory>,
+        owner: &str,
+        configure: impl FnOnce(&mut HistoryEngine),
+        configure_config: impl FnOnce(&mut Config),
+    ) -> Self {
         let clock = Arc::new(TestClock(AtomicI64::new(1_700_000_000_000_000_000)));
         let c = clock.clone();
+        let lease = execs.inner.lock().unwrap().shard_lease.clone();
+        let (lease, persistence): (_, Arc<dyn ShardPersistence>) = match lease {
+            Some(lease) => (lease, execs.clone()),
+            None => (
+                ShardInfoData {
+                    shard_id: 0,
+                    range_id: 1,
+                    owner: owner.into(),
+                    ..Default::default()
+                },
+                Arc::new(NoopShardPersistence),
+            ),
+        };
         let shard = ShardContext::acquire(
-            ShardInfoData {
-                shard_id: 0,
-                range_id: 1,
-                owner: "host".into(),
-                ..Default::default()
-            },
-            "host",
+            lease,
+            owner,
             4,
             0,
             0,
-            Arc::new(NoopShardPersistence),
+            persistence,
             Arc::new(OneCluster),
             Arc::new(move || c.0.load(Ordering::SeqCst)),
             Arc::new(|_| {}),
