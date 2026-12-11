@@ -226,7 +226,11 @@ impl Journal {
             IoFault::ShortThenResume | IoFault::ShortKnownUnwritten | IoFault::ShortUnknown
         ) {
             const PREFIX: usize = 137;
-            if self.file.write_all_at(&self.buffer[..PREFIX], self.end).is_err() {
+            if self
+                .file
+                .write_all_at(&self.buffer[..PREFIX], self.end)
+                .is_err()
+            {
                 return self.unknown();
             }
             match fault {
