@@ -138,7 +138,7 @@ fn share_service_unary(module: &str, generated: &mut String) -> Option<usize> {
     let mut count = 0;
     while let Some(part) = methods.next() {
         if methods.peek().is_none() {
-            let closing = part.rfind('}')?;
+            let closing = part.find("\n}")? + 1;
             generated.push_str(&part[..closing]);
             writeln!(
                 generated,
