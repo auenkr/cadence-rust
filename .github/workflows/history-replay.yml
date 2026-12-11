@@ -1,0 +1,66 @@
+name: History echo replay
+on:
+  push:
+    branches: [t3/diagnostic-history-replay]
+    paths: [".github/workflows/history-replay.yml", "evals/benchmark/history-replay/**", "rust/crates/cadence-history/**"]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: history-replay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: git fetch --no-tags --depth=1 origin b1a99c65a7d29914e82874ee1e85133b7677628b
+      - uses: actions/download-artifact@v5
+        with:
+          name: sqlite-media-runtime
+          path: ${{ runner.temp }}/bundle
+          run-id: 48640697536
+          github-token: ${{ github.token }}
+      - name: Capture fixed Go SDK echo histories and SQLite rows
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          lscpu > out/lscpu.txt
+          bundle="$RUNNER_TEMP/bundle"
+          (cd "$bundle" && sha256sum -c runtime.sha256 && sha256sum -c driver.sha256)
+          diff -u <(git rev-parse HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate) <(tail -n +3 "$bundle/source-trees.txt")
+          cp "$bundle"/*.sha256 "$bundle/rust-image.txt" out/
+          zstd -dc "$bundle/runtime.tar.zst" | docker load
+          test "$(docker image inspect cadence-rust:ci --format '{{.Id}}')" = "$(cat "$bundle/rust-image.txt")"
+          container=$(docker create cadence-rust:ci)
+          docker cp "$container:/usr/local/bin/cadence" "$bundle/cadence"
+          docker rm "$container"
+          chmod +x "$bundle/cadence" "$bundle/cadence-benchmark"
+          status=0
+          python3 -u evals/benchmark/history-replay/capture.py "$bundle" "$PWD/out" > out/capture.log 2>&1 || status=$?
+          echo "$status" > out/capture.exit
+          cat out/capture.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-replay-capture
+          path: |
+            out/*.txt
+            out/*.sha256
+            out/*.exit
+            out/capture.log
+            out/captured.json
+            out/capture/*.log
+            out/capture/*runtime.json
+            out/capture/*databases.json
+            out/capture/sdk.json
+            out/capture/sdk-command.json
+            out/capture/driver.json
+          retention-days: 3
