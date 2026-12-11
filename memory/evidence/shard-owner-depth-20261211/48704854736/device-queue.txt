@@ -1,0 +1,5 @@
+scheduler
+nr_requests
+max_sectors_kb 128
+logical_block_size 512
+physical_block_size 4096
