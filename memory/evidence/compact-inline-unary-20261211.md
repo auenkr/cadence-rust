@@ -24,9 +24,9 @@ paired results since relative runner capacity varies.
 
 | Check | Run | Source |
 | --- | --- | --- |
-| Uncached default workspace fmt, Clippy and tests | [48773455924](https://github.com/auenkr/cadence-rust/actions/runs/48773455924) | `903aa0e041dcabdaaf06c170d5f1987d77c477b5` |
-| Focused opt-in Clippy/tests, compact package, native SQLite recovery | [48773456359](https://github.com/auenkr/cadence-rust/actions/runs/48773456359) | `903aa0e041dcabdaaf06c170d5f1987d77c477b5` |
-| Durable Go SDK crossover | [48773504144](https://github.com/auenkr/cadence-rust/actions/runs/48773504144) | `d57598c6458f765ddebeeaf6a016950f34c2d971` |
+| Uncached default workspace fmt, Clippy and tests | [48774160355](https://github.com/auenkr/cadence-rust/actions/runs/48774160355) | `3c6045776162ff022efc0f39ff726dda101f8ab9` |
+| Focused opt-in Clippy/tests, compact package, native SQLite recovery | [48774159749](https://github.com/auenkr/cadence-rust/actions/runs/48774159749) | `3c6045776162ff022efc0f39ff726dda101f8ab9` |
+| Durable Go SDK crossover | [48774824670](https://github.com/auenkr/cadence-rust/actions/runs/48774824670) | `d02e6fabd99949515d2a7d214c9c674111afbd83` |
 | Sealed compact rustls control | [48746950259](https://github.com/auenkr/cadence-rust/actions/runs/48746950259) | `1ce78b5c00d24b274110abe2758ef1850697cbb4` |
 | Sealed boxed-unary control | [48766150822](https://github.com/auenkr/cadence-rust/actions/runs/48766150822) | `e0a2f7100cbb61d67d191c1d4c4124f5da7dd446` |
 
@@ -36,3 +36,10 @@ versus frozen Rust/MySQL, with a 44.52 MiB server executable and a
 13.53 MiB archive. The durable target is 3,899 echoes/s on two server
 logical CPUs, corresponding to 0.513 server CPU-ms per echo.
 [Deployment and full validation evidence](performance-closeout-20261211.md)
+
+The first feature run exposed Tonic's extra `Sync` bounds on unary
+request and response messages. The corrected source passed the focused
+job, including the direct stock Tonic differential and native Matching
+transport tests. The first crossover was blocked by the unavailable
+candidate archive. It reached no timed workload.
+[Initial feature run](https://github.com/auenkr/cadence-rust/actions/runs/48773456359) · [Initial crossover](https://github.com/auenkr/cadence-rust/actions/runs/48773504144)
