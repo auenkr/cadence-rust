@@ -11,7 +11,8 @@ import uuid
 
 
 def unpack(reader, fmt):
-    return struct.unpack(">" + fmt, reader.read(struct.calcsize(fmt)))
+    layout = struct.Struct(">" + fmt)
+    return layout.unpack(reader.read(layout.size))
 
 
 def skip(reader, kind):
