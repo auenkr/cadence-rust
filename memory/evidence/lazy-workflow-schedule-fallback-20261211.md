@@ -26,3 +26,22 @@ size and sustainable throughput have not been measured for this change.
 at `7583aa6757b63cb061eafd9ce958aff226308159` stopped at formatting.
 [Fresh service-core validation](https://github.com/auenkr/cadence-rust/actions/runs/48785581602)
 was dispatched at `83df40407` after applying the hosted rustfmt diff.
+
+The fresh service-core run concluded **success** at
+`83df40407bdbae7a7f4c3c2acc37e5dc7e9eb7a5`. The runner checked
+workspace formatting, then ran Clippy and 352 service-core tests
+(322 unit and 30 integration) with the dedicated
+`/home/runner/work/_temp/cargo-target-final` directory. No tests in
+those targets failed or were ignored.
+[Run](https://github.com/auenkr/cadence-rust/actions/runs/48785581602)
+· [Clippy and test logs](https://github.com/auenkr/cadence-rust/actions/runs/48785581602/artifacts/16522683001)
+· [Format log](https://github.com/auenkr/cadence-rust/actions/runs/48785581602/artifacts/16522509669)
+
+Fresh [workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48787278353)
+and the [Frontend-only mixed Go/MySQL gate](https://github.com/auenkr/cadence-rust/actions/runs/48787278428)
+were dispatched from the evidence-only successor `b285f4689`. The
+mixed gate explicitly builds the scoped test's source revision.
+The [compact package](https://github.com/auenkr/cadence-rust/actions/runs/48785911112)
+and [durable split-role benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48786078365)
+use the same dispatch change on the qualified SQLite-only package
+source.
