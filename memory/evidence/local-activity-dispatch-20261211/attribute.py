@@ -18,8 +18,16 @@ SCOPES = {
     "history_complete_decision": ("history", r"EngineDecisionHandler.*::completed_run"),
     "history_append": ("history", r"cadence_(?:history|persistence)::.*::append_history_nodes"),
     "history_execution_update": ("history", r"EngineExecutionContext.*::write_update|cadence_persistence::.*SqlWorkflowStore.*::update"),
-    "matching_activity_task": ("matching", r"cadence_matching::.*::(?:add_activity_task|poll_for_activity_task|record_activity_task_started)"),
-    "matching_decision_task": ("matching", r"cadence_matching::.*::(?:add_decision_task|poll_for_decision_task|record_decision_task_started)"),
+    "matching_activity_task": (
+        "matching",
+        r"cadence_matching::.*::(?:add_activity_task|poll_for_activity_task|start_activity_native|"
+        r"record_activity_task_started|retry[^<]*::<[^,]*::RecordActivityTaskStartedRequest)",
+    ),
+    "matching_decision_task": (
+        "matching",
+        r"cadence_matching::.*::(?:add_decision_task|poll_for_decision_task|start_decision_native|"
+        r"record_decision_task_started|retry[^<]*::<[^,]*::RecordDecisionTaskStartedRequest)",
+    ),
 }
 BLOCK = re.compile(r"^\s*(\d+)/\d+\s+(\d+) cpu-clock:", re.MULTILINE)
 

@@ -44,12 +44,12 @@
         "cpu_ms_per_workflow": 0.474227
       },
       "matching_activity_task": {
-        "samples": 2,
-        "cpu_ms_per_workflow": 0.003436
+        "samples": 4,
+        "cpu_ms_per_workflow": 0.006873
       },
       "matching_decision_task": {
-        "samples": 77,
-        "cpu_ms_per_workflow": 0.132302
+        "samples": 116,
+        "cpu_ms_per_workflow": 0.199313
       }
     },
     "live_hashes": {
@@ -104,12 +104,12 @@
         "cpu_ms_per_workflow": 2.416953
       },
       "matching_activity_task": {
-        "samples": 50,
-        "cpu_ms_per_workflow": 0.286369
+        "samples": 86,
+        "cpu_ms_per_workflow": 0.492554
       },
       "matching_decision_task": {
-        "samples": 95,
-        "cpu_ms_per_workflow": 0.544101
+        "samples": 155,
+        "cpu_ms_per_workflow": 0.887743
       }
     },
     "live_hashes": {
