@@ -223,8 +223,7 @@ impl Journal {
         if header[..4] != FRAME || frame_size(len) > MAX_FRAME {
             return Err(invalid("receipt header"));
         }
-        let frame = read_frame(&self.file, receipt.0, len)?;
-        Ok(frame)
+        read_frame(&self.file, receipt.0, len)
     }
 
     pub fn stopped(&self) -> bool {

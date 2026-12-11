@@ -260,9 +260,8 @@ impl Owner {
         let append = match self.view.appends.get(&record.append_key()) {
             Some(&receipt) => self.same_bytes(receipt).map(|()| receipt),
             None => self.journal.write(&self.encoded, command.append_io)
-                .map(|receipt| {
+                .inspect(|&receipt| {
                     self.view.appends.insert(record.append_key(), receipt);
-                    receipt
                 })
                 .map_err(Rejection::Storage),
         };

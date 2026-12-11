@@ -2,7 +2,7 @@ name: Shard owner journal evaluation
 on:
   push:
     branches: [t3/shard-owner-poc]
-    paths: ['.github/workflows/shard-owner.yml', 'evals/benchmark/shard-owner/**']
+    paths: ['.github/workflows/shard-owner.yml', 'evals/benchmark/shard-owner/export.py', 'evals/benchmark/shard-owner/journal_export.rs']
   workflow_dispatch:
 permissions:
   contents: read
