@@ -1549,3 +1549,18 @@ The projected sum with native History was already 0.470–0.473 CPU-ms
 per replay using process accounting and 0.513–0.542 ms using guest-wide
 busy time. The depth sweep therefore needs both throughput and total
 CPU evidence. It cannot establish live SDK capacity on its own.
+
+The completed memory transport experiment kept Tonic and HTTP/2 active
+on all four internal links. Across four echo pairs, median full rate
+fell 5.17% and p99 rose 8.87%, while system CPU per completion fell
+16.33%. Ten-activity median throughput improved 16.45%, with one pair
+regressing. All 60,000 release workflows and 1,137 focused Matching
+tests passed. Keep the result as an experiment because the fixed echo
+workload regressed. [Paired measurements and live binary hashes](evidence/in-process-memory-grpc-20261211.md)
+
+Measure state preparation in the native replay next. Creation and the
+two decision completions account for about 65% of the clocked local
+route. Split production state and task preparation from fixture and
+request construction cost before selecting a change. This experiment
+runs independently of the journal depth sweep and preserves both live
+SDK routes and the existing persistence and failure boundaries.

@@ -1,0 +1,38 @@
+{
+  "1-tcp": {
+    "context_switches_per_success": 128.5875,
+    "errors": 0,
+    "full_workflows_per_second": 31.946178190711294,
+    "middle_half_completed": 40,
+    "middle_half_elapsed_ns": 1201700096.0,
+    "middle_half_workflows_per_second": 33.28617525549403,
+    "migrations_per_success": 15.625,
+    "p95_ms": 162.575411,
+    "p99_ms": 186.496647,
+    "peak_memory_mib": 153.703125,
+    "peak_tokio_threads": 14,
+    "perf_cgroup_counts": true,
+    "runnable_average": 3.1923076923076925,
+    "stack_cpu_ms_per_success": 60.5993625,
+    "stack_system_cpu_ms_per_success": 5.090787499999999,
+    "successful": 80
+  },
+  "2-memory": {
+    "context_switches_per_success": 125.3,
+    "errors": 0,
+    "full_workflows_per_second": 32.39439528369999,
+    "middle_half_completed": 40,
+    "middle_half_elapsed_ns": 1225328640.0,
+    "middle_half_workflows_per_second": 32.64430349069455,
+    "migrations_per_success": 15.2,
+    "p95_ms": 153.35068800000002,
+    "p99_ms": 172.20127599999998,
+    "peak_memory_mib": 156.890625,
+    "peak_tokio_threads": 18,
+    "perf_cgroup_counts": true,
+    "runnable_average": 3.56,
+    "stack_cpu_ms_per_success": 59.288599999999995,
+    "stack_system_cpu_ms_per_success": 4.019175,
+    "successful": 80
+  }
+}
