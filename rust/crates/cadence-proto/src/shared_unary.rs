@@ -9,7 +9,7 @@ use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder, ProstCodec};
 use tonic::codegen::{http::uri::PathAndQuery, Body, Bytes, StdError};
 use tonic::{Request, Response, Status};
 
-pub(crate) trait EncodeMessage: Send + 'static {
+pub(crate) trait EncodeMessage: Send + Sync + 'static {
     fn encode(self, buf: &mut EncodeBuf<'_>) -> Result<(), Status>;
 }
 
@@ -86,7 +86,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
     Req: EncodeMessage,
-    Res: Send + 'static,
+    Res: Send + Sync + 'static,
 {
     let codec = SharedCodec {
         request: PhantomData,
