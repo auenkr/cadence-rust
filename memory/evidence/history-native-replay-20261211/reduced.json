@@ -1,0 +1,328 @@
+{
+  "cpu_budget_ns": 512952.03898435493,
+  "local_share_in_prior_fixed_echo": 0.922,
+  "routes": {
+    "local": {
+      "engine_ns": {
+        "min": 229508.30517578125,
+        "median": 231178.38104248047,
+        "max": 276770.3400878906
+      },
+      "runs": [
+        {
+          "cpu": 0,
+          "count": 4096,
+          "cpu_ns": 1010344250,
+          "wall_ns": 1088850620
+        },
+        {
+          "cpu": 2,
+          "count": 4096,
+          "cpu_ns": 1133651313,
+          "wall_ns": 1222705101
+        },
+        {
+          "cpu": 0,
+          "count": 8192,
+          "cpu_ns": 1896629451,
+          "wall_ns": 2049198250
+        },
+        {
+          "cpu": 2,
+          "count": 8192,
+          "cpu_ns": 1890997144,
+          "wall_ns": 2042733850
+        },
+        {
+          "cpu": 0,
+          "count": 4096,
+          "cpu_ns": 940066018,
+          "wall_ns": 1015489468
+        },
+        {
+          "cpu": 2,
+          "count": 4096,
+          "cpu_ns": 940321135,
+          "wall_ns": 1016204142
+        },
+        {
+          "cpu": 0,
+          "count": 8192,
+          "cpu_ns": 1897071644,
+          "wall_ns": 2049011515
+        },
+        {
+          "cpu": 2,
+          "count": 8192,
+          "cpu_ns": 1881413043,
+          "wall_ns": 2032196416
+        }
+      ],
+      "cpu_to_wall": {
+        "min": 0.9253270048175025,
+        "median": 0.9257648777161973,
+        "max": 0.9278997793104071
+      },
+      "clocked_to_unclocked": {
+        "min": 0.8971191417832372,
+        "median": 1.0504121537033124,
+        "max": 1.0879504911321067
+      },
+      "transition_ns": {
+        "activity_complete": {
+          "min": 29727.203369140625,
+          "median": 29857.198364257812,
+          "max": 33343.282470703125
+        },
+        "create": {
+          "min": 54237.923583984375,
+          "median": 54655.860412597656,
+          "max": 61747.959716796875
+        },
+        "decision_start_1": {
+          "min": 32292.12255859375,
+          "median": 32688.363525390625,
+          "max": 35917.7080078125
+        },
+        "decision_start_2": {
+          "min": 21432.00439453125,
+          "median": 21692.313903808594,
+          "max": 23932.324951171875
+        },
+        "matching_activity_start": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "schedule_activity": {
+          "min": 52136.88269042969,
+          "median": 52651.24011230469,
+          "max": 58454.579345703125
+        },
+        "workflow_complete": {
+          "min": 48450.61755371094,
+          "median": 48808.1591796875,
+          "max": 53038.017578125
+        }
+      },
+      "codec_ns": {
+        "history_decode": {
+          "min": 22270.769287109375,
+          "median": 22895.054626464844,
+          "max": 30777.6533203125
+        },
+        "history_encode": {
+          "min": 5581.1666259765625,
+          "median": 5707.841125488281,
+          "max": 8802.589599609375
+        },
+        "sql_execution_encode": {
+          "min": 11879.260498046875,
+          "median": 11993.646850585938,
+          "max": 12350.499267578125
+        }
+      }
+    },
+    "matching": {
+      "engine_ns": {
+        "min": 263271.35400390625,
+        "median": 265625.55963134766,
+        "max": 305666.9147949219
+      },
+      "runs": [
+        {
+          "cpu": 2,
+          "count": 4096,
+          "cpu_ns": 1219589009,
+          "wall_ns": 1372291190
+        },
+        {
+          "cpu": 0,
+          "count": 4096,
+          "cpu_ns": 1252011683,
+          "wall_ns": 1410470218
+        },
+        {
+          "cpu": 2,
+          "count": 8192,
+          "cpu_ns": 2172247079,
+          "wall_ns": 2455889645
+        },
+        {
+          "cpu": 0,
+          "count": 8192,
+          "cpu_ns": 2170660151,
+          "wall_ns": 2451673514
+        },
+        {
+          "cpu": 2,
+          "count": 4096,
+          "cpu_ns": 1078359466,
+          "wall_ns": 1217835413
+        },
+        {
+          "cpu": 0,
+          "count": 4096,
+          "cpu_ns": 1088142183,
+          "wall_ns": 1229902288
+        },
+        {
+          "cpu": 2,
+          "count": 8192,
+          "cpu_ns": 2175724803,
+          "wall_ns": 2455918893
+        },
+        {
+          "cpu": 0,
+          "count": 8192,
+          "cpu_ns": 2182166359,
+          "wall_ns": 2467517918
+        }
+      ],
+      "cpu_to_wall": {
+        "min": 0.8843568442123872,
+        "median": 0.8854256071196365,
+        "max": 0.8887246510705938
+      },
+      "clocked_to_unclocked": {
+        "min": 0.9548908714136976,
+        "median": 1.043927690889226,
+        "max": 1.0782585799770847
+      },
+      "transition_ns": {
+        "activity_complete": {
+          "min": 27514.322509765625,
+          "median": 27773.30450439453,
+          "max": 32521.12353515625
+        },
+        "create": {
+          "min": 54538.80920410156,
+          "median": 55193.339782714844,
+          "max": 65651.08129882812
+        },
+        "decision_start_1": {
+          "min": 32513.161743164062,
+          "median": 32899.67761230469,
+          "max": 37674.574462890625
+        },
+        "decision_start_2": {
+          "min": 22940.850952148438,
+          "median": 23313.216430664062,
+          "max": 26420.966796875
+        },
+        "matching_activity_start": {
+          "min": 41237.33166503906,
+          "median": 41738.49737548828,
+          "max": 46801.81298828125
+        },
+        "schedule_activity": {
+          "min": 46681.948974609375,
+          "median": 47173.70281982422,
+          "max": 55193.721923828125
+        },
+        "workflow_complete": {
+          "min": 47721.85791015625,
+          "median": 48160.114501953125,
+          "max": 54897.240478515625
+        }
+      },
+      "codec_ns": {
+        "history_decode": {
+          "min": 21979.716796875,
+          "median": 22235.886596679688,
+          "max": 22931.461059570312
+        },
+        "history_encode": {
+          "min": 5706.738037109375,
+          "median": 5857.8612060546875,
+          "max": 5924.3343505859375
+        },
+        "sql_execution_encode": {
+          "min": 13738.59033203125,
+          "median": 14074.115112304688,
+          "max": 14312.25341796875
+        }
+      }
+    }
+  },
+  "weighted_runs": [
+    {
+      "sample": 0,
+      "engine_ns": 250650.7180668945,
+      "extra_execution_sql_codec_ns": 12320.147854003906,
+      "engine_and_execution_sql_codec_ns": 262970.8659208984,
+      "budget_remaining_ns": 249981.17306345652
+    },
+    {
+      "sample": 1,
+      "engine_ns": 279024.2729150391,
+      "extra_execution_sql_codec_ns": 12503.516091308595,
+      "engine_and_execution_sql_codec_ns": 291527.7890063477,
+      "budget_remaining_ns": 221424.24997800725
+    },
+    {
+      "sample": 2,
+      "engine_ns": 234146.43871875,
+      "extra_execution_sql_codec_ns": 12162.733975830077,
+      "engine_and_execution_sql_codec_ns": 246309.17269458008,
+      "budget_remaining_ns": 266642.8662897748
+    },
+    {
+      "sample": 3,
+      "engine_ns": 233497.41925610352,
+      "extra_execution_sql_codec_ns": 12097.312968017577,
+      "engine_and_execution_sql_codec_ns": 245594.7322241211,
+      "budget_remaining_ns": 267357.3067602338
+    },
+    {
+      "sample": 4,
+      "engine_ns": 232141.822984375,
+      "extra_execution_sql_codec_ns": 12043.035342285157,
+      "engine_and_execution_sql_codec_ns": 244184.85832666015,
+      "budget_remaining_ns": 268767.18065769476
+    },
+    {
+      "sample": 5,
+      "engine_ns": 232385.54119726561,
+      "extra_execution_sql_codec_ns": 12106.253964355468,
+      "engine_and_execution_sql_codec_ns": 244491.7951616211,
+      "budget_remaining_ns": 268460.2438227339
+    },
+    {
+      "sample": 6,
+      "engine_ns": 234229.32011743163,
+      "extra_execution_sql_codec_ns": 12160.449227783203,
+      "engine_and_execution_sql_codec_ns": 246389.76934521482,
+      "budget_remaining_ns": 266562.2696391401
+    },
+    {
+      "sample": 7,
+      "engine_ns": 232528.29609960938,
+      "extra_execution_sql_codec_ns": 12161.549052734375,
+      "engine_and_execution_sql_codec_ns": 244689.84515234374,
+      "budget_remaining_ns": 268262.1938320112
+    }
+  ],
+  "weighted": {
+    "engine_ns": {
+      "min": 232141.822984375,
+      "median": 233821.92898742674,
+      "max": 279024.2729150391
+    },
+    "extra_execution_sql_codec_ns": {
+      "min": 12043.035342285157,
+      "median": 12160.99914025879,
+      "max": 12503.516091308595
+    },
+    "engine_and_execution_sql_codec_ns": {
+      "min": 244184.85832666015,
+      "median": 245951.95245935058,
+      "max": 291527.7890063477
+    },
+    "budget_remaining_ns": {
+      "min": 221424.24997800725,
+      "median": 267000.08652500436,
+      "max": 268767.18065769476
+    }
+  }
+}

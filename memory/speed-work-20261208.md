@@ -1515,3 +1515,20 @@ typed call prototype changed transport behavior, and the Unix socket
 experiment found only a small throughput gain. Require measured use
 of the local path and a repeatable full-workflow improvement before
 considering runtime integration.
+
+The native replay of both observed SDK activity routes matched the
+captured event sequence, batch boundaries, payloads and closed state.
+Weighted by the fixed SDK's measured route mix, the History engine
+and execution-row encoder used 0.246 CPU-ms per echo, with a paired
+range of 0.244–0.292. That leaves 0.267 CPU-ms at the median for all
+work outside the replay. History batch encoding alone accounted for
+about 0.006 ms and was already included in the engine cost. The replay
+exercised conflict, stale ownership and rollback. Fresh workspace
+Clippy and 4,095 tests passed. [Replay evidence and binary hashes](evidence/history-native-replay-20261211.md)
+
+Start the shard-owner journal prototype with those captured transition
+rows on initialized extents. Keep separate, independently recoverable
+history append and fenced execution receipts. Stage ready tasks from
+the durable mutation and verify that restart sees the original task IDs.
+The synthetic prototype must establish a credible two-CPU storage and
+publication budget before a real SDK integration can be justified.
