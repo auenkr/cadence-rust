@@ -1370,3 +1370,28 @@ on that runner. The comparison includes the change from MySQL to
 SQLite. The 3,899/s goal remains open.
 [Paired results and verified identities](evidence/matching-history-peer-pool.md#compact-sqlite-versus-the-frozen-mysql-deployment) ·
 [Frozen comparison](https://github.com/auenkr/cadence-rust/actions/runs/48673832392)
+
+## Unix gRPC across four local service links
+
+The same-binary release pairs confirmed that the four local
+Frontend, Matching and History connections used Unix streams in
+the treatment. Host outbound TCP segments per completion fell
+75–77%, and system CPU improved in all eight pairs. All 60,000
+SDK workflows passed. Median full throughput gained 1.38% for
+echo and 0.80% for ten activities. Median stack CPU per workflow
+fell 1.40% and 2.87%. Ten-activity p99 regressed in three of four
+pairs, and one pair lost 7.85% throughput. The experiment was
+archived. The separate-process TCP deployment remains in use.
+[Hosted release](https://github.com/auenkr/cadence-rust/actions/runs/48674841065) ·
+[Reproduction, hashes and measurements](evidence/unix-grpc-streams-20261211.md)
+
+The fastest cell reached 238.09 durable echoes/s with only 0.35 s
+of full I/O pressure over about 25.2 s. Its 7.21 stack CPU-ms per
+completion included 3.79 ms in History and 2.33 ms in Frontend.
+Even with all History CPU removed in that cell, the remaining
+3.42 ms would be about 6.7 times the target's entire CPU budget.
+Prioritize whole-operation changes that reduce the cost of a
+durable transition from state application and fencing through task
+handoff. Preserve independent outcomes and exact append-before-
+mutation failure visibility. Measure by transition class before
+choosing which phase to change.

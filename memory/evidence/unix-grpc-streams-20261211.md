@@ -1,0 +1,63 @@
+# Unix streams for internal Rust gRPC
+
+This branch began at origin/master `9162b5e9bc692e98e1219483b44940cbfee2df79`, which includes the [qualified Matching-to-History four-channel pool](matching-history-peer-pool.md). That pool reduced stack CPU per completion by 7.82% for echo and 12.71% for ten activities. It also removed the steady stream of new TCP connections. The remaining Unix socket hypothesis is a reduction in per-segment kernel work on established channels. The earlier [shared Tokio evaluation](https://github.com/auenkr/cadence-rust/blob/980ddcc674a2eef648eb8f0c131b924fd71e5ec4/memory/evidence/shared-runtime-scheduling-20261210.md) and [placement replication](https://github.com/auenkr/cadence-rust/blob/06ecc265e432b5d68981fb2786f4bb4678900036/memory/evidence/isolated-executor-qualification-20261211.md) changed runtime placement, and neither established a repeatable end-to-end gain. This evaluation keeps the normal separate role processes and allocator/runtime policies in both arms.
+
+## Dial and accept paths
+
+- Frontend's configured outbound gRPC backend resolves the owner, selects its advertised gRPC address or the existing fallback address, then caches the lazy channel. Its History and Matching calls share that cache and retain the ten-second connect timeout. The optional peer map is inactive in this backend when either target role is configured for TLS.
+- Matching resolves History as before. The configured initial channel and all four lazy channels constructed for each resolved peer use the same connector selection. The existing typed ownership redirect selects its resolved peer's channel as before.
+- History resolves Matching through its existing Ringpop channel cache. The prototype also applies the exact map in the active transfer executor's History-owner client. The single-History comparison never uses that remote-owner client.
+- History and Matching use Tonic 0.12's Unix incoming stream support. They expose the same service registrations, middleware and message limits on each listener. TCP stays available for peers using the advertised address and keeps its existing connection info. Unix connections expose Tonic's Unix peer credentials. History uses the same shutdown signal for both listeners.
+
+The experimental environment variable `CADENCE_EXPERIMENT_UNIX_GRPC_PEERS` maps exact gRPC authorities to absolute socket paths. The provisioner uses a private directory with mode 0700 and owns stale socket cleanup after service exit. A plaintext caller selects its socket before opening a channel. An unavailable mapped socket fails through the existing gRPC error path. There is no TCP re-dial from the connector. Unmapped endpoints and configured TLS use their existing dial paths. The experiment does not alter Ringpop, Thrift, public gRPC, service processes or persistence.
+
+## Hosted comparison
+
+Each runner uses two logical CPUs for the four server processes in an 896 MiB stack cgroup with no swap or quota throttling. The original TChannel Go SDK and its collector use the remaining CPUs. Both arms use the same stripped release executable for each role, verified against `/proc/<pid>/exe` in each cell. Each cell creates fresh disk-backed SQLite workflow and visibility files from the pinned Go schema, checks WAL and schema versions, and verifies the FULL bundled SQLite default in the release build. There are 6,000 measured echo workflows after 200 warmups or 1,500 ten-activity workflows after 100 warmups. Both use c128, a 1,024-byte payload and disabled stickiness. Each workload has a TCP/Unix/Unix/TCP runner and a Unix/TCP/TCP/Unix runner.
+
+Before and after the timed SDK window, the collector joins the kernel's socket records to source process IDs for all four links. In the TCP arm, it requires segment progress on each live link. In the Unix arm, it joins the client and server socket inodes and checks that no established TCP stream matches any of the four links at those snapshots. Runner-wide TCP segment counts include unrelated traffic and serve as a secondary mechanism measure. The reported results include full and middle-half throughput, p95 and p99, cgroup CPU and system CPU per completion, sampled cgroup memory, process lifetime peak RSS, CPU and I/O pressure, and per-device I/O counters.
+
+| Run | Head | Scope |
+| --- | --- | --- |
+| [48674194142](https://github.com/auenkr/cadence-rust/actions/runs/48674194142) | `882b488882e367bc276d6f0049545cf2fbb53b09` | Hosted workspace formatting succeeded and supplied the patch applied in `fb1b4c1ac`. |
+| [48674774221](https://github.com/auenkr/cadence-rust/actions/runs/48674774221) | `fb1b4c1ac` | Workflow parser rejected the runner context at job scope. The build step now owns that setting. |
+| [48674841065](https://github.com/auenkr/cadence-rust/actions/runs/48674841065) | `3780b89cee83eb0a4a566a0f9de0b5ab3a800de1` | One release build, two echo runners and two ten-activity runners. |
+| [48674875843](https://github.com/auenkr/cadence-rust/actions/runs/48674875843) | `3780b89cee83eb0a4a566a0f9de0b5ab3a800de1` | Focused History Clippy and tests passed. 1,002 tests passed and one was ignored. The [log archive](https://github.com/auenkr/cadence-rust/actions/runs/48674875843/artifacts/16468728378) matched SHA-256 `8ef587c5b688be969bc01abb2094c09fff9d4ff6e7a786bfffc84abadc574595`. |
+| [48676403505](https://github.com/auenkr/cadence-rust/actions/runs/48676403505) | `74eca3408428a33744e9dc27fafac926c00cc607` | Short debug TCP/Unix pair passed all 160 measured SDK workflows. Debug results are outside the capacity comparison. |
+
+At the smoke's end, the four links had one, one, three, and one established TCP connections in the control, and the same counts of Unix streams in the candidate. Each TCP link advanced its segment counter during measurement. Each Unix link joined through the client and server socket inodes, and there were zero opposite-transport connections in either snapshot. Host-wide outbound TCP segments per echo fell from 80.94 to 22.54. The debug run used identical live server `ee73e05b237445ff8acbeeed1d185c42e39d9428fcc6a9af2374ec1de0ae21a5`, History `6a23d4ccfb3ddc28c146cb918558f95c83b00d4f6d3b34a5716694850b270911`, and Worker `9f83fb9d96258ccafccd79304277586d78adf96add8a9d70e5db571762c17408` SHA-256s across both arms. The [smoke archive](https://github.com/auenkr/cadence-rust/actions/runs/48676403505/artifacts/16471000450) matched published SHA-256 `4aa6c85f3970425caecbd61c939c0be500e63329a71c4bbc218747d222cce238`.
+
+Use `gh workflow run 448757436 --ref t3/unix-stream-grpc-evaluation` for a fresh replay. To replay only the harness with an archived release from the same Rust, Go, overlay and SDK trees, pass `-f artifact_run_id=<run>` while the three-day artifact is available. The retention decision will consider repeatability across runner and order, full and middle-half throughput, CPU per completion, and tail latency together. Fresh workspace validation and mixed/recovery qualification depend on a material repeatable gain.
+
+## Optimized release results
+
+[Run 48674841065](https://github.com/auenkr/cadence-rust/actions/runs/48674841065) succeeded at `3780b89cee83eb0a4a566a0f9de0b5ab3a800de1`, Rust tree `b21906f3f724bf8bc64f0ec377ff7d72318b514b`. All 48,000 echo and 12,000 ten-activity workflows completed with zero errors. All 16 cells verified both SQLite files at WAL schema 0.1 and kept each device and inode through its successful measurement. No cell reported OOM or CPU throttling. The four downloaded [job archives](unix-grpc-streams-20261211/artifacts.tsv) matched their published SHA-256 digests. The live SHA-256 records in the [reduced cells](unix-grpc-streams-20261211/release-cells.json) match the release manifests in all cells.
+
+| Executable | Live SHA-256 |
+| --- | --- |
+| Frontend and Matching, in separate processes | `93aababf5741690569876c97d10031f99fb786443f32d4e712f4319329d18a5c` |
+| History | `13ff67b7447d4d032cd7a7a060c26d17e3ad1dad40f9120a87168dc495ce42f2` |
+| Worker | `b7841de451be079b0c49286b57ccca3e9b0d55571e7e50fd108ee15fe4fbaba3` |
+
+The [release artifact](https://github.com/auenkr/cadence-rust/actions/runs/48674841065/artifacts/16471630711) contains the binary manifest and release source identities. Every paired job checked the compressed tar's SHA-256 `7c22aad3f0f8ad0bf7a0bc58b011cf14a681fd6dd3c5bda7bb354e87943e7459` and verified each extracted executable. TCP and Unix used the same release in every cell.
+
+The four links held 1 Frontend-to-History, 1 Frontend-to-Matching, 4 Matching-to-History and 1 History-to-Matching established sockets at both observations in every release cell. All seven were TCP in the control and Unix in the candidate. Each TCP link advanced its segment counter. Across the control cells, the median client-side outbound segment counts per echo were 15.52, 8.11, 6.31 and 3.96 respectively on those established sockets. The activity counts were 64.14, 46.98, 40.75 and 21.13. Across all eight pairs, runner-wide TCP outbound segments per completion fell by 75.33–76.90%. These totals include the SDK and other TCP traffic. The per-link kernel records establish which streams moved.
+
+| Workload / runner / pair | Full workflows/s | Middle-half workflows/s | Stack CPU-ms/workflow | p95 / p99, ms | Peak cgroup MiB | I/O full, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo / Xeon 8370C / 1 | 148.15 → 153.21 | 145.80 → 151.33 | 11.37 → 11.07 | 1297 / 1374 → 1248 / 1334 | 424.10 → 444.64 | 1.25 → 1.16 |
+| Echo / Xeon 8370C / 2 | 149.54 → 150.74 | 146.48 → 149.76 | 11.54 → 11.38 | 1794 / 1873 → 1674 / 1772 | 420.54 → 415.70 | 1.11 → 1.12 |
+| Echo / Xeon 6975P-C / 1 | 233.01 → 236.20 | 230.65 → 232.23 | 7.35 → 7.26 | 914 / 953 → 1091 / 1217 | 441.98 → 438.34 | 0.36 → 0.32 |
+| Echo / Xeon 6975P-C / 2 | 234.84 → 238.09 | 231.28 → 235.19 | 7.31 → 7.21 | 1042 / 1489 → 1090 / 1353 | 438.16 → 478.02 | 0.34 → 0.35 |
+| Ten activities / EPYC 7763 / 1 | 29.28 → 30.72 | 28.85 → 30.57 | 55.28 → 51.74 | 6455 / 7136 → 5759 / 6347 | 400.08 → 403.17 | 1.73 → 1.79 |
+| Ten activities / EPYC 7763 / 2 | 30.00 → 30.14 | 30.57 → 30.50 | 53.90 → 52.69 | 5449 / 5932 → 6043 / 6522 | 404.98 → 402.96 | 1.73 → 1.88 |
+| Ten activities / Xeon 8573C / 1 | 23.89 → 22.01 | 23.71 → 21.28 | 59.47 → 61.03 | 7389 / 8208 → 8171 / 9032 | 428.36 → 401.51 | 3.37 → 3.73 |
+| Ten activities / Xeon 8573C / 2 | 23.91 → 24.18 | 23.74 → 24.15 | 59.95 → 57.85 | 7326 / 8048 → 7652 / 8265 | 400.23 → 392.05 | 3.40 → 3.59 |
+
+Values show TCP → Unix regardless of execution order. Each runner executes one pair in each order. Median echo changes were +1.38% full throughput, +1.96% middle-half throughput, −1.40% stack CPU, −7.91% system CPU, +0.37% p95 and −4.13% p99. Echo p99 rose 27.75% in one pair. Median ten-activity changes were +0.80% full throughput, +0.74% middle-half throughput, −2.87% stack CPU, −9.58% system CPU, +7.52% p95 and +6.32% p99. Its p99 rose in three of four pairs. The weakest activity pair coincided with the largest absolute increase in I/O full time, from 3.37 to 3.73 s, and used 2.62% more stack CPU per completion.
+
+## Disposition
+
+Archive the Unix stream experiment on its evaluation branch and retain the separate-process TCP deployment. Kernel TCP work fell and system CPU per completion improved in every pair. The end-to-end effect remained small for echoes and varied in direction for activity capacity, with activity tail regressions on both runner models. This result does not trigger the conditional fresh workspace, mixed Go peer and same-file crash qualification. The batch of observed release links covers a single History owner. The active transfer executor's remote History-owner call path was outside the measured workload.
+
+The fastest Unix echo cell reached 238.09/s at 7.21 stack CPU-ms per completion. It spent only 0.35 s in full I/O pressure over roughly 25.2 s. History alone used 3.79 CPU-ms per echo, and Frontend used 2.33. Together they accounted for about 85% of the measured stack CPU in that cell. The next structural bottleneck is the CPU cost of each durable History workflow transition across mutable-state application, fenced persistence and task scheduling. A useful follow-up is to attribute the full transition cost per event and identify removable executions, copies or handoffs while preserving the existing durable commit and task fences. Previous optimizations isolated small pieces of this path and left most of the cost in place. [Transfer handoff evidence](https://github.com/auenkr/cadence-rust/blob/2a2779ac6/memory/evidence/durable-transfer-handoff-20261211.md) · [History codec evidence](history-codec-hotpath-20261210.md)
