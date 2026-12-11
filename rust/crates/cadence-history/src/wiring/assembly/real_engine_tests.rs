@@ -265,26 +265,47 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
         next_page_token: None,
         shard_id: None,
     };
-    let page = queue.get_history_tasks(query.clone()).await.unwrap();
-    assert_eq!(page.tasks.len(), 1);
-    let old = &page.tasks[0];
-    assert_eq!(old.get_workflow_id(), WF);
-    assert_eq!(old.get_run_id(), old_run);
-    let page = queue
+    let category = cadence_persistence::history_contract::HistoryTaskCategory {
+        category_type: 1,
+        category_id: 1,
+    };
+    let mut expected = Vec::new();
+    for (workflow, run) in [(WF, old_run.as_str()), ("wf-2", new_run.as_str())] {
+        let snapshot = successor.execs.snapshot(workflow, run).unwrap();
+        let rows = &snapshot.tasks_by_category[&category];
+        assert!(!rows.is_empty());
+        expected.extend(rows.iter().map(|row| (row.task_id, workflow, run)));
+    }
+    expected.sort_unstable();
+    let mut next_page_token = None;
+    for &(task_id, workflow, run) in &expected {
+        let page = queue
+            .get_history_tasks(GetHistoryTasksRequest {
+                next_page_token,
+                ..query.clone()
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.tasks.len(), 1);
+        assert_eq!(page.tasks[0].get_task_id(), task_id);
+        assert_eq!(page.tasks[0].get_workflow_id(), workflow);
+        assert_eq!(page.tasks[0].get_run_id(), run);
+        assert!(page.next_page_token.is_some());
+        next_page_token = page.next_page_token;
+    }
+    let tail = queue
         .get_history_tasks(GetHistoryTasksRequest {
-            next_page_token: Some(page.next_page_token.expect("continuation after old task")),
+            next_page_token,
             ..query.clone()
         })
         .await
         .unwrap();
-    assert_eq!(page.tasks.len(), 1);
-    let new = &page.tasks[0];
-    assert_eq!(new.get_workflow_id(), "wf-2");
-    assert_eq!(new.get_run_id(), new_run);
-    assert!(old.get_task_id() < new.get_task_id());
+    assert!(tail.tasks.is_empty());
+    assert!(tail.next_page_token.is_none());
 
+    let first_id = expected[0].0;
     // The max key is exclusive. Another shard cannot read or complete these tasks.
-    for (shard_id, max_task_id) in [(None, old.get_task_id()), (Some(1), i64::MAX)] {
+    for (shard_id, max_task_id) in [(None, first_id), (Some(1), i64::MAX)] {
         let page = queue
             .get_history_tasks(GetHistoryTasksRequest {
                 exclusive_max_task_key: HistoryTaskKey::new_immediate(max_task_id),
@@ -298,8 +319,8 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
     }
     let complete = RangeCompleteHistoryTaskRequest {
         task_category: HistoryTaskCategory::TRANSFER,
-        inclusive_min_task_key: old.get_task_key(),
-        exclusive_max_task_key: new.get_task_key(),
+        inclusive_min_task_key: HistoryTaskKey::new_immediate(first_id),
+        exclusive_max_task_key: HistoryTaskKey::new_immediate(first_id + 1),
         page_size: 1,
         shard_id: None,
     };
@@ -326,7 +347,7 @@ async fn successor_pages_and_completes_committed_transfer_tasks() {
     );
     let remaining = queue.get_history_tasks(query).await.unwrap();
     assert_eq!(remaining.tasks.len(), 1);
-    assert_eq!(remaining.tasks[0].get_task_id(), new.get_task_id());
+    assert_eq!(remaining.tasks[0].get_task_id(), expected[1].0);
 }
 
 fn token(run: &str, schedule_id: i64) -> Vec<u8> {
