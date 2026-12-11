@@ -1,0 +1,31 @@
+name: Durable io_uring feasibility
+on:
+  push:
+    branches: ["t3/durable-io-feasibility"]
+    paths:
+      - ".github/workflows/durable-uring-feasibility.yml"
+      - "evals/benchmark/durable-io/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: durable-uring-feasibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Probe independent data-sync writes
+        run: bash evals/benchmark/durable-io/uring-probe.sh
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: durable-uring-feasibility
+          path: ${{ runner.temp }}/uring-feasibility
+          retention-days: 3
