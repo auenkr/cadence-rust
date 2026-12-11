@@ -36,5 +36,11 @@ Frontend CPU component of the durable SDK path.
 ## Hosted validation
 
 [Comparison 48785096553](https://github.com/auenkr/cadence-rust/actions/runs/48785096553)
-was dispatched at `f27e0b7ce8534e1c78840a4e463cea862a576f6d`. At this
-checkpoint the hosted job is building and no CPU result is available.
+at `f27e0b7ce8534e1c78840a4e463cea862a576f6d` failed during compilation.
+The oracle used the parent conversion module to look up a function in
+the client submodule. The hosted formatting ZIP matched GitHub's
+SHA-256 `3a6c8cb6fac488b2ec7fdd32f2b852a0c50884aece6b9195f784f27e52fb05eb`.
+The correction uses the client submodule and applies the hosted formatting patch.
+
+[Retry 48786688515](https://github.com/auenkr/cadence-rust/actions/runs/48786688515)
+was dispatched at `5bed86ab4`. Timing is pending.
