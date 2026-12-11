@@ -182,7 +182,7 @@ samples folded successfully. The downloaded artifact matched SHA-256
 | Ten activities, off | 49.52 / 49.43 | 4,136 / 4,441 | 34.26 / 16.93 | 405.9 / 198.1 | 0.457 | 4.90 |
 | Ten activities, on | 47.58 / 47.57 | 3,520 / 3,815 | 35.76 / 18.18 | 400.8 / 197.5 | 0.387 | 4.92 |
 
-Both recorder-off cases kept their original file identities. The ledger
+All four cells kept their original file identities. The ledger
 matched 36,373 and 36,440 echo appends and 45,010 and 45,094
 ten-activity appends respectively to their closed measured executions.
 The samples include system CPU. Device bytes are cgroup I/O deltas
@@ -191,7 +191,7 @@ counter, and does not measure aggregate fsync waiting time.
 
 | Sampled scope | Echo inclusive / exclusive CPU-ms | Ten activities inclusive / exclusive CPU-ms |
 | --- | ---: | ---: |
-| Mutable-state apply | 0.875 / 0.376 | 3.261 / 1.400 |
+| Mutable-state apply | 0.185 / 0.185 | 0.672 / 0.669 |
 | Mutable-state load | 0.191 / 0.092 | 0.267 / 0.159 |
 | History event encoding | 0.024 / 0.024 | 0.162 / 0.162 |
 | Whole durable history append | 0.495 / 0.031 | 2.305 / 0.168 |
@@ -213,7 +213,7 @@ counter, and does not measure aggregate fsync waiting time.
 | Queue dispatch | 0.508 / 0.342 | 1.854 / 1.289 |
 | Named background tasks | 0.035 / 0.035 | 0.183 / 0.183 |
 | Transport | 0.973 / 0.827 | 3.859 / 3.596 |
-| Scheduler and residual Tokio internals | — / 1.116 | — / 4.763 |
+| Scheduler and residual Tokio internals | — / 1.307 | — / 5.493 |
 
 All costs are per successful SDK workflow. Inclusive buckets overlap.
 Exclusive values assign each stack to the recognized phase closest to
@@ -231,3 +231,100 @@ Stock live executable SHA-256s were:
 - Frontend and Matching `6552214fcb94eed1d85599deea052a9daa1ca9c38a6111b6b6b36547fc8a7067`
 - Worker `638a19c976f7203cc0f95af149499dddde6a3d7f54b43af27a62526d5b2cb0e0`
 - SDK `12ab3d3bcfe60f5e0d83d243c2c5b997b915983adb663851073f4833a071b5ae`
+
+## Tagged RPC and append attribution
+
+[Run 48686033951](https://github.com/auenkr/cadence-rust/actions/runs/48686033951)
+succeeded at `64d8f785e4c2f20677f32a4aca7b0be76ef18111`.
+The AMD EPYC 7763 runner completed 15,000 measured workflows with
+zero SDK errors and recorded 21,877 echo and 21,778 activity samples.
+Both successful runs observed perf return code `-2` after SIGINT.
+Each recorder-on cell contained all six poll markers. The probe
+matched the Rust demangler's closure-scoped poll symbols and rejected
+a tagged profile with a missing class. The artifact matched SHA-256
+`b40028f7c28faecef096c6aab76ec9cdd758f0065f6a189e3685909bdb8ca303`.
+[Tagged artifact](https://github.com/auenkr/cadence-rust/actions/runs/48686033951/artifacts/16475599599)
+
+| Tagged workload and recorder | Full / middle-half workflows/s | p95 / p99 ms | Stack / History CPU-ms per workflow | Stack peak / History RSS MiB | Full I/O stall, s | Device writes, GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo, off | 128.97 / 126.56 | 1,548 / 2,244 | 13.01 / 7.13 | 462.1 / 192.9 | 1.235 | 2.65 |
+| Echo, on | 123.16 / 121.79 | 1,394 / 1,433 | 13.94 / 7.90 | 417.5 / 190.4 | 1.073 | 2.67 |
+| Ten activities, off | 28.90 / 28.44 | 6,104 / 6,538 | 57.70 / 28.31 | 393.0 / 190.2 | 1.398 | 2.46 |
+| Ten activities, on | 27.56 / 27.61 | 6,337 / 6,976 | 61.08 / 30.98 | 405.4 / 194.1 | 1.336 | 2.46 |
+
+The tagged runner differs from the stock runner. Compare costs
+within each cell. Both runners used disk-backed ext4 and SQLite
+WAL/FULL. The runner mounts reported `nobarrier`. These results
+measure file-backed commits and do not establish physical power-loss
+behavior. The full phase matrices, exclusive assignments, device
+counters, and executed binary identities are archived in the
+[reduced results](history-transition-cpu-20261211.json).
+
+### Echo
+
+| RPC class | Whole CPU-ms/workflow | Durable appends/workflow | State apply, inclusive | History append, inclusive | Execution write, inclusive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| create | 0.835 | 1.000 | 0.062 | 0.184 | 0.390 |
+| decision started | 1.033 | 2.000 | 0.048 | 0.278 | 0.430 |
+| decision completed | 0.600 | 1.000 | 0.040 | 0.152 | 0.223 |
+| activity started | 0.042 | 0.076 | 0.004 | 0.010 | 0.017 |
+| activity completed | 0.533 | 1.000 | 0.034 | 0.157 | 0.225 |
+| terminal | 0.601 | 1.000 | 0.033 | 0.147 | 0.242 |
+| outside tagged rpc | 4.256 | — | 0.058 | 0.000 | 0.001 |
+
+### Ten activities
+
+| RPC class | Whole CPU-ms/workflow | Durable appends/workflow | State apply, inclusive | History append, inclusive | Execution write, inclusive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| create | 0.792 | 1.000 | 0.051 | 0.185 | 0.394 |
+| decision started | 3.723 | 7.376 | 0.161 | 1.024 | 1.488 |
+| decision completed | 4.154 | 6.376 | 0.260 | 0.999 | 1.533 |
+| activity started | 2.322 | 4.567 | 0.186 | 0.644 | 1.023 |
+| activity completed | 5.012 | 9.814 | 0.270 | 1.447 | 2.235 |
+| terminal | 0.646 | 1.000 | 0.037 | 0.166 | 0.232 |
+| outside tagged rpc | 14.332 | — | 0.073 | 0.000 | 0.007 |
+
+RPC CPU covers tagged polls including class-specific in-memory work,
+prerequisite reads, writes, and their immediate publication. It excludes
+time between polls and downstream execution on other tasks. The durable
+ledger counted 36,454 echo batches and 45,200 activity batches in the
+profiled arms. Activity start and completion can share another class's
+durable append or persist state without emitting an immediate history
+event. This makes append rates a separate denominator from RPC CPU.
+The outside-tagged group includes transport and asynchronous queue
+work. It includes 1.310/5.858 CPU-ms per echo/activity workflow in
+exclusive transport and 0.495/1.994 in exclusive queue dispatch.
+
+Tagged live History SHA-256 was
+`597d1438e155cf919e450d2426cc27c9ca508d6d89137949043b07b1615f7981`.
+All four role hashes in every cell matched the release manifest
+before the SDK measurement. The stock and tagged runs used the same
+Go SDK executable. Replay the offline reduction with
+`python3 evals/benchmark/history-transition/reduce.py <extracted artifact>/out`.
+
+## Disposition
+
+Stop at attribution. The profiles put the largest named transition
+costs in the independent append, the fenced execution transaction, and
+their SQLite VM and VFS calls. The Go and Rust paths both require the
+append before the execution mutation and publish durable tasks after
+the execution write. Folding those two outcomes together would change
+the failure and recovery contract. The measured groups give no
+evidence for a detachable operation of comparable cost.
+
+On stock echo, all named SQL condition checks together consume 0.106
+CPU-ms per completion. Current-row updates consume 0.032 and the
+entire execution blob encoder consumes 0.041. Even summing all three
+inclusive buckets gives 0.179 CPU-ms, about 2.2% of the 8.11-ms stack
+profile. The activity magnitudes are larger but similarly small
+relative to their 35.76-ms stack budget. A typed bind or Thrift fast
+path would retain the underlying SQL guards, row writes and durable
+content, so only a subset of those totals is addressable. The prior
+copy-only and guarded-read experiments already measured the effects
+of the obvious partial changes. [Earlier prototype and guarded-read results](https://github.com/auenkr/cadence-rust/blob/5d210b85d/memory/evidence/history-state-materialization-20261210.md)
+
+The exact hosted runs establish a whole-transition budget, but no
+candidate meets the requested CPU and behavioral evidence. This branch
+contains the attribution harness and evidence only. The reverse-order
+candidate performance, mixed peer, restart/recovery, and fresh Clippy
+plus workspace lanes apply once a qualifying runtime change exists.

@@ -37,7 +37,7 @@ PHASES = {
     "task_blob_encoding": r"(?:transfer|timer|replication)_task_to_struct|encode_history_task",
     "mutable_state_apply": (
         r"EngineMutableState|engine_close::|mutable_state_bridge::|engine_activity::"
-        r"|engine_decision::.*(?:apply|mutate|complete)|decision::handler::.*apply"
+        r"|engine_decision::.*(?:apply|mutate)|decision::handler::.*apply"
     ),
     "mutable_state_load": r"EngineExecutionContext.*(?:load_state|load_cached_state|reload_state)",
     "history_append": r"SqlHistoryV2Store.*append_history_nodes",
