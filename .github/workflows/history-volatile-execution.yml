@@ -1,0 +1,87 @@
+name: Live History execution storage diagnostic
+
+on:
+  push:
+    branches: [t3/live-history-volatile-execution-eval]
+    paths:
+      - .github/workflows/history-volatile-execution.yml
+      - evals/benchmark/history-volatile/**
+      - rust/crates/cadence-history/**
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: history-volatile-execution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
+      CARGO_TARGET_DIR: ${{ runner.temp }}/history-volatile-target
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare the pinned peers and original Go SDK tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out "$RUNNER_TEMP/tools" "$RUNNER_TEMP/peers"
+          gh run download 48669912655 --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -D "$RUNNER_TEMP/peers"
+          cd "$RUNNER_TEMP/peers"
+          printf '%s  %s\n' ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222 cadence-compact-relr-linux-amd64.tar.xz | sha256sum -c
+          tar -xf cadence-compact-relr-linux-amd64.tar.xz
+          for name in cadence-server-real cadence-history cadence-worker; do
+            printf '%s  %s\n' 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57 "$name" | sha256sum -c
+          done
+          cd "$GITHUB_WORKSPACE/go"
+          go build -p 2 -o "$RUNNER_TEMP/tools/cadence-sql-tool" ./cmd/tools/sql
+          go build -p 2 -o "$RUNNER_TEMP/tools/cadence-cli" ./cmd/tools/cli
+          cd "$GITHUB_WORKSPACE/evals/e2e/frontend-gate"
+          go build -p 2 -trimpath -o "$RUNNER_TEMP/tools/cadence-benchmark" ./benchmark
+          cd "$GITHUB_WORKSPACE"
+          sha256sum "$RUNNER_TEMP/tools/"* "$RUNNER_TEMP/peers/"cadence-* > out/inputs.txt
+          git rev-parse HEAD HEAD:rust HEAD:go > out/source.txt
+          lscpu > out/cpu.txt
+      - name: Build one History executable for both arms
+        run: |
+          status=0
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cadence-history \
+            --features workflow-replay-eval,jemalloc-default > out/build.log 2>&1 || status=$?
+          echo "$status" > out/build.exit
+          tail -40 out/build.log
+          test "$status" = 0
+          rustc --version > out/compiler.txt
+          sha256sum "$CARGO_TARGET_DIR/release/cadence-history" > out/history-executable.txt
+      - name: Run durable SQLite control and volatile execution SDK diagnostic
+        run: |
+          status=0
+          python3 evals/benchmark/history-volatile/run.py out "$RUNNER_TEMP/tools" "$RUNNER_TEMP/peers" \
+            "$CARGO_TARGET_DIR/release/cadence-history" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          cat out/runner.log
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-volatile-execution-evidence
+          path: |
+            out/**/*.log
+            out/**/*.json
+            out/*.txt
+            out/*.exit
+          retention-days: 3
