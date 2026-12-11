@@ -1,0 +1,285 @@
+{
+  "qualify": false,
+  "archive_reasons": [
+    "activities: median tail latency or RSS increased over 10%",
+    "ELF or archive growth exceeded the smaller CPU gain or 10%, whichever is lower"
+  ],
+  "package_sizes": {
+    "control": {
+      "elf_bytes": 46656912,
+      "archive_bytes": 14188516
+    },
+    "pgo": {
+      "elf_bytes": 54129296,
+      "archive_bytes": 16988020
+    }
+  },
+  "fractional_package_growth": {
+    "elf_bytes": 0.16015599146381576,
+    "archive_bytes": 0.19730773817360459
+  },
+  "workloads": {
+    "echo": {
+      "pairs": {
+        "1": {
+          "control": {
+            "stack_cpu_ms_per_success": 13.58874025,
+            "stack_and_sdk_cpu_ms_per_success": 15.34017425,
+            "rate": 120.57200285958147,
+            "p95_ms": 1929.5891520000002,
+            "p99_ms": 2296.051635,
+            "peak_sum_rss_bytes": 359997440,
+            "peak_cgroup_bytes": 348958720
+          },
+          "rust": {
+            "stack_cpu_ms_per_success": 10.281919,
+            "stack_and_sdk_cpu_ms_per_success": 11.9855295,
+            "rate": 147.9023737340778,
+            "p95_ms": 1460.131313,
+            "p99_ms": 1557.224538,
+            "peak_sum_rss_bytes": 352440320,
+            "peak_cgroup_bytes": 371150848
+          }
+        },
+        "2": {
+          "rust": {
+            "stack_cpu_ms_per_success": 9.278295,
+            "stack_and_sdk_cpu_ms_per_success": 10.853413,
+            "rate": 157.66345867156076,
+            "p95_ms": 1283.5743499999999,
+            "p99_ms": 1606.47682,
+            "peak_sum_rss_bytes": 350961664,
+            "peak_cgroup_bytes": 371638272
+          },
+          "control": {
+            "stack_cpu_ms_per_success": 12.3176095,
+            "stack_and_sdk_cpu_ms_per_success": 13.904933999999999,
+            "rate": 88.76192608043138,
+            "p95_ms": 4338.722202,
+            "p99_ms": 5060.0862019999995,
+            "peak_sum_rss_bytes": 359219200,
+            "peak_cgroup_bytes": 343597056
+          }
+        },
+        "3": {
+          "control": {
+            "stack_cpu_ms_per_success": 12.02490925,
+            "stack_and_sdk_cpu_ms_per_success": 13.56582525,
+            "rate": 131.6439276208781,
+            "p95_ms": 1554.930736,
+            "p99_ms": 1686.486372,
+            "peak_sum_rss_bytes": 370343936,
+            "peak_cgroup_bytes": 362561536
+          },
+          "rust": {
+            "stack_cpu_ms_per_success": 9.19869575,
+            "stack_and_sdk_cpu_ms_per_success": 10.74758575,
+            "rate": 156.50792305805552,
+            "p95_ms": 1185.05708,
+            "p99_ms": 1302.779952,
+            "peak_sum_rss_bytes": 348876800,
+            "peak_cgroup_bytes": 367042560
+          }
+        },
+        "4": {
+          "rust": {
+            "stack_cpu_ms_per_success": 9.4006075,
+            "stack_and_sdk_cpu_ms_per_success": 10.972643249999999,
+            "rate": 153.26964896091408,
+            "p95_ms": 1300.456031,
+            "p99_ms": 1443.225905,
+            "peak_sum_rss_bytes": 345997312,
+            "peak_cgroup_bytes": 368287744
+          },
+          "control": {
+            "stack_cpu_ms_per_success": 11.880894,
+            "stack_and_sdk_cpu_ms_per_success": 13.46576275,
+            "rate": 134.0026500108121,
+            "p95_ms": 1466.069156,
+            "p99_ms": 1585.9126890000002,
+            "peak_sum_rss_bytes": 365469696,
+            "peak_cgroup_bytes": 353869824
+          }
+        }
+      },
+      "fractional_changes": [
+        {
+          "stack_cpu_ms_per_success": -0.24335009641530236,
+          "stack_and_sdk_cpu_ms_per_success": -0.2186836143663753,
+          "rate": 0.2266726124332974,
+          "p95_ms": -0.2432941947841133,
+          "p99_ms": -0.32178156873201147,
+          "peak_sum_rss_bytes": -0.020992149277505923,
+          "peak_cgroup_bytes": 0.06359528141322857
+        },
+        {
+          "stack_cpu_ms_per_success": -0.24674548255487394,
+          "stack_and_sdk_cpu_ms_per_success": -0.2194559859111881,
+          "rate": 0.7762509854584998,
+          "p95_ms": -0.7041584387660688,
+          "p99_ms": -0.682519871032031,
+          "peak_sum_rss_bytes": -0.022987457240592923,
+          "peak_cgroup_bytes": 0.08161075745654811
+        },
+        {
+          "stack_cpu_ms_per_success": -0.23502992340669848,
+          "stack_and_sdk_cpu_ms_per_success": -0.20774552583890904,
+          "rate": 0.18887309036223354,
+          "p95_ms": -0.2378714674786646,
+          "p99_ms": -0.22751824525268083,
+          "peak_sum_rss_bytes": -0.05796540435321185,
+          "peak_cgroup_bytes": 0.012359347462605585
+        },
+        {
+          "stack_cpu_ms_per_success": -0.20876261500186777,
+          "stack_and_sdk_cpu_ms_per_success": -0.1851450635427243,
+          "rate": 0.1437807308179908,
+          "p95_ms": -0.11296406061215847,
+          "p99_ms": -0.08997139942803001,
+          "peak_sum_rss_bytes": -0.053280433954228545,
+          "peak_cgroup_bytes": 0.04074357015533492
+        }
+      ],
+      "median_change": {
+        "stack_cpu_ms_per_success": -0.23919000991100042,
+        "stack_and_sdk_cpu_ms_per_success": -0.21321457010264216,
+        "rate": 0.20777285139776547,
+        "p95_ms": -0.24058283113138895,
+        "p99_ms": -0.27464990699234615,
+        "peak_sum_rss_bytes": -0.038133945597410734,
+        "peak_cgroup_bytes": 0.05216942578428174
+      }
+    },
+    "activities": {
+      "pairs": {
+        "1": {
+          "control": {
+            "stack_cpu_ms_per_success": 54.44490833333334,
+            "stack_and_sdk_cpu_ms_per_success": 63.1197225,
+            "rate": 27.969260241608538,
+            "p95_ms": 3603.212628,
+            "p99_ms": 4637.96659,
+            "peak_sum_rss_bytes": 351862784,
+            "peak_cgroup_bytes": 362864640
+          },
+          "rust": {
+            "stack_cpu_ms_per_success": 42.12177833333333,
+            "stack_and_sdk_cpu_ms_per_success": 50.4927875,
+            "rate": 27.804616800093566,
+            "p95_ms": 4874.278307,
+            "p99_ms": 5844.026699000001,
+            "peak_sum_rss_bytes": 335376384,
+            "peak_cgroup_bytes": 368283648
+          }
+        },
+        "2": {
+          "rust": {
+            "stack_cpu_ms_per_success": 42.58136916666667,
+            "stack_and_sdk_cpu_ms_per_success": 51.090491666666665,
+            "rate": 25.54827454912515,
+            "p95_ms": 5774.070071,
+            "p99_ms": 7168.470611,
+            "peak_sum_rss_bytes": 330059776,
+            "peak_cgroup_bytes": 365338624
+          },
+          "control": {
+            "stack_cpu_ms_per_success": 53.989691666666666,
+            "stack_and_sdk_cpu_ms_per_success": 62.364045833333336,
+            "rate": 29.26863294720383,
+            "p95_ms": 3474.029893,
+            "p99_ms": 3885.874273,
+            "peak_sum_rss_bytes": 360415232,
+            "peak_cgroup_bytes": 371929088
+          }
+        },
+        "3": {
+          "control": {
+            "stack_cpu_ms_per_success": 54.11310833333334,
+            "stack_and_sdk_cpu_ms_per_success": 62.7631925,
+            "rate": 28.1639476587402,
+            "p95_ms": 3608.585072,
+            "p99_ms": 4282.266795,
+            "peak_sum_rss_bytes": 346513408,
+            "peak_cgroup_bytes": 356577280
+          },
+          "rust": {
+            "stack_cpu_ms_per_success": 42.814794166666665,
+            "stack_and_sdk_cpu_ms_per_success": 51.404737499999996,
+            "rate": 31.519234783624565,
+            "p95_ms": 3603.3163200000004,
+            "p99_ms": 4678.748267,
+            "peak_sum_rss_bytes": 326205440,
+            "peak_cgroup_bytes": 358092800
+          }
+        },
+        "4": {
+          "rust": {
+            "stack_cpu_ms_per_success": 40.80728333333333,
+            "stack_and_sdk_cpu_ms_per_success": 49.26871666666666,
+            "rate": 34.29790392735989,
+            "p95_ms": 2962.324835,
+            "p99_ms": 3505.453396,
+            "peak_sum_rss_bytes": 336822272,
+            "peak_cgroup_bytes": 371621888
+          },
+          "control": {
+            "stack_cpu_ms_per_success": 54.637229999999995,
+            "stack_and_sdk_cpu_ms_per_success": 63.25084916666666,
+            "rate": 27.149854993805494,
+            "p95_ms": 3468.981407,
+            "p99_ms": 3988.9816570000003,
+            "peak_sum_rss_bytes": 350130176,
+            "peak_cgroup_bytes": 360263680
+          }
+        }
+      },
+      "fractional_changes": [
+        {
+          "stack_cpu_ms_per_success": -0.2263412755615808,
+          "stack_and_sdk_cpu_ms_per_success": -0.20004737821843244,
+          "rate": -0.0058865854903820125,
+          "p95_ms": 0.3527589987675852,
+          "p99_ms": 0.2600407065459265,
+          "peak_sum_rss_bytes": -0.04685462842242505,
+          "peak_cgroup_bytes": 0.014933965458855392
+        },
+        {
+          "stack_cpu_ms_per_success": -0.21130556867105643,
+          "stack_and_sdk_cpu_ms_per_success": -0.18077008981737686,
+          "rate": -0.12711076751653017,
+          "p95_ms": 0.6620668931589992,
+          "p99_ms": 0.8447510411770853,
+          "peak_sum_rss_bytes": -0.08422356577870715,
+          "peak_cgroup_bytes": -0.017719678865235733
+        },
+        {
+          "stack_cpu_ms_per_success": -0.20879070736557526,
+          "stack_and_sdk_cpu_ms_per_success": -0.1809731874298779,
+          "rate": 0.11913412017164826,
+          "p95_ms": -0.0014600603546474078,
+          "p99_ms": 0.09258682164850973,
+          "peak_sum_rss_bytes": -0.058606586444123976,
+          "peak_cgroup_bytes": 0.00425018666360355
+        },
+        {
+          "stack_cpu_ms_per_success": -0.25312312990000896,
+          "stack_and_sdk_cpu_ms_per_success": -0.22105841556619943,
+          "rate": 0.2632812932218347,
+          "p95_ms": -0.14605341238717118,
+          "p99_ms": -0.1212159650199165,
+          "peak_sum_rss_bytes": -0.038008446321404765,
+          "peak_cgroup_bytes": 0.031527485646069
+        }
+      ],
+      "median_change": {
+        "stack_cpu_ms_per_success": -0.2188234221163186,
+        "stack_and_sdk_cpu_ms_per_success": -0.19051028282415516,
+        "rate": 0.056623767340633124,
+        "p95_ms": 0.1756494692064689,
+        "p99_ms": 0.1763137640972181,
+        "peak_sum_rss_bytes": -0.05273060743327451,
+        "peak_cgroup_bytes": 0.009592076061229471
+      }
+    }
+  }
+}

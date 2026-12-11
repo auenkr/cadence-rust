@@ -28,3 +28,32 @@ The retry reached all 8,800 measured training workflows with zero failures and c
 | Growth | 7,472,384 (+16.0%) | 2,799,504 (+19.7%) | | |
 
 [PGO job](https://github.com/auenkr/cadence-rust/actions/runs/48716449261/job/149752057678) · [PGO package and build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48716449261/artifacts/16489565415)
+
+## Decision
+
+**Archive this PGO build.** Stack CPU per success fell in all eight pairs. The ten-activity median p95 and p99 each increased by 17.6%, and the completion rate fell in two pairs. Both package sizes exceeded the experiment's 10% growth ceiling. The candidate did not enter release qualification.
+
+The terminal Actions run concluded **success**. The measurement job completed 32,000 echoes and 9,600 ten-activity workflows with zero failures. It used one four-CPU AMD EPYC 9V74 runner, with services on CPUs 0–1 and the SDK and samplers on CPUs 2–3. All 128 before/after executable readings matched the sealed four-role package hashes. The SDK hash matched training, every cell started a separate disk-backed SQLite database pair, and both databases reported WAL before and after. The bundled SQLite default for WAL synchronous was FULL. The runner mounted ext4 with `nobarrier`, which limits what these performance measurements say about physical power loss. [Terminal run](https://github.com/auenkr/cadence-rust/actions/runs/48716449261) · [Measurement job](https://github.com/auenkr/cadence-rust/actions/runs/48716449261/job/149758933487) · [Raw paired evidence](https://github.com/auenkr/cadence-rust/actions/runs/48716449261/artifacts/16489677953)
+
+| Median paired change, PGO relative to control | Echo | Ten activities |
+| --- | ---: | ---: |
+| Stack CPU per successful workflow | −23.9% | −21.9% |
+| Stack + SDK CPU per successful workflow | −21.3% | −19.1% |
+| Completed workflows/s | +20.8% | +5.7% |
+| Workflow p95 | −24.1% | +17.6% |
+| Workflow p99 | −27.5% | +17.6% |
+| Peak sampled sum of process RSS | −3.8% | −5.3% |
+| Peak sampled aggregate cgroup memory | +5.2% | +1.0% |
+
+| Shape | Pair | Execution order | Stack CPU ms/success, control → PGO | Workflows/s, control → PGO | p95 / p99 ms, control → PGO |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Echo | 1 | Control → PGO | 13.59 → 10.28 | 120.57 → 147.90 | 1930 / 2296 → 1460 / 1557 |
+| Echo | 2 | PGO → control | 12.32 → 9.28 | 88.76 → 157.66 | 4339 / 5060 → 1284 / 1606 |
+| Echo | 3 | Control → PGO | 12.02 → 9.20 | 131.64 → 156.51 | 1555 / 1686 → 1185 / 1303 |
+| Echo | 4 | PGO → control | 11.88 → 9.40 | 134.00 → 153.27 | 1466 / 1586 → 1300 / 1443 |
+| Ten activities | 1 | Control → PGO | 54.44 → 42.12 | 27.97 → 27.80 | 3603 / 4638 → 4874 / 5844 |
+| Ten activities | 2 | PGO → control | 53.99 → 42.58 | 29.27 → 25.55 | 3474 / 3886 → 5774 / 7168 |
+| Ten activities | 3 | Control → PGO | 54.11 → 42.81 | 28.16 → 31.52 | 3609 / 4282 → 3603 / 4679 |
+| Ten activities | 4 | PGO → control | 54.64 → 40.81 | 27.15 → 34.30 | 3469 / 3989 → 2962 / 3505 |
+
+The paired evidence ZIP has registered SHA256 `e506787f3b45eaa5cd63af296cd5779c0ebcca0d8b8b439646087e8ef0318e9d`. The reduced JSON preserves individual pair metrics after the hosted artifact expires. [Pair metrics](compact-llvm-pgo-20261211.json)
