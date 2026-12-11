@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cadence_persistence::history_contract as pc;
 use cadence_persistence::history_sql::{
-    decode_history_node_page_token, encode_history_node_page_token,
+    decode_history_node_page_token, encode_history_node_page_token, HistoryPersistenceError,
+    ShardRow, ShardStore as RowShardStore,
 };
 use cadence_persistence::history_task_sql::{HistoryTaskPage, HistoryTaskQuery};
 use pc::PersistenceError;
@@ -22,6 +23,7 @@ use crate::engine::deps::{
 };
 use crate::engine::runtime::{ActiveClusterManager, HistoryEngine};
 use crate::engine::test_support::nop_engine;
+use crate::shard::ShardStore;
 use crate::shard_context::{
     ClusterInfo, ShardContext, ShardContextError, ShardInfoData, ShardPersistence,
 };
@@ -31,6 +33,7 @@ use crate::wiring::assembly::engine_cache::{
 use crate::wiring::assembly::engine_decision::EngineDecisionHandler;
 use crate::wiring::assembly::engine_start::EngineStartHost;
 use crate::wiring::assembly::engine_state::StateParams;
+use crate::wiring::persistence::shard_events::{SqlShardPersistence, SqlShardStore};
 
 pub const DOMAIN_ID: &str = "d0a1b2c3-0000-4000-8000-000000000001";
 pub const DOMAIN_NAME: &str = "test-domain";
@@ -42,7 +45,7 @@ pub type PersistencePause = (Arc<Notify>, Arc<Notify>);
 
 #[derive(Default)]
 pub struct Inner {
-    shard_lease: Option<ShardInfoData>,
+    shard_row: Option<ShardRow>,
     // Present for the single-shard, lease-fenced test mode.
     queue_index: Option<TaskIndex>,
     pub runs: HashMap<RunKey, pc::WorkflowSnapshot>,
@@ -289,19 +292,23 @@ impl MemExecutions {
         shard_id: i32,
         range_id: i64,
     ) -> Result<(), PersistenceError> {
-        let Some(lease) = &inner.shard_lease else {
+        if inner.queue_index.is_none() {
             return Ok(());
-        };
-        if lease.shard_id != shard_id {
-            return Err(PersistenceError::Internal(format!(
-                "Failed to lock shard with ID {shard_id} that does not exist."
-            )));
         }
-        if lease.range_id != range_id {
+        let row = inner
+            .shard_row
+            .as_ref()
+            .filter(|row| row.shard_id == shard_id)
+            .ok_or_else(|| {
+                PersistenceError::Internal(format!(
+                    "Failed to lock shard with ID {shard_id} that does not exist."
+                ))
+            })?;
+        if row.range_id != range_id {
             return Err(PersistenceError::ShardOwnershipLost {
                 shard_id,
                 expected_range_id: range_id,
-                actual_range_id: lease.range_id,
+                actual_range_id: row.range_id,
             });
         }
         Ok(())
@@ -1176,16 +1183,63 @@ impl ShardPersistence for NoopShardPersistence {
         Ok(())
     }
 }
-impl ShardPersistence for MemExecutions {
-    fn update_shard(
-        &self,
-        info: &ShardInfoData,
-        previous_range: i64,
-    ) -> Result<(), ShardContextError> {
+#[async_trait]
+impl RowShardStore for MemExecutions {
+    async fn create_shard(&self, row: ShardRow) -> Result<(), HistoryPersistenceError> {
         let mut inner = self.inner.lock().unwrap();
-        Self::check_shard_range(&inner, info.shard_id, previous_range)
-            .map_err(|error| ShardContextError::ShardOwnershipLost(error.to_string()))?;
-        inner.shard_lease = Some(info.clone());
+        if row.shard_id != 0 {
+            return Err(HistoryPersistenceError::Internal(format!(
+                "shard {} is outside the single-shard fixture",
+                row.shard_id
+            )));
+        }
+        if inner.shard_row.is_some() {
+            return Err(HistoryPersistenceError::AlreadyExists(format!(
+                "shard {} already exists",
+                row.shard_id
+            )));
+        }
+        inner.shard_row = Some(row);
+        Ok(())
+    }
+
+    async fn get_shard(&self, shard_id: i32) -> Result<ShardRow, HistoryPersistenceError> {
+        self.inner
+            .lock()
+            .unwrap()
+            .shard_row
+            .as_ref()
+            .filter(|row| row.shard_id == shard_id)
+            .cloned()
+            .ok_or_else(|| {
+                HistoryPersistenceError::EntityNotExists(format!("shard {shard_id} does not exist"))
+            })
+    }
+
+    async fn update_shard(
+        &self,
+        row: ShardRow,
+        previous_range_id: i64,
+    ) -> Result<(), HistoryPersistenceError> {
+        let mut inner = self.inner.lock().unwrap();
+        let current = inner
+            .shard_row
+            .as_mut()
+            .filter(|current| current.shard_id == row.shard_id)
+            .ok_or_else(|| {
+                HistoryPersistenceError::Internal(format!(
+                    "shard {} does not exist",
+                    row.shard_id
+                ))
+            })?;
+        if current.range_id != previous_range_id {
+            return Err(HistoryPersistenceError::ShardOwnershipLost {
+                shard_id: row.shard_id,
+                previous_range_id,
+                current_range_id: current.range_id,
+            });
+        }
+        *current = row;
         Ok(())
     }
 }
@@ -1255,14 +1309,7 @@ impl Harness {
 
     pub fn with_shared_shard_lease() -> Self {
         let execs = Arc::new(MemExecutions::default());
-        {
-            let mut inner = execs.inner.lock().unwrap();
-            inner.shard_lease = Some(ShardInfoData {
-                range_id: 1,
-                ..Default::default()
-            });
-            inner.queue_index = Some(TaskIndex::default());
-        }
+        execs.inner.lock().unwrap().queue_index = Some(TaskIndex::default());
         Self::build_engine(
             execs,
             Arc::new(MemHistory::default()),
@@ -1291,10 +1338,17 @@ impl Harness {
     ) -> Self {
         let clock = Arc::new(TestClock(AtomicI64::new(1_700_000_000_000_000_000)));
         let c = clock.clone();
-        let lease = execs.inner.lock().unwrap().shard_lease.clone();
-        let (lease, persistence): (_, Arc<dyn ShardPersistence>) = match lease {
-            Some(lease) => (lease, execs.clone()),
-            None => (
+        let fenced = execs.inner.lock().unwrap().queue_index.is_some();
+        let (lease, persistence): (_, Arc<dyn ShardPersistence>) = if fenced {
+            let store = SqlShardStore::new(execs.clone());
+            if store.get_shard(0).expect("load shard identity").is_none() {
+                store.create_shard(0, owner).expect("create shard row");
+            }
+            let persistence = Arc::new(SqlShardPersistence::new(execs.clone()));
+            let lease = persistence.get_shard(0).expect("decode persisted shard row");
+            (lease, persistence)
+        } else {
+            (
                 ShardInfoData {
                     shard_id: 0,
                     range_id: 1,
@@ -1302,7 +1356,7 @@ impl Harness {
                     ..Default::default()
                 },
                 Arc::new(NoopShardPersistence),
-            ),
+            )
         };
         let shard = ShardContext::acquire(
             lease,
