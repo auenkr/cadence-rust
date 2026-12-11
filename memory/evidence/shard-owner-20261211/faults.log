@@ -1,0 +1,38 @@
+differential mode=initialized route=local appends=6 mutations=6 tasks=9 bytes=53248 duplicate=true
+differential mode=initialized route=matching appends=7 mutations=7 tasks=11 bytes=61440 duplicate=true
+fault mode=initialized case=next-event rejected=true append_reopened=true mutation_before_retry=false
+fault mode=initialized case=stale-owner rejected=true append_reopened=true mutation_before_retry=false
+fault mode=initialized case=current-run rejected=true append_reopened=true mutation_before_retry=false
+fault mode=initialized phase=append case=known-unwritten recovered_append=false recovered_mutation=false
+fault mode=initialized phase=append case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=initialized phase=append case=short-known-unwritten recovered_append=false recovered_mutation=false
+fault mode=initialized phase=append case=short-unknown recovered_append=false recovered_mutation=false
+fault mode=initialized phase=append case=full-unknown recovered_append=true recovered_mutation=false
+fault mode=initialized phase=mutation case=known-unwritten recovered_append=true recovered_mutation=false
+fault mode=initialized phase=mutation case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=initialized phase=mutation case=short-known-unwritten recovered_append=true recovered_mutation=false
+fault mode=initialized phase=mutation case=short-unknown recovered_append=true recovered_mutation=false
+fault mode=initialized phase=mutation case=full-unknown recovered_append=true recovered_mutation=true
+fault mode=initialized signal=SIGKILL checkpoint=after-append recovered_append=true recovered_mutation=false recovered_task_ids=[]
+fault mode=initialized signal=SIGKILL checkpoint=after-mutation recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault mode=initialized signal=SIGKILL checkpoint=before-handoff recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+differential mode=expanding route=local appends=6 mutations=6 tasks=9 bytes=53248 duplicate=true
+differential mode=expanding route=matching appends=7 mutations=7 tasks=11 bytes=61440 duplicate=true
+fault mode=expanding case=next-event rejected=true append_reopened=true mutation_before_retry=false
+fault mode=expanding case=stale-owner rejected=true append_reopened=true mutation_before_retry=false
+fault mode=expanding case=current-run rejected=true append_reopened=true mutation_before_retry=false
+fault mode=expanding phase=append case=known-unwritten recovered_append=false recovered_mutation=false
+fault mode=expanding phase=append case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=expanding phase=append case=short-known-unwritten recovered_append=false recovered_mutation=false
+fault mode=expanding phase=append case=short-unknown recovered_append=false recovered_mutation=false
+fault mode=expanding phase=append case=full-unknown recovered_append=true recovered_mutation=false
+fault mode=expanding phase=mutation case=known-unwritten recovered_append=true recovered_mutation=false
+fault mode=expanding phase=mutation case=short-then-resume recovered_append=true recovered_mutation=true
+fault mode=expanding phase=mutation case=short-known-unwritten recovered_append=true recovered_mutation=false
+fault mode=expanding phase=mutation case=short-unknown recovered_append=true recovered_mutation=false
+fault mode=expanding phase=mutation case=full-unknown recovered_append=true recovered_mutation=true
+fault mode=expanding signal=SIGKILL checkpoint=after-append recovered_append=true recovered_mutation=false recovered_task_ids=[]
+fault mode=expanding signal=SIGKILL checkpoint=after-mutation recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault mode=expanding signal=SIGKILL checkpoint=before-handoff recovered_append=true recovered_mutation=true recovered_task_ids=[35, 36, 37]
+fault case=independent A=acknowledged_before_B_released B=append_only
+fault case=sealed-checksum-corruption reopen=rejected
