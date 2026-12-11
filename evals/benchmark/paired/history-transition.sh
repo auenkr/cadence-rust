@@ -161,6 +161,7 @@ for mode in control profile; do
     jq -e --argjson expected "$requests" '.successful == $expected and .failed == 0 and (.errors | length == 0)' "$cell/sdk.json"
     check_databases > "$cell/db-after.txt"
     cmp "$cell/db-before.txt" "$cell/db-after.txt"
+    taskset -c "$driver_cpus" python3 "$root/evals/benchmark/history-transition/ledger.py"         "$work/cadence.db" "$cell/sdk-samples.json" "$cell/durable-transitions.json"
     test "$(docker inspect --format '{{.State.Running}} {{.State.OOMKilled}} {{.RestartCount}}' "$container")" = "true false 0"
     docker rm -f "$container"
     rm -rf "$work"

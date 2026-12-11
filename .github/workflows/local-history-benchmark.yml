@@ -1,13 +1,18 @@
 name: History transition CPU attribution
 on:
   workflow_dispatch:
+    inputs:
+      mark_classes:
+        description: Add diagnostic poll frames for whole RPC CPU attribution
+        type: boolean
+        default: false
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: history-transition-${{ github.ref }}
+  group: history-transition-${{ github.ref }}-${{ inputs.mark_classes }}
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +34,9 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
+      - name: Add diagnostic frames
+        if: inputs.mark_classes
+        run: python3 evals/benchmark/history-transition/mark.py
       - name: Build the common benchmark binaries
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/history-transition-target
@@ -37,6 +45,7 @@ jobs:
           mkdir -p release build-evidence
           git rev-parse HEAD > build-evidence/head.txt
           git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > build-evidence/source-trees.txt
+          git diff -- rust > build-evidence/diagnostic.patch
           rustc -vV > build-evidence/rustc.txt
           status=0
           cargo build --locked --manifest-path rust/Cargo.toml --release \
