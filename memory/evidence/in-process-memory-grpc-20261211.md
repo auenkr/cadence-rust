@@ -17,8 +17,11 @@ The throughput target of 3,899 durable completions/s allows 0.513 stack CPU-ms p
 | [48696151001](https://github.com/auenkr/cadence-rust/actions/runs/48696151001) | `1123e3f61e9229702b489bbcbc72d0527e7c7e2f` | Debug smoke, 80 full SDK echo completions per arm, and hosted formatting | Passed |
 | [48696719767](https://github.com/auenkr/cadence-rust/actions/runs/48696719767) | `ea28948eadff1c7ec79699755655c09ff45cb0ef` | Hosted workspace formatting after preserving vectored writes on the memory listener | Passed |
 | [48697836811](https://github.com/auenkr/cadence-rust/actions/runs/48697836811) | `843c816dd` | Optimized same-host echo and ten-activity pairs on two runners per workload | In progress |
+| [48698051144](https://github.com/auenkr/cadence-rust/actions/runs/48698051144) | `2f2f2499ad1824f21db45f792601040ab7e271a3` | Fresh-target Matching Clippy followed by Matching tests on release Rust tree `00dba386df9ede7f0a9fa74ad4c73e0d9a399484` | Passed |
 
 The smoke completed 80 SDK echoes in each arm. Across the memory measurement window, Frontend→History advanced by 418 requests, Frontend→Matching by 165, Matching→History by 163, and History→Matching by 163. No TCP client connection from the server PID to either internal listener appeared in either memory snapshot. The control showed segment progress to both internal ports. The live server SHA-256 was `e3a03ff780bccc7ad7b8a4d416b04a9391122cf38aebdcf6eb1ae55bde4db10d`, Worker `92e0d500df8da8caab9599988d2c55197d153033dec40011643a96b2eb319609`, and Go SDK `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970`. The downloaded ZIP matched its published SHA-256 `6145851cddd8de20b2ac502bc007c19e6933a2cdea5e26c600b8aa18a56e2507`. These unoptimized cells establish link use and successful SDK completion. [Smoke archive](https://github.com/auenkr/cadence-rust/actions/runs/48696151001/artifacts/16479894547) · [Retained smoke observations](in-process-memory-grpc-20261211/smoke/)
+
+The focused run used `/home/runner/work/_temp/cargo-target-final` and returned exit zero from Clippy and tests. The test logs show 1,137 passes and 14 ignored. The downloaded ZIP matched SHA-256 `6f326735f681f89cbe8d0abf03c09ed45db611ed29973a4d0bda25e27c7c4d59`. [Matching CI artifact](https://github.com/auenkr/cadence-rust/actions/runs/48698051144/artifacts/16480990476)
 
 
 ```sh
