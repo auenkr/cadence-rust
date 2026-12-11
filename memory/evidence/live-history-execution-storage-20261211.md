@@ -75,3 +75,13 @@ The History ELF SHA-256 was
 and all three peers used the compact ELF SHA-256
 `8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57`.
 [Verified cell results](live-history-execution-storage-20261211.json)
+
+## Final workspace validation
+
+Fresh hosted formatting, uncached workspace Clippy, and workspace tests
+passed at `ce4b7149d847682ee9974d9481587f53e8b4f2a6`. The workspace test
+step reported 4,099 passed, zero failed, and 45 ignored. The separate
+Worker SQL housekeeping test, PostgreSQL pool contention test, and live
+Go/Rust Matching metrics comparison also passed. The Rust difference
+from the benchmark SHA is confined to the test harness imports.
+[Run 48760302983](https://github.com/auenkr/cadence-rust/actions/runs/48760302983) · [Validation logs](https://github.com/auenkr/cadence-rust/actions/runs/48760302983/artifacts/16511553567)
