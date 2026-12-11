@@ -899,7 +899,10 @@ mod continuation_tests {
         )
         .await;
         assert!(started.elapsed() > limit);
-        assert!(result.unwrap().is_ok(), "inline poll wins against the expired timer");
+        assert!(
+            result.unwrap().is_ok(),
+            "inline poll wins against the expired timer"
+        );
     }
 }
 
