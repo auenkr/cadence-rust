@@ -1,8 +1,8 @@
-name: Compact Frontend outbound HTTPS parity
+name: Compact Frontend TLS versions and proxy parity
 
 on:
   push:
-    branches: [t3/compact-native-roots-rustls]
+    branches: [t3/compact-https-proxy]
     paths:
       - .github/workflows/compact-https-parity.yml
       - evals/e2e/gates/run-compact-jwks-parity.py
@@ -51,7 +51,7 @@ jobs:
       - name: Build the pinned SQLite schema tool
         working-directory: go
         run: go build -p 2 -o "$RUNNER_TEMP/cadence-sql-tool" ./cmd/tools/sql
-      - name: Compare trust and hostname validation through real Frontend startup
+      - name: Compare direct and proxied TLS with real Frontend startup
         run: |
           status=0
           python3 evals/e2e/gates/run-compact-jwks-parity.py "$RUNNER_TEMP" out || status=$?
