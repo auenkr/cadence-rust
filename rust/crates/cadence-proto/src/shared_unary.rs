@@ -9,7 +9,7 @@ use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder, ProstCodec};
 use tonic::codegen::{http::uri::PathAndQuery, Body, Bytes, StdError};
 use tonic::{Request, Response, Status};
 
-trait EncodeMessage: Send {
+trait EncodeMessage: Send + Sync {
     fn encode(self: Box<Self>, buf: &mut EncodeBuf<'_>) -> Result<(), Status>;
 }
 
@@ -20,7 +20,7 @@ impl<T: Message + 'static> EncodeMessage for T {
 }
 
 type WireRequest = Box<dyn EncodeMessage>;
-type WireResponse = Box<dyn Any + Send>;
+type WireResponse = Box<dyn Any + Send + Sync>;
 type DecodeMessage = fn(&mut DecodeBuf<'_>) -> Result<Option<WireResponse>, Status>;
 
 struct SharedEncoder;
@@ -105,4 +105,109 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     grpc.unary(request, path, codec).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{
+        meta_api_client::MetaApiClient,
+        meta_api_server::{MetaApi, MetaApiServer},
+        HealthRequest, HealthResponse,
+    };
+    use tokio::net::TcpListener;
+    use tokio_stream::wrappers::TcpListenerStream;
+    use tonic::transport::{Endpoint, Server};
+
+    struct Peer;
+
+    #[tonic::async_trait]
+    impl MetaApi for Peer {
+        async fn health(
+            &self,
+            request: Request<HealthRequest>,
+        ) -> Result<Response<HealthResponse>, Status> {
+            if request.metadata().contains_key("test-error") {
+                return Err(Status::with_details(
+                    tonic::Code::Unavailable,
+                    "peer unavailable",
+                    Bytes::from_static(b"details"),
+                ));
+            }
+            let message = request
+                .metadata()
+                .get("test-message")
+                .ok_or_else(|| Status::invalid_argument("expected request metadata"))?
+                .to_str()
+                .map_err(|_| Status::invalid_argument("invalid request metadata"))?
+                .repeat(32);
+            let mut response = Response::new(HealthResponse { ok: true, message });
+            response
+                .metadata_mut()
+                .insert("test-response", "received".parse().unwrap());
+            Ok(response)
+        }
+    }
+
+    #[tokio::test]
+    async fn generated_shared_transport_matches_standard_unary() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, shutdown) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(
+            Server::builder()
+                .add_service(MetaApiServer::new(Peer))
+                .serve_with_incoming_shutdown(TcpListenerStream::new(listener), async {
+                    let _ = shutdown.await;
+                }),
+        );
+        let channel = Endpoint::from_shared(format!("http://{address}"))
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+
+        let path = PathAndQuery::from_static("/uber.cadence.api.v1.MetaAPI/Health");
+        for (limit, error) in [(1024, false), (8, false), (1024, true)] {
+            let request = || {
+                let mut request = Request::new(HealthRequest {});
+                request
+                    .metadata_mut()
+                    .insert("test-message", "cadence".parse().unwrap());
+                if error {
+                    request
+                        .metadata_mut()
+                        .insert("test-error", "true".parse().unwrap());
+                }
+                request
+            };
+            let mut stock = Grpc::new(channel.clone()).max_decoding_message_size(limit);
+            stock.ready().await.unwrap();
+            let expected: Result<Response<HealthResponse>, _> = stock
+                .unary(request(), path.clone(), ProstCodec::default())
+                .await;
+            let actual = MetaApiClient::new(channel.clone())
+                .max_decoding_message_size(limit)
+                .health(request())
+                .await;
+            if error || limit == 8 {
+                let actual = actual.unwrap_err();
+                let expected = expected.unwrap_err();
+                assert_eq!(actual.code(), expected.code());
+                assert_eq!(actual.message(), expected.message());
+                assert_eq!(actual.details(), expected.details());
+            } else {
+                let actual = actual.unwrap();
+                let expected = expected.unwrap();
+                assert_eq!(actual.get_ref(), expected.get_ref());
+                assert_eq!(
+                    actual.metadata().get("test-response"),
+                    expected.metadata().get("test-response")
+                );
+            }
+        }
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
 }
