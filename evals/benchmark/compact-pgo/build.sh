@@ -15,7 +15,7 @@ sed '/^# Go image: source/,$d' rust/Dockerfile |
   sed '/^    cargo build --locked --release -p cadence-server/s/ --release / --release --target x86_64-unknown-linux-musl /' > "$output/recipe.Dockerfile"
 if [[ "$lane" == pgo-scoped ]]; then
   sed -i '/^ARG PGO_FLAGS=/a ARG PGO_SCOPE_WRAPPER' "$output/recipe.Dockerfile"
-  sed -i '/^    cargo build --locked --release -p cadence-server/i\    export RUSTC_WRAPPER="$PGO_SCOPE_WRAPPER"; \\' "$output/recipe.Dockerfile"
+  sed -i '/^    cargo build --locked --release --target x86_64-unknown-linux-musl -p cadence-server/i\    export RUSTC_WRAPPER="$PGO_SCOPE_WRAPPER"; \\' "$output/recipe.Dockerfile"
 fi
 cat >> "$output/recipe.Dockerfile" <<'DOCKER'
 
