@@ -1,0 +1,61 @@
+name: Frontend CPU budget
+on:
+  push:
+    branches: [t3/frontend-cpu-budget]
+    paths: [.github/workflows/frontend-budget.yml]
+  workflow_dispatch:
+    inputs:
+      preflight:
+        description: Verify the capture and compile the original Go SDK driver only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: frontend-budget-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  budget:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/frontend-budget-target
+      CARGO_BUILD_JOBS: 3
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - run: scripts/go-overlay.sh
+      - name: Verify capture and build original SDK driver
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head.txt
+          lscpu > out/lscpu.txt
+          go version > out/go-version.txt
+          sha256sum rust/crates/cadence-frontend/tests/fixtures/echo-history.json > out/fixture.sha256
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+
+          fixture = json.loads(Path("rust/crates/cadence-frontend/tests/fixtures/echo-history.json").read_text())
+          assert set(fixture) == {"local", "matching"}
+          for route, count in (("local", 6), ("matching", 7)):
+              case = fixture[route]
+              assert len(case["sdk_history"]) == 11
+              assert len(case["nodes"]) == count
+          PY
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/cadence-benchmark" ./benchmark)
+          sha256sum "$RUNNER_TEMP/cadence-benchmark" > out/sdk-reference.sha256
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: frontend-budget
+          path: out/
+          retention-days: 3
