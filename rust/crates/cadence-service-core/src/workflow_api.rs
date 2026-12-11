@@ -771,8 +771,8 @@ pub async fn dispatch_redirected_with_local(
     api: &SharedWorkflowApi,
     method: &str,
     args: &Struct,
-    ctx: CallerContext,
-    local: LocalCall,
+    ctx: &CallerContext,
+    make_local: impl FnOnce() -> LocalCall,
 ) -> Result<Option<ThriftReply>, ThriftDispatchError> {
     let name = method.rsplit("::").next().unwrap_or(method);
     if method.starts_with("AdminService::")
@@ -786,7 +786,10 @@ pub async fn dispatch_redirected_with_local(
     };
     let def = find_method(method).ok_or_else(|| format!("unknown method {method}"))?;
     let request = (codec.decode)(args)?;
-    match api.redirect_with_local(name, &request, &ctx, local).await {
+    match api
+        .redirect_with_local(name, &request, ctx, make_local())
+        .await
+    {
         Ok(RedirectedReply::Forwarded(response)) => Ok(Some(((codec.encode)(response)?, None))),
         Ok(RedirectedReply::Local(reply)) => Ok(Some(reply?)),
         Err(error) => encode_call_error(def, error).map(Some),
