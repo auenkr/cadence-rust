@@ -1,0 +1,10 @@
+run https://github.com/auenkr/cadence-rust/actions/runs/48700173587
+artifact https://github.com/auenkr/cadence-rust/actions/runs/48700173587/artifacts/16482620350
+artifact_sha256 ef34f8c91bd05f5e51252c9f70118a8935906ff5ab14ff65f4fa382214999aed
+head e787268f1196a363326605e6c61b328780916287
+conclusion success
+target /home/runner/work/_temp/cargo-target-final
+clippy.exit 0
+test.exit 0
+worker-sql-queue-test.exit 0
+workspace_tests passed=4094 failed=0 ignored=45

@@ -1,0 +1,32 @@
+extent cell=0 initialized=false
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-0/shard-0 is 4096 (1 block of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..       0:     333434..    333434:      1:             last,eof
+/home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-0/shard-0: 1 extent found
+
+{"cell":0,"initialized":false,"shards":32,"wall_s":12.009768,"recovery_s":0.241848,"workflows":9138,"fallback":713,"records":111082,"tasks":83668,"bytes":455122944,"middle_workflows_per_s":766.333,"user_s":0.215035,"system_s":4.812610,"pair_busy_s":5.480000,"pair_kernel_s":5.170000,"guest_busy_s":10.120000,"guest_kernel_s":9.660000,"completion_buckets":[684, 790, 746, 773, 778, 779, 739, 750, 779, 777, 769, 774]}
+extent cell=1 initialized=true
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-1/shard-0 is 134217728 (32768 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..   32767:   17956864..  17989631:  32768:             last,eof
+/home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-1/shard-0: 1 extent found
+
+{"cell":1,"initialized":true,"shards":32,"wall_s":12.003013,"recovery_s":0.460048,"workflows":19165,"fallback":1495,"records":232970,"tasks":175475,"bytes":954376192,"middle_workflows_per_s":1582.833,"user_s":0.365713,"system_s":3.919347,"pair_busy_s":4.150000,"pair_kernel_s":3.770000,"guest_busy_s":5.950000,"guest_kernel_s":5.480000,"completion_buckets":[1589, 1628, 1593, 1581, 1588, 1591, 1594, 1557, 1586, 1591, 1608, 1659]}
+extent cell=2 initialized=true
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-2/shard-0 is 134217728 (32768 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..   32767:   18612224..  18644991:  32768:             last,eof
+/home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-2/shard-0: 1 extent found
+
+{"cell":2,"initialized":true,"shards":32,"wall_s":12.003246,"recovery_s":0.467272,"workflows":19341,"fallback":1510,"records":235112,"tasks":177089,"bytes":963149824,"middle_workflows_per_s":1610.667,"user_s":0.350651,"system_s":3.899328,"pair_busy_s":3.980000,"pair_kernel_s":3.610000,"guest_busy_s":4.990000,"guest_kernel_s":4.570000,"completion_buckets":[1641, 1603, 1619, 1607, 1614, 1555, 1648, 1628, 1612, 1545, 1602, 1667]}
+extent cell=3 initialized=false
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-3/shard-0 is 4096 (1 block of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..       0:   18753196..  18753196:      1:             last,eof
+/home/runner/work/_temp/shard-owner.zKX1zMuS/bench/cell-3/shard-0: 1 extent found
+
+{"cell":3,"initialized":false,"shards":32,"wall_s":12.039359,"recovery_s":0.367941,"workflows":13829,"fallback":1080,"records":168108,"tasks":126621,"bytes":688701440,"middle_workflows_per_s":1185.167,"user_s":0.275899,"system_s":7.353036,"pair_busy_s":7.860000,"pair_kernel_s":7.520000,"guest_busy_s":13.960000,"guest_kernel_s":13.580000,"completion_buckets":[1484, 1337, 1226, 1196, 1234, 1181, 1237, 1216, 1047, 853, 904, 914]}

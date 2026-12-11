@@ -1532,3 +1532,20 @@ history append and fenced execution receipts. Stage ready tasks from
 the durable mutation and verify that restart sees the original task IDs.
 The synthetic prototype must establish a credible two-CPU storage and
 publication budget before a real SDK integration can be justified.
+
+The initialized shard-owner prototype reached about 1,610 synthetic
+replays/s and 19,600 independently acknowledged records/s. It matched
+the captured batch, execution and task bytes and recovered the original
+task IDs after both post-mutation SIGKILL checkpoints. A stale or rejected
+mutation left its preceding append readable and published no tasks.
+Fresh workspace Clippy and 4,094 tests passed. This remains evaluation
+code. [Prototype evidence and recovery](evidence/shard-owner-20261211.md)
+
+At 32 owners, initialized cells used about 17% of the selected CPU pair.
+More independently active shard owners could expose additional device
+concurrency. Run a same-CPU, same-record and same-durability depth
+sweep before attributing the 19,600-record/s result to the device.
+The projected sum with native History was already 0.470–0.473 CPU-ms
+per replay using process accounting and 0.513–0.542 ms using guest-wide
+busy time. The depth sweep therefore needs both throughput and total
+CPU evidence. It cannot establish live SDK capacity on its own.

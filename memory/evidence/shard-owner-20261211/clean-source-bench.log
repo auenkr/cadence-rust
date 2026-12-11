@@ -1,0 +1,38 @@
+extent cell=0 initialized=false
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-0/shard-0 is 4096 (1 block of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..       0:     344591..    344591:      1:             last,eof
+/home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-0/shard-0: 1 extent found
+
+{"cell":0,"initialized":false,"shards":32,"wall_s":12.011820,"recovery_s":0.248293,"workflows":9230,"fallback":722,"records":112204,"tasks":84514,"bytes":459718656,"middle_workflows_per_s":766.000,"user_s":0.251223,"system_s":4.965283,"pair_busy_s":5.140000,"pair_kernel_s":4.860000,"guest_busy_s":9.660000,"guest_kernel_s":9.300000,"completion_buckets":[748, 757, 793, 759, 784, 753, 754, 793, 753, 776, 748, 812]}
+extent cell=1 initialized=true
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-1/shard-0 is 134217728 (32768 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    2047:   11640832..  11642879:   2048:
+   1:     2048..    4095:   11653120..  11655167:   2048:   11642880:
+   2:     4096..    8191:   11649024..  11653119:   4096:   11655168:
+   3:     8192..   22527:   11661312..  11675647:  14336:   11653120:
+   4:    22528..   24575:   11681792..  11683839:   2048:   11675648:
+   5:    24576..   28671:   11677696..  11681791:   4096:   11683840:
+   6:    28672..   32767:   11685888..  11689983:   4096:   11681792: last,eof
+/home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-1/shard-0: 7 extents found
+
+{"cell":1,"initialized":true,"shards":32,"wall_s":12.003790,"recovery_s":0.465565,"workflows":19326,"fallback":1509,"records":234930,"tasks":176952,"bytes":962404352,"middle_workflows_per_s":1618.000,"user_s":0.378681,"system_s":4.012313,"pair_busy_s":4.070000,"pair_kernel_s":3.700000,"guest_busy_s":5.120000,"guest_kernel_s":4.710000,"completion_buckets":[1589, 1642, 1570, 1682, 1547, 1634, 1613, 1575, 1657, 1632, 1568, 1617]}
+extent cell=2 initialized=true
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-2/shard-0 is 134217728 (32768 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..   32767:   18612224..  18644991:  32768:             last,eof
+/home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-2/shard-0: 1 extent found
+
+{"cell":2,"initialized":true,"shards":32,"wall_s":12.003250,"recovery_s":0.489640,"workflows":19391,"fallback":1515,"records":235722,"tasks":177549,"bytes":965648384,"middle_workflows_per_s":1602.000,"user_s":0.430691,"system_s":3.939660,"pair_busy_s":4.040000,"pair_kernel_s":3.620000,"guest_busy_s":5.360000,"guest_kernel_s":4.870000,"completion_buckets":[1594, 1653, 1642, 1560, 1656, 1543, 1647, 1651, 1555, 1641, 1574, 1675]}
+extent cell=3 initialized=false
+Filesystem type is: ef53
+File size of /home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-3/shard-0 is 4096 (1 block of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..       0:   18224197..  18224197:      1:             last,eof
+/home/runner/work/_temp/shard-owner.TtggAQPd/bench/cell-3/shard-0: 1 extent found
+
+{"cell":3,"initialized":false,"shards":32,"wall_s":12.010690,"recovery_s":0.411110,"workflows":14976,"fallback":1171,"records":182054,"tasks":137126,"bytes":745824256,"middle_workflows_per_s":1321.833,"user_s":0.364064,"system_s":7.941475,"pair_busy_s":8.420000,"pair_kernel_s":8.020000,"guest_busy_s":15.290000,"guest_kernel_s":14.840000,"completion_buckets":[1102, 1280, 1283, 1272, 1322, 1375, 1370, 1375, 1217, 1113, 1114, 1153]}
