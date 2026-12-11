@@ -1,0 +1,48 @@
+{
+  "server_cpus": [
+    0,
+    1
+  ],
+  "driver_cpus": [
+    2,
+    3
+  ],
+  "concurrency": 128,
+  "target_cpu_ms_per_echo": 0.5129520389843549,
+  "durable": false,
+  "peer": "direct",
+  "reference_counts_per_thousand": {
+    "local": 922,
+    "matching": 78,
+    "public_and_peer_calls": 7078
+  },
+  "typed_responses_per_echo": {
+    "PollForDecisionTask": 2,
+    "RespondDecisionTaskCompleted": 2,
+    "GetWorkflowExecutionHistory": 1
+  },
+  "median_cpu_ms_per_echo": {
+    "socket-control": 1.26675,
+    "socket-typed": 1.1059999999999999,
+    "dispatch-control": 1.0125000000000002,
+    "dispatch-typed": 0.8512500000000001
+  },
+  "paired_delta_cpu_ms_per_echo": [
+    {
+      "socket_saved": 0.16149999999999998,
+      "dispatch_saved": 0.15750000000000008
+    },
+    {
+      "socket_saved": 0.15850000000000009,
+      "dispatch_saved": 0.15999999999999992
+    },
+    {
+      "socket_saved": 0.16449999999999987,
+      "dispatch_saved": 0.1655000000000001
+    },
+    {
+      "socket_saved": 0.15799999999999992,
+      "dispatch_saved": 0.15549999999999997
+    }
+  ]
+}

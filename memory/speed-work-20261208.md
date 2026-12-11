@@ -1650,3 +1650,20 @@ the target, separate from the two server CPUs. The cross-host launch
 recipe keeps the common clock, source and binary identities explicit.
 [Qualification harness](../evals/benchmark/sdk-capacity/README.md) ·
 [Go and Rust pacing evidence](evidence/sdk-client-capacity-20261210.md)
+
+The compact LLVM PGO candidate saved stack CPU in all eight durable
+pairs, with median gains of 23.9% for echo and 21.9% for ten activities.
+Echo throughput rose 20.8%. Ten-activity throughput rose 5.7% at the
+median and fell in two pairs, while median p95 and p99 rose 17.6%.
+Installed and archive bytes grew 16.0% and 19.7%. Archive this package
+and test size-aware LLVM profile use with the same training evidence,
+generic ISA and workload. [PGO metrics and hashes](evidence/compact-llvm-pgo-20261211.md)
+
+Typed Frontend replies removed five JSON round-trips per fixture echo
+and reduced public TChannel CPU 12.6% in all matched pairs. The measured
+1.106 CPU-ms per echo still exceeded the 0.513 ms whole-stack budget.
+Both arms matched the 33 wire/error oracles, SDK result and full history,
+and Matching poll cancellation. Keep the seam test-only. Next check
+whether real workflow logic and delivery can be exercised with existing
+in-memory persistence paths to isolate SQL CPU without scripted replies.
+[Typed Frontend replay](evidence/frontend-typed-dispatch-20261211.md)

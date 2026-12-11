@@ -151,5 +151,19 @@ the registered SHA-256
 
 The target-rate launch recipe, global accounting and private client topology
 are described in the [SDK capacity README](../../evals/benchmark/sdk-capacity/README.md).
+
+Master integrated the harness at `7c5a271b6a8fd0560236f65d4b2199697fc1379d`.
+The dedicated hosted harness check passed on Go 1.26.2. Formatting was
+clean, all four Python merger tests passed, and Go vet, the tagged Go
+tests, and both driver builds passed. The existing frozen source,
+module and checksum files matched their earlier Git revisions.
+The frozen driver SHA-256 was
+`673cb993d5ef8929130ab2d3c2682c3810aeb007169e665cfef70dc75f37ce01`.
+The tagged driver SHA-256 was
+`3d9d76f4d991a4b609889a28f3ab7e6b62e89d10d86c7b299081b2f0267dae0a`.
+The downloaded archive SHA-256 matched GitHub's
+`5f26af0101801b631f8c5e7bfba8783772e299b41d732fbf195b06b61dc90078`.
+This run exercised the evaluation harness without starting a server.
+[Hosted check](https://github.com/auenkr/cadence-rust/actions/runs/48715345552) · [Verified artifact](https://github.com/auenkr/cadence-rust/actions/runs/48715345552/artifacts/16488076249)
 A full target qualification still requires a persistence-backed server
 capable of that completion rate and enough separate SDK CPU capacity.
