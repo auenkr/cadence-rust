@@ -11,7 +11,10 @@ before dispatching the benchmark. Its Rust tree
 The snapshot pins the standard benchmark to the SHA-256-verified
 Rust executables from the passing Docker and SDK canary checks.
 
-| Check | Run |
+All nine snapshot workflows and the sealed compact replay concluded
+success. Each snapshot run reported the saved commit SHA.
+
+| Check | Passing run |
 | --- | --- |
 | Fresh workspace formatting, Clippy, and tests | [48796214829](https://github.com/auenkr/cadence-rust/actions/runs/48796214829) |
 | Fixed-arrival SDK evaluation harness | [48796215464](https://github.com/auenkr/cadence-rust/actions/runs/48796215464) |
@@ -35,7 +38,7 @@ with the frozen Rust/MySQL control on two server logical CPUs.
 
 The SDK harness passed its four Python tests, Go vet, tagged Go tests
 and both driver builds. The artifact identified the saved snapshot and
-Go 1.26.2. The frozen driver SHA-256 was
+Go 1.26.2. The harness build's frozen driver SHA-256 was
 `874c3961d6038fc9015d69b2aafe7ace6e03a016e983e9e36e28c06d76bf2e9d`.
 [Harness artifact](https://github.com/auenkr/cadence-rust/actions/runs/48796215464/artifacts/16527832157)
 
@@ -45,6 +48,7 @@ Go 1.26.2. The frozen driver SHA-256 was
 | [History with Go peers](https://github.com/auenkr/cadence-rust/actions/runs/48796311553/artifacts/16529236119) | `a698e530b5ade22491d2812b47bae3ae8fe2a7086ac632c8fe3ef8691e81e0ba` | `8ff7c8cba9b4c6ad9d2171554ed3cce8c1831556d520e7068d066e38fd5fb257` |
 | [Frontend with Go peers](https://github.com/auenkr/cadence-rust/actions/runs/48796311543/artifacts/16528409403) | `bc8c8f612342fdbec671f3a293dff4804f7505b77d8e34df5d85a4745d7cd0ef` | `99c632ad72b54b343d36e6592133f0ca004f1f0985ae812e6513b97eb74460da` |
 | [SQLite SDK and upgrade](https://github.com/auenkr/cadence-rust/actions/runs/48796214876/artifacts/16527883628) | Server `4e2c5d3fd4cfe72c6c8a8f8a5aec9707c92c6cacbd61a7a0b5ecb6dd065435ac`, History `203e4e9eb48d4289c2e19e212a44b48577546c2343b19b081c98be453e3c16b7`, Worker `a829b90988ca39db263727400f10c8745e02eded5ba5b1ccf9b48bb254b2663b` | `2a045740d791630ac1450ed95975140fefb393a5c8a2363c01654df70a1affd1` |
+| [Worker with Go peers](https://github.com/auenkr/cadence-rust/actions/runs/48796311621/artifacts/16537345920) | `c4e3963201deee464d611b3d4384ddda24c1b7bc2e193425182c9cc3ff1e67c4` | `e672e1af91fd732e1bf5f6938153fab8540b9d9beec90b0bf6574a44f9421602` |
 
 Matching passed the MySQL restart and failure-recovery lane with only
 Rust Matching instances. History passed all five SDK recovery phases,
@@ -52,7 +56,9 @@ including SIGKILL, SIGTERM, MySQL restart, socket fallback, and carry.
 Frontend passed all 299 steps, including SDK child workflows, backfill,
 API coverage, and IPv6 gRPC. The SQLite SDK samples passed and the
 original signal-counter workflow advanced after reopening its v0.5.0
-database.
+database. The Go baseline and Rust Worker arms both passed SIGKILL
+recovery. The live Rust Worker matched the built SHA-256 before and
+after restart.
 
 
 Fresh workspace formatting, Clippy, and tests passed using
@@ -70,6 +76,14 @@ standard and advanced Rust artifacts record the same three Rust
 executable digests as the saved-snapshot MySQL benchmark.
 [Standard canary](https://github.com/auenkr/cadence-rust/actions/runs/48796215296/artifacts/16529966868) ·
 [Advanced canary](https://github.com/auenkr/cadence-rust/actions/runs/48796215296/artifacts/16530195070)
+
+
+The MySQL Docker drop-in check passed the SDK samples and mid-run
+restart with Rust Frontend, Matching, and Worker and Go History.
+The packaged Rust executable digests match the standard benchmark
+and the two Rust canary artifacts.
+[Docker drop-in evidence](https://github.com/auenkr/cadence-rust/actions/runs/48796215296/artifacts/16534702413),
+ZIP SHA-256 `ef34d3d7cb53746cdbee17793ba03f94736659b2208bb3d62f7f76d760a4cbbc`.
 
 ## Standard MySQL benchmark
 
