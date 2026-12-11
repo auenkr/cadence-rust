@@ -99,3 +99,35 @@ one-workflow fixture with the pinned SQLite schema.
   [Rust execution blob](../../rust/crates/cadence-persistence/src/sql_execution_store.rs#L279) ·
   [SQLite binding](../../rust/crates/cadence-persistence/src/history_sql_sqlite.rs#L232) ·
   [Native Matching](../../rust/crates/cadence-persistence/src/matching_sqlite_native.rs#L34)
+
+## Independent profile cross-check
+
+The older History A/A release profiles at `00ac9d2e4` provide a scale
+check while the exact-base runs build. Each line's trailing measurement
+weight is counted once per named bucket, ignoring function names inside
+Rust generic arguments. Costs use the cell's total History CPU divided
+by successful workflows. Inclusive buckets overlap. The measurements
+below describe the earlier binary and runners.
+
+| Named scope | Echo CPU-ms/workflow, two cells | Ten activities CPU-ms/workflow, two cells |
+| --- | ---: | ---: |
+| Whole SQL history append | 0.457–0.471 | 2.667–2.765 |
+| SQL execution create/update | 0.809–0.830 | 4.430–4.551 |
+| SQLite step or VM | 1.091–1.130 | 4.817–4.995 |
+| Shard, current-run and generation checks | 0.098–0.103 | 0.564–0.613 |
+| Current-row write | 0.029–0.036 | 0.127–0.161 |
+| Execution-row encoding | 0.040–0.044 | 0.319–0.332 |
+
+Both archives matched GitHub's registered digests. The echo SHA-256 was
+`e1e5d25fbab5feb6e1bc9a6e9ecca4442a5cd754c8617bc29900880c76891360`
+and the activity SHA-256 was
+`0d5b0977487f073c0306a2a385b5574e5c9d42462e2507b6bb4776bed101bbb3`.
+[Echo archive](https://github.com/auenkr/cadence-rust/actions/runs/48614694145/artifacts/16445168764) ·
+[Activity archive](https://github.com/auenkr/cadence-rust/actions/runs/48614694300/artifacts/16446780729) ·
+[Earlier A/A and rejected clone/guard candidates](https://github.com/auenkr/cadence-rust/blob/5d210b85d/memory/evidence/history-state-materialization-20261210.md)
+
+Go's SQLite plugin uses the ncruces driver and Go's SQL connection
+pool. This study uses Rust's bundled native SQLite and compares
+transaction and schema contracts with Go by source. CPU shares apply
+to the Rust engine and its native VFS. [Go SQLite DSN](../../go/common/persistence/sql/sqlplugin/sqlite/dsn.go#L60) ·
+[Rust SQLite pool](../../rust/crates/cadence-persistence/src/history_sql_sqlite.rs#L28)
