@@ -1729,3 +1729,17 @@ throughput of the frozen Rust/MySQL deployment and measured
 44.52 MiB installed and 13.53 MiB compressed.
 [Closeout evidence, hashes, and run conclusions](evidence/performance-closeout-20261211.md) ·
 [Completed Go/Rust benchmark retry](https://github.com/auenkr/cadence-rust/actions/runs/48737041101)
+
+The scoped compact PGO experiment applied the sealed training profile to
+History and persistence, keeping the other crate invocations on the
+control flags. It saved 6.0% median stack CPU per completion on both
+workloads. Median throughput rose 4.4% for echo and 2.1% for ten
+activities. The package grew 3.12% installed and 4.98% compressed, well
+below the tuned whole-build PGO growth, while echo p99 rose 3.9% at the
+median. All 41,600 SDK workflows and 128 live ELF digest checks passed.
+CPU savings fell below the qualification criterion, so the experiment
+is archived on `t3/llvm-pgo-history-scope`. The fastest echo reached
+112.37 workflows/s at 14.64 stack CPU-ms per completion against the
+3,899/s two-CPU target.
+[Report and hashes](evidence/compact-llvm-pgo-history-scope-20261211.md) ·
+[Paired run](https://github.com/auenkr/cadence-rust/actions/runs/48739635026)
