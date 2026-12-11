@@ -841,6 +841,14 @@ impl ProductionBackend {
         request: &serde_json::Value,
     ) -> Result<tk::RespondDecisionTaskCompletedResponse, CadenceError> {
         let complete: tk::RespondDecisionTaskCompletedRequest = typed(request, "completeRequest")?;
+        self.complete_decision(request, &complete).await
+    }
+
+    pub(crate) async fn complete_decision(
+        &self,
+        request: &serde_json::Value,
+        complete: &tk::RespondDecisionTaskCompletedRequest,
+    ) -> Result<tk::RespondDecisionTaskCompletedResponse, CadenceError> {
         let envelope = Struct {
             fields: vec![
                 (10, domain_uuid(request, "domainUUID")?),

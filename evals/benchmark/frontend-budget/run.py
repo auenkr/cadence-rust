@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare JSON and typed Frontend replies over the same inline peers."""
+"""Compare JSON and typed decision completions over the same inline peers."""
 import contextlib
 import json
 import os
@@ -15,8 +15,8 @@ FIXTURE = ROOT / "rust/crates/cadence-frontend/tests/fixtures/echo-history.json"
 COUNT = 20_000
 CONCURRENCY = 128
 EXPECTED = COUNT // 1000 * 7078
-ARMS = [("socket", "control"), ("socket", "typed"),
-        ("dispatch", "control"), ("dispatch", "typed")]
+ARMS = [("socket", "typed"), ("socket", "typed-request"),
+        ("dispatch", "typed"), ("dispatch", "typed-request")]
 
 
 def chosen_cpus():
@@ -144,6 +144,7 @@ def verify_socket(binary, sdk, server, root, clients, peer):
     # Base 23 calls, two empty polls, one returned decision, and a paged
     # history lookup. Continuation pages use the captured persistence cursor.
     assert after["calls"] - before["calls"] == 27, (before, after)
+    assert after["verified_completions"] - before["verified_completions"] == 5, (before, after)
     with child(clients, test_args(binary, "frontend_budget_cancel_poll"), root / "cancel.log",
                FRONTEND_BUDGET_OUT=str(root)) as client:
         for attempt in range(50):
@@ -213,17 +214,17 @@ def main(binary, sdk, root):
     plan = root / "plan.json"
     subprocess.run(pin(clients, *test_args(binary, "frontend_budget_export_plan")), check=True,
                    env=os.environ | {"FRONTEND_BUDGET_PLAN": str(plan)})
-    for handler in ("control", "typed"):
+    for handler in ("typed", "typed-request"):
         verification = root / f"verify-{handler}"
         verification.mkdir()
         with child(servers, test_args(binary, "frontend_budget_server"),
                    verification / "server.log", FRONTEND_BUDGET_PEER="direct",
-                   FRONTEND_BUDGET_HANDLER=handler) as process:
+                   FRONTEND_BUDGET_HANDLER=handler, FRONTEND_BUDGET_VERIFY_COMPLETION="1") as process:
             wait_for(lambda: bind_ready(17933), process, seconds=30)
             verify_socket(binary, sdk, process, verification, clients, "direct")
     for name in ("wire.json", "sdk-history.json"):
-        lhs = json.loads((root / "verify-control" / name).read_text())
-        rhs = json.loads((root / "verify-typed" / name).read_text())
+        lhs = json.loads((root / "verify-typed" / name).read_text())
+        rhs = json.loads((root / "verify-typed-request" / name).read_text())
         if name == "wire.json":
             assert len(lhs) == len(rhs), (lhs, rhs)
             for left, right in zip(lhs, rhs):
@@ -248,18 +249,19 @@ def main(binary, sdk, root):
     }
     deltas = []
     for repeat in range(4):
-        socket_control, socket_typed, dispatch_control, dispatch_typed = [
+        socket_control, socket_request, dispatch_control, dispatch_request = [
             next(r["cpu_ms_per_echo"] for r in cells if (r["repeat"], r["ingress"], r["handler"])
                  == (repeat, ingress, handler))
             for ingress, handler in ARMS
         ]
-        deltas.append({"socket_saved": socket_control - socket_typed,
-                       "dispatch_saved": dispatch_control - dispatch_typed})
+        deltas.append({"socket_saved": socket_control - socket_request,
+                       "dispatch_saved": dispatch_control - dispatch_request})
     (root / "summary.json").write_text(json.dumps({
         "server_cpus": servers, "driver_cpus": clients, "concurrency": CONCURRENCY,
         "target_cpu_ms_per_echo": 2000 / 3899, "durable": False,
         "peer": "direct",
         "reference_counts_per_thousand": {"local": 922, "matching": 78, "public_and_peer_calls": 7078},
+        "typed_completion_requests_per_echo": 2,
         "typed_responses_per_echo": {
             "PollForDecisionTask": 2, "RespondDecisionTaskCompleted": 2, "GetWorkflowExecutionHistory": 1,
         },

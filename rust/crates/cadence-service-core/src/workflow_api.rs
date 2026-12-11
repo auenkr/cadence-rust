@@ -258,6 +258,20 @@ pub trait WorkflowApi: Send + Sync + std::fmt::Debug {
         })
     }
 
+    #[cfg(feature = "frontend-dispatch-fixture")]
+    fn fixture_uses_typed_completion(&self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "frontend-dispatch-fixture")]
+    fn fixture_thrift_completion(
+        &self,
+        _request: cadence_api::tasks::RespondDecisionTaskCompletedRequest,
+        _ctx: CallerContext,
+    ) -> FixtureThriftFuture<'_> {
+        unreachable!("typed completion is available only in the Frontend fixture")
+    }
+
     /// Go's inner `WorkflowHandler` call used for nested operations (schedule
     /// scheduler-workflow start/signal/query/visibility reads, DeleteDomain
     /// execution check): skips the outer authorization, redirection, rate
@@ -392,14 +406,15 @@ fn client_decode_void(_: &Struct) -> Result<serde_json::Value, String> {
     Ok(serde_json::Value::Null)
 }
 
-fn decode_req<T: FromThrift + Serialize>(args: &Struct) -> Result<serde_json::Value, String> {
+fn decode_thrift_request<T: FromThrift>(args: &Struct) -> Result<T, String> {
     match args.get(1) {
-        Some(Value::Struct(s)) => {
-            let typed = T::from_thrift(s).map_err(|e| e.to_string())?;
-            serde_json::to_value(typed).map_err(|e| e.to_string())
-        }
+        Some(Value::Struct(s)) => T::from_thrift(s).map_err(|e| e.to_string()),
         _ => Err("missing args field 1".to_string()),
     }
+}
+
+fn decode_req<T: FromThrift + Serialize>(args: &Struct) -> Result<serde_json::Value, String> {
+    serde_json::to_value(decode_thrift_request::<T>(args)?).map_err(|e| e.to_string())
 }
 
 fn decode_none(_: &Struct) -> Result<serde_json::Value, String> {
@@ -845,15 +860,22 @@ pub async fn dispatch_thrift(
         return Ok(None);
     };
     let def = find_method(method).ok_or_else(|| format!("unknown method {method}"))?;
-    let request = (codec.decode)(args)?;
     #[cfg(feature = "frontend-dispatch-fixture")]
     if !redirected && api.fixture_uses_typed_reply(method, &ctx) {
-        return match api.fixture_thrift_response(method, request, ctx).await {
+        let result = if method == "RespondDecisionTaskCompleted" && api.fixture_uses_typed_completion() {
+            api.fixture_thrift_completion(decode_thrift_request(args)?, ctx)
+                .await
+        } else {
+            api.fixture_thrift_response(method, (codec.decode)(args)?, ctx)
+                .await
+        };
+        return match result {
             Ok(FixtureReply::Typed(response)) => Ok(Some((thrift_success(&*response), None))),
             Ok(FixtureReply::Json(response)) => Ok(Some(((codec.encode)(response)?, None))),
             Err(error) => encode_call_error(def, error).map(Some),
         };
     }
+    let request = (codec.decode)(args)?;
     let result = if redirected {
         match api.redirect(name, &request, &ctx).await {
             Ok(None) => return Ok(None),

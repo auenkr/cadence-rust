@@ -803,7 +803,12 @@ impl WorkflowBackend for ProductionBackend {
             let response: Box<dyn ToThrift + Send> = match operation {
                 Op::PollForDecisionTask => Box::new(self.poll_decision_typed(&request).await?),
                 Op::RespondDecisionTaskCompleted => {
-                    Box::new(self.respond_decision_completed_typed(&request).await?)
+                    match FIXTURE_COMPLETION.try_with(std::sync::Arc::clone) {
+                        Ok(completion) => {
+                            Box::new(self.complete_decision(&request, &completion).await?)
+                        }
+                        Err(_) => Box::new(self.respond_decision_completed_typed(&request).await?),
+                    }
                 }
                 Op::GetWorkflowExecutionHistory => {
                     Box::new(self.get_workflow_execution_history_typed(request).await?)
@@ -967,6 +972,11 @@ impl HandlerApi {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static FIXTURE_COMPLETION: std::sync::Arc<tk::RespondDecisionTaskCompletedRequest>;
+}
+
 impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
     fn cancel_outstanding_polls(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async {
@@ -1097,6 +1107,41 @@ impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
                     WorkflowReply::Thrift(value) => FixtureReply::Typed(value),
                 })
         })
+    }
+
+    #[cfg(test)]
+    fn fixture_uses_typed_completion(&self) -> bool {
+        crate::frontend_budget::uses_typed_completion()
+    }
+
+    #[cfg(test)]
+    fn fixture_thrift_completion(
+        &self,
+        request: tk::RespondDecisionTaskCompletedRequest,
+        ctx: cadence_service_core::workflow_api::CallerContext,
+    ) -> cadence_service_core::workflow_api::FixtureThriftFuture<'_> {
+        // The local fixture runs the normal admission wrappers. Only these
+        // fields are read by policy for decision completion.
+        let mut policy = serde_json::Map::new();
+        if !request.task_token.is_empty() {
+            policy.insert(
+                "taskToken".into(),
+                cadence_api::b64::encode_bytes(&request.task_token).into(),
+            );
+        }
+        if !request.identity.is_empty() {
+            policy.insert("identity".into(), request.identity.clone().into());
+        }
+        if !request.decisions.is_empty() {
+            policy.insert(
+                "decisions".into(),
+                serde_json::Value::Array(vec![serde_json::Value::Null; request.decisions.len()]),
+            );
+        }
+        Box::pin(FIXTURE_COMPLETION.scope(
+            std::sync::Arc::new(request),
+            self.fixture_thrift_response("RespondDecisionTaskCompleted", policy.into(), ctx),
+        ))
     }
 
     fn redirect<'a>(

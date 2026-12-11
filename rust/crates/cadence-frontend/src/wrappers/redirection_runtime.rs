@@ -890,6 +890,10 @@ impl<B: WorkflowBackend> WorkflowBackend for ForwardingBackend<B> {
             .as_deref()
             .is_some_and(|cluster| cluster != self.current_cluster)
         {
+            assert!(
+                crate::workflow_backend::FIXTURE_COMPLETION.try_with(|_| ()).is_err(),
+                "typed completion fixture requires local routing"
+            );
             return Box::pin(async move {
                 self.invoke_on_cluster(operation, request, target_cluster)
                     .await
@@ -908,6 +912,11 @@ impl<B: WorkflowBackend> WorkflowBackend for ForwardingBackend<B> {
         let cluster = target_cluster
             .filter(|c| *c != self.current_cluster)?
             .to_owned();
+        #[cfg(test)]
+        assert!(
+            crate::workflow_backend::FIXTURE_COMPLETION.try_with(|_| ()).is_err(),
+            "typed completion fixture requires local routing"
+        );
         let request = request.clone();
         Some(Box::pin(async move {
             let client = self.remotes.get(&cluster)?;
