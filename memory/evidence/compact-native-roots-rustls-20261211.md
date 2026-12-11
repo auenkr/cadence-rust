@@ -59,3 +59,32 @@ handshake combinations. The SQLite SDK smoke and benchmark exercise
 workflow behavior and the native role launch and recovery path. They
 do not qualify all outbound HTTPS consumers, OAuth deployments,
 archival endpoints, or configured proxies for a release.
+
+## Durable SDK performance
+
+The paired run passed all 60,000 measured workflows. Each shape used
+four reverse-order pairs on its own hosted runner, with both packages
+run on the same runner within each pair. The unchanged TChannel Go
+SDK used two separate CPUs. The four Rust roles shared two logical
+CPUs with fresh file-backed SQLite databases per cell. All 64 role
+container image IDs matched the images assembled from the hash-checked
+archives. The standalone recovery run checked live executable bytes.
+
+| Median paired change | Echo | Ten activities |
+| --- | ---: | ---: |
+| Full throughput | −0.58% | +4.24% |
+| Middle-half throughput | −0.56% | +2.48% |
+| Server CPU per completion | +0.75% | −4.63% |
+| p99 latency | +0.83% | +1.00% |
+| Sampled peak stack memory | −1.13% | −0.53% |
+
+Echo full throughput ranged from −3.25% to +5.33% across the four
+pairs. One echo p99 was 49.75% higher. Ten-activity throughput fell
+4.22% in one pair. The best candidate echo cell reached **140.12/s**
+on its AMD EPYC 9V74 runner. The ten-activity pairs ran on an AMD EPYC
+9V45 runner. The durable throughput target is 3,899/s.
+
+[Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48750196050/artifacts/16504570910) ·
+[Activities artifact](https://github.com/auenkr/cadence-rust/actions/runs/48750196050/artifacts/16503562036) ·
+[Echo cells](compact-native-roots-rustls-20261211/echo.json) ·
+[Activity cells](compact-native-roots-rustls-20261211/activities.json)
