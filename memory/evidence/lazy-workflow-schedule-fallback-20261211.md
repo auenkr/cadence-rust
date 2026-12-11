@@ -1,0 +1,28 @@
+# Lazy callback construction for Schedule redirection
+
+In the shared Thrift Workflow dispatch, the optional local Schedule
+callback used to be allocated before checking whether the request was
+for an applicable Schedule method. Its closure cloned the decoded
+Thrift body, caller headers, method, and application state. This ran
+on the frozen echo workload's ordinary public calls, even though these
+calls never use the Schedule callback.
+
+The dispatcher now passes a factory and borrows the caller context for
+the Schedule check. The factory runs only after a Schedule method has
+passed the existing selection checks and its request has decoded. The
+local callback owns the same data as before and still runs inside the
+redirection policy. Ordinary Workflow RPCs skip the extra callback and
+the accompanying clones. The shared public dispatcher still supplies
+the original headers and deadline to the selected handler.
+
+The old code constructs a Schedule callback once for each Workflow hook
+dispatch. The frozen SDK census averages 7.078 public calls per echo.
+At 3,899 echoes/s this would construct about 27,597 unused callbacks/s
+for that request mix. This is a source-based work count. CPU, package
+size and sustainable throughput have not been measured for this change.
+[SDK route census](https://github.com/auenkr/cadence-rust/blob/34a313911/memory/evidence/local-activity-dispatch-20261211.md)
+
+[Initial CI](https://github.com/auenkr/cadence-rust/actions/runs/48785423038)
+at `7583aa6757b63cb061eafd9ce958aff226308159` stopped at formatting.
+[Fresh service-core validation](https://github.com/auenkr/cadence-rust/actions/runs/48785581602)
+was dispatched at `83df40407` after applying the hosted rustfmt diff.
