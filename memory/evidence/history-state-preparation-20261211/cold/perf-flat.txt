@@ -1,0 +1,183 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 29K of event 'cpu-clock:u'
+# Event count (approx.): 29292877845
+#
+# Overhead  Command          Shared Object                     Symbol
+# ........  ...............  ................................  .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+     5.07%  wiring::assembl  libc.so.6                         [.] malloc
+     4.20%  wiring::assembl  libc.so.6                         [.] cfree
+     2.19%  wiring::assembl  libc.so.6                         [.] realloc
+     2.18%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba7cc
+     2.16%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba7b9
+     2.06%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc386
+     1.68%  wiring::assembl  libc.so.6                         [.] 0x00000000000bc14c
+     1.65%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::HistoryEvent as core::clone::Clone>::clone
+     1.59%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::write_value
+     1.58%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc38d
+     1.52%  wiring::assembl  libc.so.6                         [.] 0x00000000000bc168
+     1.49%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc39b
+     1.40%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc394
+     1.11%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb2f4
+     0.98%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_common::go_string::GoString>::go_json_string
+     0.98%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::config_collection::InMemoryClient as cadence_history::config_collection::DynamicClient>::get_value
+     0.85%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::str::converts::from_utf8
+     0.84%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+     0.83%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_persistence::sqlblobs::Encoding>::encode
+     0.78%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::HistoryEvent as cadence_thrift::value::FromThrift>::from_thrift
+     0.76%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::read_struct
+     0.74%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc193
+     0.72%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc180
+     0.68%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+     0.67%  wiring::assembl  libc.so.6                         [.] 0x00000000000b9283
+     0.65%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState>::close_transaction
+     0.62%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3bd
+     0.60%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb4c9
+     0.60%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3af
+     0.57%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc184
+     0.55%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::real_engine_harness::TestDomains as cadence_history::engine::deps::DomainCache>::get_domain_by_id
+     0.50%  wiring::assembl  [vdso]                            [.] 0x0000000000000a09
+     0.46%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb2e4
+     0.45%  wiring::assembl  libc.so.6                         [.] 0x00000000000bac85
+     0.43%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::HistoryEvent as cadence_thrift::value::ToThrift>::to_thrift
+     0.43%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionCache>::entry
+     0.41%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::read_struct
+     0.41%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::ptr::drop_glue::<cadence_api::service_types::HistoryEvent>
+     0.40%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba595
+     0.38%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::write_update::{closure#0}
+     0.38%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_decision::EngineDecisionHandler>::completed_run::{closure#0}
+     0.38%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3b6
+     0.38%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::raw_vec::RawVecInner>::finish_grow
+     0.36%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_persistence::history_contract::WorkflowExecutionInfo as core::clone::Clone>::clone
+     0.34%  wiring::assembl  libc.so.6                         [.] syscall
+     0.34%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] uuid::parser::decode_hex32
+     0.33%  tokio-rt-worker  libc.so.6                         [.] syscall
+     0.33%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::load_state::{closure#0}
+     0.32%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3a8
+     0.30%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::config_collection::Collection>::prop_domain::<i64, i64>::{closure#0}
+     0.30%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::ptr::drop_glue::<(i16, cadence_thrift::value::Value)>
+     0.29%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::WorkflowExecutionStartedEventAttributes as cadence_thrift::value::FromThrift>::from_thrift
+     0.29%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_decision::EngineDecisionHandler as cadence_history::engine::runtime::DecisionHandler>::handle_decision_task_started::{closure#0}
+     0.28%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3a2
+     0.28%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::persistence::engine_ndc::SqlHistoryManager>::append_history_nodes::{closure#0}
+     0.28%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_history::wiring::assembly::history_replay::run_worker::{closure#1}
+     0.26%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc21b
+     0.26%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::read_value
+     0.26%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::ptr::drop_glue::<cadence_thrift::value::Value>
+     0.26%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb2ee
+     0.25%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::ptr::drop_glue::<(i16, cadence_thrift::value::Value)>
+     0.25%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_persistence::sqlblobs::transfer_task_to_struct
+     0.25%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::real_engine_harness::MemHistory as cadence_persistence::history_contract::GoHistoryV2Store>::append_history_nodes::{closure#0}
+     0.25%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] alloc::fmt::format::format_inner
+     0.24%  tokio-rt-worker  libc.so.6                         [.] malloc
+     0.24%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState>::start_event_with
+     0.24%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_persistence::sqlblobs::sql_workflow_execution_info_to_struct
+     0.23%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <&mut serde_json::de::Deserializer<serde_json::read::SliceRead> as serde_core::de::Deserializer>::deserialize_struct::<<cadence_api::tasktoken::TaskToken as serde_core::de::Deserialize>::deserialize::__Visitor>
+     0.23%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc287
+     0.23%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState as cadence_history::engine::deps_ms::MutableState>::get_execution_info
+     0.23%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState>::from_snapshot
+     0.23%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <serde_json::read::SliceRead as serde_json::read::Read>::parse_str
+     0.23%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb300
+     0.22%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState>::finish_transaction
+     0.21%  wiring::assembl  libc.so.6                         [.] 0x00000000001b2b65
+     0.20%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::collections::btree::map::IntoIter<alloc::string::String, core::option::Option<cadence_history::wiring::assembly::mutable_state_json::ReplicationInfo>>>::dying_next
+     0.20%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_api::service_types::WorkflowExecutionStartedEventAttributes as core::clone::Clone>::clone
+     0.20%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_history::wiring::assembly::engine_start::snapshot_of
+     0.19%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+     0.19%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3c4
+     0.18%  wiring::assembl  libc.so.6                         [.] 0x00000000000b92d7
+     0.18%  wiring::assembl  libc.so.6                         [.] 0x00000000001b2b5e
+     0.18%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc42b
+     0.18%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::read_value
+     0.18%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_thrift::value::Fields>::sstr
+     0.18%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&(alloc::string::String, alloc::string::String, alloc::string::String)>
+     0.18%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba5eb
+     0.18%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc43f
+     0.17%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::prepare_update::{closure#0}
+     0.17%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::real_engine_harness::MemExecutions as cadence_persistence::history_contract::GoExecutionStore>::update_workflow_execution::{closure#0}
+     0.17%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc34e
+     0.17%  tokio-rt-worker  libc.so.6                         [.] 0x00000000001bc386
+     0.17%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <serde_json::read::SliceRead>::skip_to_escape
+     0.17%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba51b
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::raw_vec::RawVec<(i16, cadence_thrift::value::Value)>>::grow_one
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::shard_context::ShardContext>::allocate_transfer_ids
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_persistence::history_contract::WorkflowExecutionInfo as core::clone::Clone>::clone
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_thrift::value::write_struct
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] uuid::parser::try_parse
+     0.16%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::vec::Vec<cadence_api::tasks::Decision> as core::clone::Clone>::clone
+     0.16%  wiring::assembl  libc.so.6                         [.] 0x00000000000bab20
+     0.16%  wiring::assembl  libc.so.6                         [.] 0x00000000000bab3f
+     0.15%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] cadence_persistence::history_reader::read_history_branch
+     0.15%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::collections::btree::map::IntoIter<i64, alloc::collections::btree::set_val::SetValZST>>::dying_next
+     0.15%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::shard_context::ShardContext>::allocate_timer_ids
+     0.15%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::write_update::{closure#0}
+     0.15%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::Inner>::flush_buffered
+     0.15%  wiring::assembl  libc.so.6                         [.] 0x00000000001b2b44
+     0.15%  wiring::assembl  libc.so.6                         [.] 0x00000000000b9271
+     0.14%  wiring::assembl  libc.so.6                         [.] 0x00000000000bc110
+     0.14%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc29d
+     0.14%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc326
+     0.14%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba555
+     0.13%  tokio-rt-worker  libc.so.6                         [.] 0x00000000001bc38d
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::string::String> as core::ops::drop::Drop>::drop
+     0.13%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba264
+     0.13%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba4fd
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <alloc::vec::Vec<cadence_persistence::history_contract::TransferTask> as core::clone::Clone>::clone
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::decision::task_handler::TaskHandler<cadence_history::wiring::assembly::engine_decision_ops::EngineOps>>::handle_decisions
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::engine::runtime::HistoryEngine>::start_workflow_execution::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionCache>::get_or_create::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <tokio::sync::batch_semaphore::Semaphore>::add_permits_locked
+     0.13%  wiring::assembl  libc.so.6                         [.] clock_gettime
+     0.13%  wiring::assembl  libc.so.6                         [.] 0x00000000000b9291
+     0.13%  wiring::assembl  libc.so.6                         [.] 0x00000000000bc111
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::engine::runtime::HistoryEngine>::start_workflow_helper_locked::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineWorkflowUpdater as cadence_history::engine::runtime::WorkflowUpdater>::update::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_decision::EngineDecisionHandler as cadence_history::engine::runtime::DecisionHandler>::handle_decision_task_completed::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_decision_ops::EngineOps as cadence_history::decision::task_handler::Operations>::schedule_activity
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::history_replay::Echo>::apply_decisions::{closure#0}
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <core::iter::adapters::copied::Copied<alloc::collections::btree::set::Iter<i64>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<i64, <alloc::vec::Vec<i64>>::extend_trusted<core::iter::adapters::copied::Copied<alloc::collections::btree::set::Iter<i64>>>::{closure#0}>::{closure#0}>
+     0.13%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_persistence::sqlblobs::timer_task_to_struct
+     0.13%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3de
+     0.12%  tokio-rt-worker  libc.so.6                         [.] 0x00000000000bc168
+     0.12%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::ExecutionLease>::release
+     0.12%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba8dd
+     0.12%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::Inner>::add_binary_checksum_if_not_exists
+     0.12%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba4f0
+     0.12%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc432
+     0.12%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] <cadence_thrift::value::Struct>::opt_string
+     0.12%  wiring::assembl  libc.so.6                         [.] 0x00000000000baa94
+     0.12%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc3d0
+     0.11%  tokio-rt-worker  cadence_history-4c9e317c1d4644ec  [.] <parking_lot::condvar::Condvar>::wait_until_internal
+     0.11%  tokio-rt-worker  libc.so.6                         [.] 0x00000000001bc39b
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_start::EngineStartHost as cadence_history::engine::start_workflow_execution::WorkflowStartHost>::create_workflow_execution::{closure#0}
+     0.11%  wiring::assembl  libc.so.6                         [.] 0x00000000001bc439
+     0.11%  tokio-rt-worker  libc.so.6                         [.] cfree
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::real_engine_harness::Harness>::build_with_config::<cadence_history::wiring::assembly::real_engine_tests::queued_semaphore_grant_updates_the_hold_once_after_cache_reload::{closure#0}::{closure#0}, cadence_history::wiring::assembly::real_engine_tests::queued_semaphore_grant_updates_the_hold_once_after_cache_reload::{closure#0}::{closure#1}>::{closure#0}
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_history::wiring::assembly::engine_cache::notify_tasks_via::{closure#0}
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::ptr::drop_glue::<cadence_persistence::history_contract::WorkflowMutation>
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] core::slice::sort::stable::drift::sort::<&(i16, cadence_thrift::value::Value), <[&(i16, cadence_thrift::value::Value)]>::sort_by_key<i16, <cadence_persistence::sqlblobs::Encoding>::encode::{closure#0}>::{closure#0}>
+     0.11%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba98c
+     0.11%  wiring::assembl  libc.so.6                         [.] 0x00000000000bb313
+     0.11%  wiring::assembl  [vdso]                            [.] 0x0000000000000ab4
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_state::EngineMutableState>::new_for_start
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <tokio::runtime::blocking::pool::Spawner>::spawn_task
+     0.11%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] cadence_history::wiring::assembly::engine_cache::notify_tasks_via
+     0.11%  wiring::assembl  libc.so.6                         [.] 0x00000000000b92b2
+     0.11%  wiring::assembl  libc.so.6                         [.] 0x00000000001b2b40
+     0.10%  tokio-rt-worker  libc.so.6                         [.] 0x00000000000bc14c
+     0.10%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::persist::{closure#0}
+     0.10%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <cadence_history::wiring::assembly::real_engine_harness::MemExecutions as cadence_persistence::history_contract::GoExecutionStore>::create_workflow_execution::{closure#0}
+     0.10%  wiring::assembl  cadence_history-4c9e317c1d4644ec  [.] <hashbrown::map::HashMap<(alloc::string::String, alloc::string::String, alloc::string::String), cadence_persistence::history_contract::WorkflowSnapshot, std::hash::random::RandomState>>::get_mut::<(alloc::string::String, alloc::string::String, alloc::string::String)>
+     0.10%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba5a0
+     0.10%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba8b7
+     0.10%  wiring::assembl  libc.so.6                         [.] 0x00000000000ba977
+     0.10%  wiring::assembl  libc.so.6                         [.] 0x00000000000bac6f
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

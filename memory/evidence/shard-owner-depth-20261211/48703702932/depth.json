@@ -1,0 +1,1955 @@
+{
+  "target_sdk_workflows_per_s": 3899,
+  "target_records_per_s": 47396.244,
+  "all_server_cpu_ms_per_workflow": 0.5129520389843549,
+  "native_history_cpu_ms_per_workflow": 0.246,
+  "cells": [
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 38850560,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000019,
+      "drain_s": 0.006847,
+      "recovery_s": 0.491124,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19459,
+        19466,
+        19458,
+        19879,
+        19046,
+        19828,
+        19072,
+        19487,
+        19697,
+        19224
+      ],
+      "workflow_buckets": [
+        1599,
+        1603,
+        1601,
+        1633,
+        1566,
+        1632,
+        1567,
+        1606,
+        1622,
+        1579
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 68.441,
+      "latency_samples": 16008,
+      "recovered_workflows": 24473,
+      "recovered_records": 297498,
+      "recovered_tasks": 224079,
+      "recovered_fallback": 1911,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.301845,
+      "system_s": 2.358703,
+      "pair_busy_s": 2.8,
+      "pair_kernel_s": 2.47,
+      "guest_busy_s": 2.99,
+      "guest_kernel_s": 2.59,
+      "block_start": [
+        21547,
+        12999,
+        1946950,
+        13213,
+        138659,
+        20843,
+        16675419,
+        3279921,
+        0,
+        47035,
+        3293186,
+        343,
+        0,
+        380008,
+        47,
+        23,
+        3
+      ],
+      "block_end": [
+        21547,
+        12999,
+        1946950,
+        13213,
+        334078,
+        20843,
+        18616667,
+        3586842,
+        0,
+        55785,
+        3600107,
+        345,
+        0,
+        380024,
+        47,
+        23,
+        3
+      ],
+      "name": "depth-00-032",
+      "durable_records_per_s": 19461.6,
+      "replays_per_s": 1600.8,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19541.862870460547,
+        "discard_iops": 0.199999620000722,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 99391708.75575337,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.5705791146203798,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 30.6920416851208,
+        "busy_percent": 87.49983375031587,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40256,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.16620083364370347,
+          "remaining_cpu_ms_per_workflow": 0.10075120534065146,
+          "remaining_cores_at_target": 0.3928289496232001,
+          "remaining_cpu_ms_native_range": [
+            0.054751205340651476,
+            0.10275120534065146
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.1749122113949343,
+          "remaining_cpu_ms_per_workflow": 0.09203982758942064,
+          "remaining_cores_at_target": 0.35886328777115106,
+          "remaining_cpu_ms_native_range": [
+            0.04603982758942066,
+            0.09403982758942064
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.1867812543110191,
+          "remaining_cpu_ms_per_workflow": 0.08017078467333583,
+          "remaining_cores_at_target": 0.3125858894413364,
+          "remaining_cpu_ms_native_range": [
+            0.03417078467333584,
+            0.08217078467333583
+          ]
+        }
+      }
+    },
+    {
+      "shards": 64,
+      "clients": 64,
+      "capacity_per_file": 100663296,
+      "max_file_end": 20033536,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000023,
+      "drain_s": 0.01909,
+      "recovery_s": 0.431461,
+      "active_owners": [
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64
+      ],
+      "record_buckets": [
+        19464,
+        19463,
+        19455,
+        19467,
+        19083,
+        19784,
+        19453,
+        19464,
+        19461,
+        19461
+      ],
+      "workflow_buckets": [
+        1606,
+        1597,
+        1600,
+        1600,
+        1574,
+        1626,
+        1601,
+        1601,
+        1601,
+        1597
+      ],
+      "avg_inflight_workflows": 64.0,
+      "workflow_p99_ms": 86.293,
+      "latency_samples": 16003,
+      "recovered_workflows": 24526,
+      "recovered_records": 298132,
+      "recovered_tasks": 224554,
+      "recovered_fallback": 1910,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 131328,
+      "peak_worker_stack_rss_kib": 768,
+      "user_s": 0.349741,
+      "system_s": 2.529583,
+      "pair_busy_s": 2.88,
+      "pair_kernel_s": 2.53,
+      "guest_busy_s": 2.99,
+      "guest_kernel_s": 2.6,
+      "block_start": [
+        21547,
+        12999,
+        1946950,
+        13213,
+        464482,
+        21741,
+        33171651,
+        7114025,
+        0,
+        91670,
+        7127477,
+        577,
+        0,
+        12965856,
+        235,
+        23,
+        3
+      ],
+      "block_end": [
+        21548,
+        12999,
+        1946974,
+        13242,
+        659878,
+        21742,
+        35112803,
+        7670031,
+        0,
+        100338,
+        7683512,
+        579,
+        0,
+        12965872,
+        235,
+        23,
+        3
+      ],
+      "name": "depth-01-064",
+      "durable_records_per_s": 19455.5,
+      "replays_per_s": 1600.3,
+      "block_device": {
+        "read_iops": 0.099999770000529,
+        "write_iops": 19539.55505902336,
+        "discard_iops": 0.199999540001058,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 1228.7971737665002,
+        "write_bytes_per_s": 99386753.81046623,
+        "read_wait_ms": 29.0,
+        "write_wait_ms": 2.8455341972200046,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 55.60337211224414,
+        "busy_percent": 86.67980063645852,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 41832,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.17992360042304767,
+          "remaining_cpu_ms_per_workflow": 0.08702843856130726,
+          "remaining_cores_at_target": 0.33932388195053703,
+          "remaining_cpu_ms_native_range": [
+            0.04102843856130728,
+            0.08902843856130727
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.17996584240550118,
+          "remaining_cpu_ms_per_workflow": 0.08698619657885376,
+          "remaining_cores_at_target": 0.3391591804609508,
+          "remaining_cpu_ms_native_range": [
+            0.04098619657885377,
+            0.08898619657885376
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.18683953777515572,
+          "remaining_cpu_ms_per_workflow": 0.08011250120919922,
+          "remaining_cores_at_target": 0.31235864221466775,
+          "remaining_cpu_ms_native_range": [
+            0.03411250120919923,
+            0.08211250120919922
+          ]
+        }
+      }
+    },
+    {
+      "shards": 96,
+      "clients": 96,
+      "capacity_per_file": 67108864,
+      "max_file_end": 13733888,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.00001,
+      "drain_s": 0.026565,
+      "recovery_s": 0.422995,
+      "active_owners": [
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96
+      ],
+      "record_buckets": [
+        19580,
+        19580,
+        19579,
+        19578,
+        19580,
+        19580,
+        19580,
+        19563,
+        19580,
+        19578
+      ],
+      "workflow_buckets": [
+        1606,
+        1611,
+        1621,
+        1603,
+        1618,
+        1604,
+        1615,
+        1610,
+        1610,
+        1610
+      ],
+      "avg_inflight_workflows": 95.999,
+      "workflow_p99_ms": 111.05,
+      "latency_samples": 16108,
+      "recovered_workflows": 24696,
+      "recovered_records": 300220,
+      "recovered_tasks": 226132,
+      "recovered_fallback": 1934,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 197000,
+      "peak_worker_stack_rss_kib": 1152,
+      "user_s": 0.439264,
+      "system_s": 2.796798,
+      "pair_busy_s": 3.27,
+      "pair_kernel_s": 2.82,
+      "guest_busy_s": 3.3,
+      "guest_kernel_s": 2.84,
+      "block_start": [
+        21551,
+        12999,
+        1946998,
+        13242,
+        790078,
+        22848,
+        49197411,
+        10855185,
+        0,
+        135757,
+        10868692,
+        706,
+        0,
+        25551336,
+        260,
+        23,
+        3
+      ],
+      "block_end": [
+        21551,
+        12999,
+        1946998,
+        13242,
+        985872,
+        22876,
+        50763987,
+        11667037,
+        0,
+        145092,
+        11680544,
+        708,
+        0,
+        25551352,
+        260,
+        23,
+        3
+      ],
+      "name": "depth-02-096",
+      "durable_records_per_s": 19577.8,
+      "replays_per_s": 1610.8,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.380420619582,
+        "discard_iops": 0.1999998000002,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80208610.991389,
+        "read_wait_ms": null,
+        "write_wait_ms": 4.1464600549557185,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 81.18511881488118,
+        "busy_percent": 93.34990665009335,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40888,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.2008976138528207,
+          "remaining_cpu_ms_per_workflow": 0.06605442513153426,
+          "remaining_cores_at_target": 0.2575462035878521,
+          "remaining_cpu_ms_native_range": [
+            0.02005442513153427,
+            0.06805442513153426
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.20300451514795567,
+          "remaining_cpu_ms_per_workflow": 0.06394752383639923,
+          "remaining_cores_at_target": 0.2493313954381206,
+          "remaining_cpu_ms_native_range": [
+            0.01794752383639925,
+            0.06594752383639924
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.20486694189243235,
+          "remaining_cpu_ms_per_workflow": 0.06208509709192256,
+          "remaining_cores_at_target": 0.24206979356140604,
+          "remaining_cpu_ms_native_range": [
+            0.016085097091922573,
+            0.06408509709192256
+          ]
+        }
+      }
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39342080,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000006,
+      "drain_s": 0.024997,
+      "recovery_s": 0.429206,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19580,
+        19580,
+        19580,
+        19580,
+        19580,
+        19578,
+        19580,
+        19580,
+        19580,
+        19580
+      ],
+      "workflow_buckets": [
+        1612,
+        1611,
+        1609,
+        1611,
+        1612,
+        1609,
+        1609,
+        1614,
+        1611,
+        1609
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 58.289,
+      "latency_samples": 16107,
+      "recovered_workflows": 24659,
+      "recovered_records": 299754,
+      "recovered_tasks": 225777,
+      "recovered_fallback": 1923,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.320852,
+      "system_s": 2.308135,
+      "pair_busy_s": 2.67,
+      "pair_kernel_s": 2.34,
+      "guest_busy_s": 2.76,
+      "guest_kernel_s": 2.4,
+      "block_start": [
+        21551,
+        12999,
+        1946998,
+        13242,
+        1114927,
+        23446,
+        64187363,
+        15042160,
+        0,
+        179546,
+        15055700,
+        935,
+        0,
+        38136880,
+        293,
+        23,
+        3
+      ],
+      "block_end": [
+        21551,
+        12999,
+        1946998,
+        13242,
+        1310726,
+        23446,
+        65753755,
+        15333096,
+        0,
+        189175,
+        15346636,
+        936,
+        0,
+        38136888,
+        294,
+        23,
+        3
+      ],
+      "name": "depth-03-032",
+      "durable_records_per_s": 19579.8,
+      "replays_per_s": 1610.7,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.88825206705,
+        "discard_iops": 0.099999940000036,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80199222.28046663,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.485891143468557,
+        "discard_wait_ms": 1.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.09358254385047,
+        "busy_percent": 96.28994222603465,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40616,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.1632200547965944,
+          "remaining_cpu_ms_per_workflow": 0.10373198418776053,
+          "remaining_cores_at_target": 0.4044510063480783,
+          "remaining_cpu_ms_native_range": [
+            0.05773198418776054,
+            0.10573198418776053
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.16576633749307512,
+          "remaining_cpu_ms_per_workflow": 0.10118570149127981,
+          "remaining_cores_at_target": 0.3945230501145,
+          "remaining_cpu_ms_native_range": [
+            0.055185701491279826,
+            0.10318570149127981
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.17135396684677426,
+          "remaining_cpu_ms_per_workflow": 0.09559807213758065,
+          "remaining_cores_at_target": 0.37273688326442694,
+          "remaining_cpu_ms_native_range": [
+            0.04959807213758066,
+            0.09759807213758065
+          ]
+        }
+      }
+    },
+    {
+      "shards": 128,
+      "clients": 128,
+      "capacity_per_file": 50331648,
+      "max_file_end": 10211328,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.999999,
+      "drain_s": 0.030144,
+      "recovery_s": 0.420782,
+      "active_owners": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "record_buckets": [
+        19580,
+        19578,
+        19580,
+        19547,
+        19580,
+        19580,
+        19580,
+        19578,
+        19580,
+        19580
+      ],
+      "workflow_buckets": [
+        1611,
+        1607,
+        1615,
+        1605,
+        1614,
+        1608,
+        1611,
+        1610,
+        1613,
+        1606
+      ],
+      "avg_inflight_workflows": 128.0,
+      "workflow_p99_ms": 150.746,
+      "latency_samples": 16100,
+      "recovered_workflows": 24707,
+      "recovered_records": 300350,
+      "recovered_tasks": 226229,
+      "recovered_fallback": 1933,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 262664,
+      "peak_worker_stack_rss_kib": 1536,
+      "user_s": 0.408792,
+      "system_s": 2.850178,
+      "pair_busy_s": 3.26,
+      "pair_kernel_s": 2.85,
+      "guest_busy_s": 3.42,
+      "guest_kernel_s": 2.95,
+      "block_start": [
+        21556,
+        12999,
+        1947038,
+        13243,
+        1439423,
+        24616,
+        79179019,
+        18177581,
+        0,
+        217308,
+        18191156,
+        1102,
+        0,
+        50722176,
+        327,
+        23,
+        3
+      ],
+      "block_end": [
+        21556,
+        12999,
+        1947038,
+        13243,
+        1635213,
+        24724,
+        80746203,
+        19256209,
+        0,
+        226574,
+        19269784,
+        1104,
+        0,
+        50722192,
+        328,
+        23,
+        3
+      ],
+      "name": "depth-04-128",
+      "durable_records_per_s": 19576.3,
+      "replays_per_s": 1610.0,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.001957900193,
+        "discard_iops": 0.20000002000000197,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80239828.82398288,
+        "read_wait_ms": null,
+        "write_wait_ms": 5.509106695949742,
+        "discard_wait_ms": 0.5,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 107.86281078628106,
+        "busy_percent": 92.66000926600091,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 45964,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.20242051713646167,
+          "remaining_cpu_ms_per_workflow": 0.06453152184789324,
+          "remaining_cores_at_target": 0.2516084036849357,
+          "remaining_cpu_ms_native_range": [
+            0.01853152184789325,
+            0.06653152184789324
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.20248449229813867,
+          "remaining_cpu_ms_per_workflow": 0.06446754668621624,
+          "remaining_cores_at_target": 0.25135896452955714,
+          "remaining_cpu_ms_native_range": [
+            0.018467546686216252,
+            0.06646754668621624
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.21242238149068535,
+          "remaining_cpu_ms_per_workflow": 0.05452965749366956,
+          "remaining_cores_at_target": 0.2126111345678176,
+          "remaining_cpu_ms_native_range": [
+            0.008529657493669573,
+            0.05652965749366956
+          ]
+        }
+      }
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39301120,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000011,
+      "drain_s": 0.006028,
+      "recovery_s": 0.444307,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19580,
+        19637,
+        19990,
+        19580,
+        19543,
+        19580,
+        19580,
+        19111,
+        20047,
+        19128
+      ],
+      "workflow_buckets": [
+        1608,
+        1615,
+        1644,
+        1615,
+        1605,
+        1612,
+        1610,
+        1571,
+        1650,
+        1576
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 56.988,
+      "latency_samples": 16106,
+      "recovered_workflows": 24623,
+      "recovered_records": 299318,
+      "recovered_tasks": 225449,
+      "recovered_fallback": 1921,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.359122,
+      "system_s": 2.459551,
+      "pair_busy_s": 2.8,
+      "pair_kernel_s": 2.43,
+      "guest_busy_s": 2.99,
+      "guest_kernel_s": 2.53,
+      "block_start": [
+        21556,
+        12999,
+        1947038,
+        13243,
+        1763947,
+        25215,
+        94166395,
+        21827070,
+        0,
+        255420,
+        21840708,
+        1354,
+        0,
+        63308352,
+        391,
+        23,
+        3
+      ],
+      "block_end": [
+        21574,
+        13028,
+        1947830,
+        13407,
+        1959761,
+        25361,
+        95734075,
+        22115655,
+        0,
+        264987,
+        22129458,
+        1356,
+        0,
+        63308368,
+        391,
+        23,
+        3
+      ],
+      "name": "depth-05-032",
+      "durable_records_per_s": 19577.6,
+      "replays_per_s": 1610.6,
+      "block_device": {
+        "read_iops": 1.799998020002178,
+        "write_iops": 19581.37846048369,
+        "discard_iops": 0.199999780000242,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 40550.35539460906,
+        "write_bytes_per_s": 80265127.70835951,
+        "read_wait_ms": 9.11111111111111,
+        "write_wait_ms": 1.473771027607832,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 28.874968237534937,
+        "busy_percent": 95.66989476311575,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40624,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.17500744439731222,
+          "remaining_cpu_ms_per_workflow": 0.09194459458704274,
+          "remaining_cores_at_target": 0.35849197429487967,
+          "remaining_cpu_ms_native_range": [
+            0.04594459458704275,
+            0.09394459458704274
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.17384806407571018,
+          "remaining_cpu_ms_per_workflow": 0.09310397490864475,
+          "remaining_cores_at_target": 0.36301239816880587,
+          "remaining_cpu_ms_native_range": [
+            0.04710397490864476,
+            0.09510397490864475
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.18564489699513337,
+          "remaining_cpu_ms_per_workflow": 0.08130714198922157,
+          "remaining_cores_at_target": 0.3170165466159749,
+          "remaining_cpu_ms_native_range": [
+            0.03530714198922158,
+            0.08330714198922157
+          ]
+        }
+      }
+    },
+    {
+      "shards": 128,
+      "clients": 128,
+      "capacity_per_file": 50331648,
+      "max_file_end": 10170368,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 10.000001,
+      "drain_s": 0.016751,
+      "recovery_s": 0.415625,
+      "active_owners": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "record_buckets": [
+        19578,
+        19529,
+        19580,
+        19580,
+        19369,
+        19791,
+        19578,
+        19577,
+        19580,
+        19575
+      ],
+      "workflow_buckets": [
+        1608,
+        1608,
+        1609,
+        1612,
+        1595,
+        1624,
+        1611,
+        1613,
+        1611,
+        1608
+      ],
+      "avg_inflight_workflows": 128.0,
+      "workflow_p99_ms": 149.775,
+      "latency_samples": 16099,
+      "recovered_workflows": 24686,
+      "recovered_records": 300094,
+      "recovered_tasks": 226036,
+      "recovered_fallback": 1931,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 262664,
+      "peak_worker_stack_rss_kib": 1536,
+      "user_s": 0.415224,
+      "system_s": 2.925677,
+      "pair_busy_s": 3.36,
+      "pair_kernel_s": 2.93,
+      "guest_busy_s": 3.45,
+      "guest_kernel_s": 2.99,
+      "block_start": [
+        21583,
+        13028,
+        1948422,
+        13409,
+        2088318,
+        26636,
+        109159179,
+        24686806,
+        0,
+        291244,
+        24700641,
+        1525,
+        0,
+        75893016,
+        422,
+        23,
+        3
+      ],
+      "block_end": [
+        21583,
+        13028,
+        1948422,
+        13409,
+        2284105,
+        26758,
+        110726627,
+        25761111,
+        0,
+        300476,
+        25774948,
+        1527,
+        0,
+        75893032,
+        423,
+        23,
+        3
+      ],
+      "name": "depth-06-128",
+      "durable_records_per_s": 19573.7,
+      "replays_per_s": 1609.9,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19578.698042130196,
+        "discard_iops": 0.19999998000000202,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80253329.57466705,
+        "read_wait_ms": null,
+        "write_wait_ms": 5.487110993068998,
+        "discard_wait_ms": 0.5,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 107.43068925693109,
+        "busy_percent": 92.31999076800093,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 46004,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.20752224771165495,
+          "remaining_cpu_ms_per_workflow": 0.05942979127269998,
+          "remaining_cores_at_target": 0.23171675617225726,
+          "remaining_cpu_ms_native_range": [
+            0.013429791272699998,
+            0.061429791272699985
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.20870859457109345,
+          "remaining_cpu_ms_per_workflow": 0.05824344441326146,
+          "remaining_cores_at_target": 0.2270911897673064,
+          "remaining_cpu_ms_native_range": [
+            0.012243444413261473,
+            0.06024344441326146
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.21429900335424773,
+          "remaining_cpu_ms_per_workflow": 0.0526530356301072,
+          "remaining_cores_at_target": 0.205294185921788,
+          "remaining_cpu_ms_native_range": [
+            0.006653035630107218,
+            0.054653035630107205
+          ]
+        }
+      }
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 38907904,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.999976,
+      "drain_s": 0.024951,
+      "recovery_s": 0.423194,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19580,
+        19580,
+        19578,
+        19532,
+        19580,
+        19580,
+        19580,
+        19580,
+        19578,
+        19562
+      ],
+      "workflow_buckets": [
+        1614,
+        1606,
+        1613,
+        1608,
+        1607,
+        1612,
+        1608,
+        1615,
+        1610,
+        1611
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 58.872,
+      "latency_samples": 16104,
+      "recovered_workflows": 24658,
+      "recovered_records": 299752,
+      "recovered_tasks": 225778,
+      "recovered_fallback": 1928,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.347086,
+      "system_s": 2.437091,
+      "pair_busy_s": 2.89,
+      "pair_kernel_s": 2.51,
+      "guest_busy_s": 2.95,
+      "guest_kernel_s": 2.53,
+      "block_start": [
+        21588,
+        13028,
+        1948462,
+        13410,
+        2413317,
+        27266,
+        124150779,
+        28149828,
+        0,
+        328109,
+        28163758,
+        1769,
+        0,
+        88479224,
+        515,
+        23,
+        3
+      ],
+      "block_end": [
+        21588,
+        13028,
+        1948462,
+        13410,
+        2609105,
+        27378,
+        125718043,
+        28439296,
+        0,
+        337638,
+        28453226,
+        1771,
+        0,
+        88479240,
+        516,
+        23,
+        3
+      ],
+      "name": "depth-07-032",
+      "durable_records_per_s": 19573.0,
+      "replays_per_s": 1610.4,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19578.846989232774,
+        "discard_iops": 0.200000480001152,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80244109.38586253,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.4784767197172453,
+        "discard_wait_ms": 0.5,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 28.946869472486732,
+        "busy_percent": 95.29022869654887,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40380,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.17288771001247125,
+          "remaining_cpu_ms_per_workflow": 0.09406432897188366,
+          "remaining_cores_at_target": 0.3667568186613744,
+          "remaining_cpu_ms_native_range": [
+            0.048064328971883674,
+            0.09606432897188366
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.17945895032393483,
+          "remaining_cpu_ms_per_workflow": 0.0874930886604201,
+          "remaining_cores_at_target": 0.341135552686978,
+          "remaining_cpu_ms_native_range": [
+            0.04149308866042012,
+            0.0894930886604201
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.18318474168014107,
+          "remaining_cpu_ms_per_workflow": 0.08376729730421384,
+          "remaining_cores_at_target": 0.3266086921891298,
+          "remaining_cpu_ms_native_range": [
+            0.037767297304213854,
+            0.08576729730421384
+          ]
+        }
+      }
+    },
+    {
+      "shards": 96,
+      "clients": 96,
+      "capacity_per_file": 67108864,
+      "max_file_end": 13905920,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.999997,
+      "drain_s": 0.038373,
+      "recovery_s": 0.418036,
+      "active_owners": [
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96,
+        96
+      ],
+      "record_buckets": [
+        19582,
+        19580,
+        19580,
+        19579,
+        19581,
+        19578,
+        19580,
+        19528,
+        19632,
+        19579
+      ],
+      "workflow_buckets": [
+        1612,
+        1609,
+        1616,
+        1604,
+        1616,
+        1605,
+        1615,
+        1606,
+        1619,
+        1610
+      ],
+      "avg_inflight_workflows": 96.0,
+      "workflow_p99_ms": 114.91,
+      "latency_samples": 16112,
+      "recovered_workflows": 24693,
+      "recovered_records": 300160,
+      "recovered_tasks": 226081,
+      "recovered_fallback": 1922,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 197000,
+      "peak_worker_stack_rss_kib": 1152,
+      "user_s": 0.354601,
+      "system_s": 2.673737,
+      "pair_busy_s": 2.97,
+      "pair_kernel_s": 2.62,
+      "guest_busy_s": 3.07,
+      "guest_kernel_s": 2.69,
+      "block_start": [
+        21634,
+        13028,
+        1948830,
+        13419,
+        2737788,
+        28394,
+        139141963,
+        31459111,
+        0,
+        371294,
+        31473079,
+        1960,
+        0,
+        101062840,
+        544,
+        23,
+        3
+      ],
+      "block_end": [
+        21634,
+        13028,
+        1948830,
+        13419,
+        2933587,
+        28394,
+        140708355,
+        32285286,
+        0,
+        380725,
+        32299254,
+        1961,
+        0,
+        101062848,
+        544,
+        23,
+        3
+      ],
+      "name": "depth-08-096",
+      "durable_records_per_s": 19579.9,
+      "replays_per_s": 1611.2,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.905873971762,
+        "discard_iops": 0.100000030000009,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80199294.45978834,
+        "read_wait_ms": null,
+        "write_wait_ms": 4.219505717598149,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 82.61752478525743,
+        "busy_percent": 94.31002829300847,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40800,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.1879554933280581,
+          "remaining_cpu_ms_per_workflow": 0.07899654565629682,
+          "remaining_cores_at_target": 0.3080075315139013,
+          "remaining_cpu_ms_native_range": [
+            0.03299654565629684,
+            0.08099654565629683
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.1843347126986263,
+          "remaining_cpu_ms_per_workflow": 0.0826173262857286,
+          "remaining_cores_at_target": 0.32212495518805584,
+          "remaining_cpu_ms_native_range": [
+            0.03661732628572861,
+            0.0846173262857286
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.19054126868174504,
+          "remaining_cpu_ms_per_workflow": 0.0764107703026099,
+          "remaining_cores_at_target": 0.297925593409876,
+          "remaining_cpu_ms_native_range": [
+            0.030410770302609913,
+            0.0784107703026099
+          ]
+        }
+      }
+    },
+    {
+      "shards": 64,
+      "clients": 64,
+      "capacity_per_file": 100663296,
+      "max_file_end": 20271104,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.99999,
+      "drain_s": 0.011756,
+      "recovery_s": 0.424204,
+      "active_owners": [
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64
+      ],
+      "record_buckets": [
+        19663,
+        19497,
+        19578,
+        19658,
+        19502,
+        19580,
+        19591,
+        19515,
+        19578,
+        19580
+      ],
+      "workflow_buckets": [
+        1615,
+        1608,
+        1611,
+        1616,
+        1599,
+        1615,
+        1614,
+        1600,
+        1613,
+        1605
+      ],
+      "avg_inflight_workflows": 64.0,
+      "workflow_p99_ms": 90.563,
+      "latency_samples": 16096,
+      "recovered_workflows": 24668,
+      "recovered_records": 299874,
+      "recovered_tasks": 225870,
+      "recovered_fallback": 1929,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 131328,
+      "peak_worker_stack_rss_kib": 768,
+      "user_s": 0.308562,
+      "system_s": 2.418291,
+      "pair_busy_s": 2.82,
+      "pair_kernel_s": 2.49,
+      "guest_busy_s": 2.94,
+      "guest_kernel_s": 2.56,
+      "block_start": [
+        21637,
+        13028,
+        1948902,
+        13425,
+        3062654,
+        29097,
+        154132891,
+        34666697,
+        0,
+        407675,
+        34680826,
+        2158,
+        0,
+        113648568,
+        700,
+        23,
+        3
+      ],
+      "block_end": [
+        21637,
+        13028,
+        1948902,
+        13425,
+        3258450,
+        29199,
+        155700075,
+        35232389,
+        0,
+        417159,
+        35246519,
+        2160,
+        0,
+        113648584,
+        700,
+        23,
+        3
+      ],
+      "name": "depth-09-064",
+      "durable_records_per_s": 19574.2,
+      "replays_per_s": 1609.6,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.61957961958,
+        "discard_iops": 0.2000002000002,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80239901.03990103,
+        "read_wait_ms": null,
+        "write_wait_ms": 2.889190790414513,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 56.56935656935657,
+        "busy_percent": 94.84009484009484,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 41784,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.16941201086330313,
+          "remaining_cpu_ms_per_workflow": 0.09754002812105178,
+          "remaining_cores_at_target": 0.3803085696439809,
+          "remaining_cpu_ms_native_range": [
+            0.051540028121051795,
+            0.09954002812105178
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.17519898235604003,
+          "remaining_cpu_ms_per_workflow": 0.0917530566283149,
+          "remaining_cores_at_target": 0.3577451677937998,
+          "remaining_cpu_ms_native_range": [
+            0.045753056628314914,
+            0.0937530566283149
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.1826542582009779,
+          "remaining_cpu_ms_per_workflow": 0.08429778078337702,
+          "remaining_cores_at_target": 0.328677047274387,
+          "remaining_cpu_ms_native_range": [
+            0.03829778078337703,
+            0.08629778078337702
+          ]
+        }
+      }
+    },
+    {
+      "shards": 32,
+      "clients": 32,
+      "capacity_per_file": 201326592,
+      "max_file_end": 39006208,
+      "warmup_s": 5,
+      "seconds": 10,
+      "counter_s": 9.999999,
+      "drain_s": 0.028144,
+      "recovery_s": 0.427857,
+      "active_owners": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "record_buckets": [
+        19578,
+        19580,
+        19551,
+        18764,
+        20396,
+        19580,
+        19578,
+        19580,
+        19580,
+        19580
+      ],
+      "workflow_buckets": [
+        1614,
+        1609,
+        1608,
+        1544,
+        1679,
+        1610,
+        1610,
+        1611,
+        1609,
+        1612
+      ],
+      "avg_inflight_workflows": 32.0,
+      "workflow_p99_ms": 57.868,
+      "latency_samples": 16106,
+      "recovered_workflows": 24658,
+      "recovered_records": 299744,
+      "recovered_tasks": 225770,
+      "recovered_fallback": 1924,
+      "verified_task_ids": [
+        [
+          35,
+          36,
+          37,
+          40,
+          45,
+          49,
+          52,
+          56,
+          57
+        ],
+        [
+          35,
+          36,
+          37,
+          40,
+          44,
+          45,
+          48,
+          52,
+          55,
+          59,
+          60
+        ]
+      ],
+      "peak_worker_stack_mapped_kib": 65664,
+      "peak_worker_stack_rss_kib": 384,
+      "user_s": 0.321105,
+      "system_s": 2.363036,
+      "pair_busy_s": 2.74,
+      "pair_kernel_s": 2.41,
+      "guest_busy_s": 2.8,
+      "guest_kernel_s": 2.45,
+      "block_start": [
+        21637,
+        13028,
+        1948902,
+        13425,
+        3387230,
+        29660,
+        169120395,
+        37528660,
+        0,
+        444158,
+        37542823,
+        2321,
+        0,
+        126234576,
+        734,
+        23,
+        3
+      ],
+      "block_end": [
+        21637,
+        13028,
+        1948902,
+        13425,
+        3583027,
+        29761,
+        170687579,
+        37819137,
+        0,
+        453703,
+        37833300,
+        2323,
+        0,
+        126234592,
+        734,
+        23,
+        3
+      ],
+      "name": "depth-10-032",
+      "durable_records_per_s": 19576.7,
+      "replays_per_s": 1610.6,
+      "block_device": {
+        "read_iops": 0.0,
+        "write_iops": 19579.701957970196,
+        "discard_iops": 0.20000002000000197,
+        "flush_iops": 0.0,
+        "read_bytes_per_s": 0.0,
+        "write_bytes_per_s": 80239828.82398288,
+        "read_wait_ms": null,
+        "write_wait_ms": 1.4835620566198664,
+        "discard_wait_ms": 0.0,
+        "flush_wait_ms": null,
+        "avg_queue_depth": 29.047702904770286,
+        "busy_percent": 95.45000954500094,
+        "inflight_at_start_end": [
+          0,
+          0
+        ]
+      },
+      "peak_process_rss_kib": 40636,
+      "cpu": {
+        "process": {
+          "journal_cpu_ms_per_replay": 0.16665474161269883,
+          "remaining_cpu_ms_per_workflow": 0.1002972973716561,
+          "remaining_cores_at_target": 0.39105916245208716,
+          "remaining_cpu_ms_native_range": [
+            0.05429729737165612,
+            0.1022972973716561
+          ]
+        },
+        "selected_pair": {
+          "journal_cpu_ms_per_replay": 0.17012295256426346,
+          "remaining_cpu_ms_per_workflow": 0.09682908642009147,
+          "remaining_cores_at_target": 0.3775366079519366,
+          "remaining_cpu_ms_native_range": [
+            0.050829086420091485,
+            0.09882908642009147
+          ]
+        },
+        "guest": {
+          "journal_cpu_ms_per_replay": 0.1738482726934079,
+          "remaining_cpu_ms_per_workflow": 0.09310376629094702,
+          "remaining_cores_at_target": 0.36301158476840245,
+          "remaining_cpu_ms_native_range": [
+            0.047103766290947036,
+            0.09510376629094702
+          ]
+        }
+      }
+    }
+  ]
+}

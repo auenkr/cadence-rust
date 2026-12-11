@@ -1564,3 +1564,25 @@ route. Split production state and task preparation from fixture and
 request construction cost before selecting a change. This experiment
 runs independently of the journal depth sweep and preserves both live
 SDK routes and the existing persistence and failure boundaries.
+
+Hosted History state-preparation attribution found 26.34 µs per echo
+in the cached replay's transaction preparation, 11.41 µs in state apply
+and validation, and 1.62 µs in task derivation and ID allocation. Timer
+selection and other independently removable parts were much smaller.
+Both fixtures passed byte and state checks, stale ownership, condition
+retry, and decision rollback. Cached and cold measurements were on
+separate runners, and neither establishes a cache speedup or a new
+durable-workflow CPU budget. The lane ended without a production patch.
+[History state-preparation evidence](evidence/history-state-preparation-20261211.md)
+
+The journal depth sweep reached 33,548 durable records/s on the Amazon
+mapper runner at 32 owners, 71% of the 47,396 records/s target. The two
+Microsoft NVMe runs approached 19,600 records/s. Moving to 128 owners
+increased device wait and p99 without raising sustained throughput.
+All 37 cells recovered their ordered task IDs, and the fault outputs
+matched byte for byte. These are guest storage results for 4 KiB records.
+The next journal fixture measures the actual block impact of writing
+shorter captured frames to disjoint initialized slots. Separately,
+audit whether independent SQLite workflow files can remove History WAL
+writer serialization in the live SDK path, including every reader,
+ownership fence and recovery route. [Depth results and device data](evidence/shard-owner-depth-20261211.md)
