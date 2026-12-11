@@ -1462,3 +1462,22 @@ spawns a forwarding task before awaiting the original subscriber's
 notifications. Measure the extra scheduling and messages on the fixed
 workload before changing the path. Any candidate needs to preserve
 subscription recheck, timeout, cancellation and branch-change behavior.
+
+The History transition profile finished on the same stock Rust tree.
+The two runs completed 30,000 durable SDK workflows with zero errors.
+Stock echo reached 215.10/s with the recorder off. In its recorder-on
+cell, 4.48 of 8.11 stack CPU-ms per echo ran in History. The append and
+fenced write accounted for 0.50 and 0.84 ms respectively. Eliminating
+both measured scopes entirely would still leave 6.77 stack CPU-ms per
+echo, about 13.2 times the target budget. The narrower condition checks,
+current-row write and execution encoder add up to 0.179 CPU-ms, and
+those scopes include required work. The lane ended without a runtime
+candidate. [Stock and tagged profiles](evidence/history-transition-cpu-20261211.md)
+
+Measure the in-process execution CPU cost with the production state
+logic and codecs on the recorded echo transition sequence. This gives
+an independent budget for state application and encoding before paying
+for storage, transport or scheduling. Verify replay output against the
+captured event and state invariants before using the result to select a
+structural change. The replay is a diagnostic, and the end-to-end goal
+still requires the fixed SDK on two CPUs with durable storage.
