@@ -1638,3 +1638,15 @@ Preserve the wrapper's policy and error ordering, public Thrift bytes,
 history bounds, and deadlines/cancellation. Carry a candidate forward
 only if the fixture shows a meaningful CPU saving and equivalent SDK
 and policy results. The compact PGO experiment remains independent.
+
+The previously qualified SDK capacity harness now lives with the main
+evaluation tools. Its opt-in build uses the same 1 KiB nonsticky
+workflow and pinned Go SDK. Synchronized clients record every offered
+arrival and result. Qualification checks the full and center completion
+windows, generator lag, drops, SDK errors and sampled histories. The
+standard runner can verify the harness at a lower rate. The earlier
+client CPU measurements project roughly 8.2 logical client CPUs at
+the target, separate from the two server CPUs. The cross-host launch
+recipe keeps the common clock, source and binary identities explicit.
+[Qualification harness](../evals/benchmark/sdk-capacity/README.md) ·
+[Go and Rust pacing evidence](evidence/sdk-client-capacity-20261210.md)

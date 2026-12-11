@@ -5,6 +5,7 @@ The GitHub Actions workflows live in [`.github/workflows/`](../.github/workflows
 | Previous path | Current location |
 | --- | --- |
 | `Benchmark/` | [`benchmark/fixed-arrival/`](benchmark/fixed-arrival/README.md) for fixed-arrival SDK benchmarks, capacity runs, and reports |
+| Two-CPU throughput goal | [`benchmark/sdk-capacity/`](benchmark/sdk-capacity/README.md) for synchronized, CPU-isolated clients using the frozen echo workflow |
 | `tests/benchmark/` | [`benchmark/paired/`](benchmark/paired/README.md) for paired-run comparison, resource collection, and report verification |
 | `tests/frontend-gate/benchmark/` | [`e2e/frontend-gate/benchmark/`](e2e/frontend-gate/benchmark/) for the paired runner and Go SDK driver within the Frontend gate's Go module |
 | `tests/gates/`, `tests/docker-drop-in/`, `tests/replication/` | [`e2e/`](e2e/) for mixed-service, drop-in Docker, and replication gates |
