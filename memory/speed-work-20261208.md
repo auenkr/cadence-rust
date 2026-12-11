@@ -1498,3 +1498,20 @@ would need to lower CPU and increase operation rate while preserving
 per-file write order and individual durable completion. Keep the SDK
 target separate from replay rates and include system CPU in the bound.
 [Prior synchronous replay](https://github.com/auenkr/cadence-rust/blob/c132622ee/memory/evidence/durable-io-20261211.md)
+
+The asynchronous experiment passed all 32 modeled fault and process-crash
+cases. Its queued `O_DSYNC` arm completed 788–798 synthetic replays/s,
+versus 935–1,102/s for the same-runner blocking control, with 19–28%
+more process CPU per replay. Its best 9,575 writes/s reached about 20%
+of the 46,788 writes/s that the target would require at 12 replay writes
+per workflow. The measured guest-wide busy CPU exceeded the entire
+server target budget in both queued cells. Archive this queue design.
+[Matched replay, CPU and fault results](evidence/durable-uring-20261211.md)
+
+The next transport experiment compares same-process TCP with in-memory
+streams through the existing Tonic and HTTP/2 stack. Hold role placement,
+executors, remote routing and SQLite durability fixed. The previous
+typed call prototype changed transport behavior, and the Unix socket
+experiment found only a small throughput gain. Require measured use
+of the local path and a repeatable full-workflow improvement before
+considering runtime integration.
