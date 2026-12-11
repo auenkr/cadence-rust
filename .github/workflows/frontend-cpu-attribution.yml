@@ -1,0 +1,107 @@
+name: Stock Frontend CPU attribution
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: frontend-cpu-attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shape: echo
+            order: forward
+          - shape: activities
+            order: reverse
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Verify and reuse stock release binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out "$RUNNER_TEMP"/{archive,release}
+          git rev-parse HEAD > out/head.txt
+          artifact=16464114579
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/actions/artifacts/$artifact" > out/stock-artifact.json
+          gh api "$repo/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/stock.zip"
+          digest="$(jq -er '.digest | sub("^sha256:";"")' out/stock-artifact.json)"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/stock.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/stock.zip" -d "$RUNNER_TEMP/archive"
+          cd "$RUNNER_TEMP/archive"
+          sha256sum -c bin.tgz.sha256
+          for tree in rust go go-overlay; do
+            git -C "$GITHUB_WORKSPACE" rev-parse "HEAD:$tree" | cmp - "$tree-tree.txt"
+          done
+          cp candidate-head.txt ./*-tree.txt bin.tgz.sha256 "$GITHUB_WORKSPACE/out/"
+          tar -xzf bin.tgz
+          (cd src/rust && sha256sum -c "$RUNNER_TEMP/archive/cadence-server.sha256")
+          cp rustc-vV.txt jemalloc-defs.h "$GITHUB_WORKSPACE/out/"
+          mv src/rust/target/release/cadence-{server,history,worker} "$RUNNER_TEMP/release/"
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$RUNNER_TEMP/release/cadence-history"
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$RUNNER_TEMP/release/cadence-server"
+      - name: Build pinned Go SDK and schema tools
+        env:
+          GOFLAGS: -buildvcs=false
+        run: |
+          git rev-parse HEAD:evals/e2e/frontend-gate > out/sdk-tree.txt
+          status=0
+          (
+            cd go &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/release/cadence-sql-tool" ./cmd/tools/sql &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/release/cadence-cli" ./cmd/tools/cli &&
+            cd ../evals/e2e/frontend-gate &&
+            gofmt -w benchmark/main.go &&
+            go build -mod=readonly -trimpath -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/release/sdk" ./benchmark
+          ) > out/go.log 2>&1 || status=$?
+          echo "$status" > out/go.exit
+          tail -30 out/go.log
+          test "$status" = 0
+          (cd "$RUNNER_TEMP/release" && sha256sum cadence-* sdk) > out/sha256sums.txt
+      - name: Verify file-backed runner and install perf
+        run: |
+          sudo ln -s "$RUNNER_TEMP/release" /binaries
+          lscpu > out/cpu.txt
+          lscpu -e > out/cpu-topology.txt
+          findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          case "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" in tmpfs|ramfs) exit 1 ;; esac
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
+          sudo sysctl -w kernel.kptr_restrict=0
+          sudo perf stat -e cpu-clock true
+          docker build -t cadence-frontend-cpu-ci - <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Measure stock Frontend
+        env:
+          SHAPE: ${{ matrix.shape }}
+          ORDER: ${{ matrix.order }}
+        run: |
+          status=0
+          bash evals/benchmark/paired/frontend-cpu.sh "$SHAPE" "$ORDER" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -60 out/runner.log
+          test "$status" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: stock-frontend-cpu-${{ matrix.shape }}
+          path: out/
+          retention-days: 3
