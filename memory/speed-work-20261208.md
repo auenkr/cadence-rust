@@ -1716,3 +1716,16 @@ reuses its original package and frozen MySQL archives.
 [Canary](https://github.com/auenkr/cadence-rust/actions/runs/48727283477) ·
 [Advanced canary](https://github.com/auenkr/cadence-rust/actions/runs/48727283737) ·
 [Compact comparison replay](https://github.com/auenkr/cadence-rust/actions/runs/48673832392/attempts/2)
+
+The closeout workspace passed 4,094 tests with zero failures and 45
+ignored. The separate Worker SQL queue test, all four isolated Rust
+service checks with Go peers, the Docker drop-in restart, the SQLite
+v0.5.0 reopen, and both canaries passed. The first MySQL benchmark
+dispatch hit the build time limit. The retry verified the same Rust
+release binaries used in the Docker and canary gates. It measured
+42.14 Go versus 67.55 Rust echoes/s on MySQL, with p99 of 1,239
+versus 669 ms. The compact replay delivered 2.555× the paired
+throughput of the frozen Rust/MySQL deployment and measured
+44.52 MiB installed and 13.53 MiB compressed.
+[Closeout evidence, hashes, and run conclusions](evidence/performance-closeout-20261211.md) ·
+[Completed Go/Rust benchmark retry](https://github.com/auenkr/cadence-rust/actions/runs/48737041101)

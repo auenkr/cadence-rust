@@ -1,0 +1,2270 @@
+{
+  "run": "https://github.com/auenkr/cadence-rust/actions/runs/48728069385",
+  "head": "6d6eb9abfc24bdaa058dab9a1f139233361e1e76",
+  "conclusion": "success",
+  "artifact_sha256": "6df756aa7b30bc3f9de4dceaaabd9a0c36a9aaa316c643ef8d85e2468ccd13a6",
+  "binaries": [
+    {
+      "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+      "name": "cadence-server"
+    },
+    {
+      "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+      "name": "cadence-history"
+    },
+    {
+      "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+      "name": "cadence-worker"
+    },
+    {
+      "sha256": "72dfa71a39c3ccccf1f621b85d5e395eb0232b2892e3f16f16ab923115300aef",
+      "name": "cadence-sql-tool"
+    },
+    {
+      "sha256": "411d3ea7c0f035bfbb22a1d8f153bfa2e861d8429c0f6d83888787bed5bc95fb",
+      "name": "cadence-cli"
+    },
+    {
+      "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+      "name": "sdk-benchmark"
+    },
+    {
+      "sha256": "6a07fe0c0a04926ed00b2df6409016e914067a7aa1f7b4231e31517236706233",
+      "name": "sdk-capacity"
+    }
+  ],
+  "closed_loop_pairs": {
+    "echo": {
+      "pairs": [
+        {
+          "pair": 1,
+          "order": [
+            "spawn",
+            "inline"
+          ],
+          "stack_cpu_change_pct": -0.7675087943715964,
+          "throughput_change_pct": 6.232331829356008,
+          "p99_change_pct": -26.633445908601615
+        },
+        {
+          "pair": 2,
+          "order": [
+            "inline",
+            "spawn"
+          ],
+          "stack_cpu_change_pct": 0.7756948933419494,
+          "throughput_change_pct": 2.1477926332160946,
+          "p99_change_pct": -30.515063293256418
+        },
+        {
+          "pair": 3,
+          "order": [
+            "spawn",
+            "inline"
+          ],
+          "stack_cpu_change_pct": -0.48527984471045116,
+          "throughput_change_pct": -0.7841077539582852,
+          "p99_change_pct": -20.846049085843298
+        },
+        {
+          "pair": 4,
+          "order": [
+            "inline",
+            "spawn"
+          ],
+          "stack_cpu_change_pct": -0.3857280617164949,
+          "throughput_change_pct": 0.04902297966062896,
+          "p99_change_pct": 7.6387968445692955
+        }
+      ],
+      "median": {
+        "stack_cpu_change_pct": -0.435503953213473,
+        "throughput_change_pct": 1.0984078064383618,
+        "p99_change_pct": -23.739747497222456
+      }
+    },
+    "activities": {
+      "pairs": [
+        {
+          "pair": 1,
+          "order": [
+            "spawn",
+            "inline"
+          ],
+          "stack_cpu_change_pct": 2.2214508851093218,
+          "throughput_change_pct": -3.269440218917463,
+          "p99_change_pct": -8.65837543810356
+        },
+        {
+          "pair": 2,
+          "order": [
+            "inline",
+            "spawn"
+          ],
+          "stack_cpu_change_pct": -1.1118598382749423,
+          "throughput_change_pct": 0.5052950959566482,
+          "p99_change_pct": 6.672839633812111
+        },
+        {
+          "pair": 3,
+          "order": [
+            "spawn",
+            "inline"
+          ],
+          "stack_cpu_change_pct": 1.3356164383561575,
+          "throughput_change_pct": -1.1993914966063057,
+          "p99_change_pct": 0.1124089597217548
+        },
+        {
+          "pair": 4,
+          "order": [
+            "inline",
+            "spawn"
+          ],
+          "stack_cpu_change_pct": -0.33921302578019397,
+          "throughput_change_pct": 4.414763512167452,
+          "p99_change_pct": -6.779246189886601
+        }
+      ],
+      "median": {
+        "stack_cpu_change_pct": 0.49820170628798177,
+        "throughput_change_pct": -0.34704820032482875,
+        "p99_change_pct": -3.333418615082423
+      }
+    }
+  },
+  "cells": [
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2630.1933989999998,
+        "p95": 3959.486285,
+        "p99": 4356.5385670000005
+      },
+      "workflows_per_s": 23.52214843631457,
+      "cpu_ms_per_success": {
+        "history": 29.38,
+        "matching": 11.28,
+        "frontend": 18.1,
+        "worker": 0.14,
+        "sdk": 9.72
+      },
+      "stack_cpu_ms_per_success": 58.9,
+      "stack_plus_sdk_cpu_ms_per_success": 68.62,
+      "pair": 1,
+      "mode": "inline",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 34501,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 34512,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 34526,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 34548,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9543902
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9548860
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2579.153546,
+        "p95": 4131.908893000001,
+        "p99": 4769.499763
+      },
+      "workflows_per_s": 24.31718423789662,
+      "cpu_ms_per_success": {
+        "history": 28.78,
+        "matching": 10.94,
+        "frontend": 17.8,
+        "worker": 0.1,
+        "sdk": 9.64
+      },
+      "stack_cpu_ms_per_success": 57.620000000000005,
+      "stack_plus_sdk_cpu_ms_per_success": 67.26,
+      "pair": 1,
+      "mode": "spawn",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 34337,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 34348,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 34360,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 34378,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538640
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9543902
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2582.5533609999998,
+        "p95": 4050.7738260000006,
+        "p99": 4750.906039
+      },
+      "workflows_per_s": 24.211766200591466,
+      "cpu_ms_per_success": {
+        "history": 29.34,
+        "matching": 11.2,
+        "frontend": 18.0,
+        "worker": 0.16,
+        "sdk": 9.66
+      },
+      "stack_cpu_ms_per_success": 58.699999999999996,
+      "stack_plus_sdk_cpu_ms_per_success": 68.36,
+      "pair": 2,
+      "mode": "inline",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 34629,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 34640,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 34654,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 34673,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9548860
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551421
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2598.866372,
+        "p95": 4011.465233,
+        "p99": 4453.716668
+      },
+      "workflows_per_s": 24.09004040779689,
+      "cpu_ms_per_success": {
+        "history": 29.56,
+        "matching": 11.46,
+        "frontend": 18.2,
+        "worker": 0.14,
+        "sdk": 9.58
+      },
+      "stack_cpu_ms_per_success": 59.36,
+      "stack_plus_sdk_cpu_ms_per_success": 68.94,
+      "pair": 2,
+      "mode": "spawn",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 34829,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 34840,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 34852,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 34874,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551421
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551975
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2531.8855550000003,
+        "p95": 3826.510689,
+        "p99": 4358.423949999999
+      },
+      "workflows_per_s": 24.155902352633106,
+      "cpu_ms_per_success": {
+        "history": 29.56,
+        "matching": 11.52,
+        "frontend": 17.98,
+        "worker": 0.12,
+        "sdk": 9.68
+      },
+      "stack_cpu_ms_per_success": 59.18,
+      "stack_plus_sdk_cpu_ms_per_success": 68.86,
+      "pair": 3,
+      "mode": "inline",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 35182,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35193,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35207,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35227,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551976
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9552569
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2516.505215,
+        "p95": 3944.787796,
+        "p99": 4353.530192
+      },
+      "workflows_per_s": 24.449143298346566,
+      "cpu_ms_per_success": {
+        "history": 29.1,
+        "matching": 11.24,
+        "frontend": 17.92,
+        "worker": 0.14,
+        "sdk": 9.66
+      },
+      "stack_cpu_ms_per_success": 58.400000000000006,
+      "stack_plus_sdk_cpu_ms_per_success": 68.06,
+      "pair": 3,
+      "mode": "spawn",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 35009,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35021,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35034,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35052,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551975
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9551976
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2512.753444,
+        "p95": 4065.173293,
+        "p99": 4445.964162
+      },
+      "workflows_per_s": 24.58132518622582,
+      "cpu_ms_per_success": {
+        "history": 29.36,
+        "matching": 11.2,
+        "frontend": 18.08,
+        "worker": 0.12,
+        "sdk": 9.74
+      },
+      "stack_cpu_ms_per_success": 58.76,
+      "stack_plus_sdk_cpu_ms_per_success": 68.5,
+      "pair": 4,
+      "mode": "inline",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 35350,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35362,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35375,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35394,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9552569
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9553617
+        }
+      }
+    },
+    {
+      "successful": 500,
+      "warmup": 40,
+      "concurrency": 64,
+      "latency_ms": {
+        "p50": 2674.3492829999996,
+        "p95": 4058.794217,
+        "p99": 4769.285787000001
+      },
+      "workflows_per_s": 23.542001494224863,
+      "cpu_ms_per_success": {
+        "history": 29.3,
+        "matching": 11.38,
+        "frontend": 18.14,
+        "worker": 0.14,
+        "sdk": 9.86
+      },
+      "stack_cpu_ms_per_success": 58.96,
+      "stack_plus_sdk_cpu_ms_per_success": 68.82000000000001,
+      "pair": 4,
+      "mode": "spawn",
+      "shape": "activities",
+      "services": {
+        "history": {
+          "pid": 35504,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35515,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35529,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35548,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9553617
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554165
+        }
+      }
+    },
+    {
+      "successful": 30,
+      "warmup": 5,
+      "concurrency": 8,
+      "latency_ms": {
+        "p50": 56.608205000000005,
+        "p95": 99.64996099999999,
+        "p99": 180.07049999999998
+      },
+      "workflows_per_s": 114.8277058692448,
+      "cpu_ms_per_success": {
+        "history": 7.0,
+        "matching": 1.6666666666666667,
+        "frontend": 4.0,
+        "worker": 0.0,
+        "sdk": 2.0
+      },
+      "stack_cpu_ms_per_success": 12.666666666666666,
+      "stack_plus_sdk_cpu_ms_per_success": 14.666666666666666,
+      "pair": 0,
+      "mode": "inline",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 32587,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 32598,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 32611,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 32634,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292513
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292514
+        }
+      },
+      "handoff_counts": {
+        "spawn on entry": 0,
+        "inline completed": 233,
+        "spawn on drop": 0
+      }
+    },
+    {
+      "successful": 30,
+      "warmup": 5,
+      "concurrency": 8,
+      "latency_ms": {
+        "p50": 50.425187,
+        "p95": 68.184531,
+        "p99": 323.57687699999997
+      },
+      "workflows_per_s": 92.4803052323572,
+      "cpu_ms_per_success": {
+        "history": 7.333333333333333,
+        "matching": 1.6666666666666667,
+        "frontend": 4.666666666666667,
+        "worker": 0.3333333333333333,
+        "sdk": 2.0
+      },
+      "stack_cpu_ms_per_success": 14.0,
+      "stack_plus_sdk_cpu_ms_per_success": 16.0,
+      "pair": 0,
+      "mode": "spawn",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 32483,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 32494,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 32506,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 32526,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292512
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292513
+        }
+      },
+      "handoff_counts": {
+        "spawn on entry": 233,
+        "inline completed": 0,
+        "spawn on drop": 0
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 1136.9510919999998,
+        "p95": 1596.359134,
+        "p99": 1770.692811
+      },
+      "workflows_per_s": 118.4930353419713,
+      "cpu_ms_per_success": {
+        "history": 7.004166666666666,
+        "matching": 2.0375,
+        "frontend": 3.8583333333333334,
+        "worker": 0.029166666666666667,
+        "sdk": 1.6791666666666667
+      },
+      "stack_cpu_ms_per_success": 12.929166666666667,
+      "stack_plus_sdk_cpu_ms_per_success": 14.608333333333333,
+      "pair": 1,
+      "mode": "inline",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 32895,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 32906,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 32920,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 32938,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533516
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533517
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 970.2002640000001,
+        "p95": 2080.8955509999996,
+        "p99": 2413.4877709999996
+      },
+      "workflows_per_s": 111.54140486373771,
+      "cpu_ms_per_success": {
+        "history": 7.1,
+        "matching": 1.9958333333333333,
+        "frontend": 3.904166666666667,
+        "worker": 0.029166666666666667,
+        "sdk": 1.6666666666666667
+      },
+      "stack_cpu_ms_per_success": 13.029166666666667,
+      "stack_plus_sdk_cpu_ms_per_success": 14.695833333333333,
+      "pair": 1,
+      "mode": "spawn",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 32715,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 32726,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 32738,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 32757,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292514
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9292519
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 930.980213,
+        "p95": 1758.293474,
+        "p99": 1804.027458
+      },
+      "workflows_per_s": 119.02924238503496,
+      "cpu_ms_per_success": {
+        "history": 7.091666666666667,
+        "matching": 1.9958333333333333,
+        "frontend": 3.875,
+        "worker": 0.029166666666666667,
+        "sdk": 1.6708333333333334
+      },
+      "stack_cpu_ms_per_success": 12.991666666666667,
+      "stack_plus_sdk_cpu_ms_per_success": 14.6625,
+      "pair": 2,
+      "mode": "inline",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 33162,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 33175,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 33188,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 33208,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533517
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533518
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 897.694007,
+        "p95": 1809.7479829999997,
+        "p99": 2596.2856749999996
+      },
+      "workflows_per_s": 116.52649491157914,
+      "cpu_ms_per_success": {
+        "history": 7.0,
+        "matching": 2.0,
+        "frontend": 3.8666666666666667,
+        "worker": 0.025,
+        "sdk": 1.6875
+      },
+      "stack_cpu_ms_per_success": 12.891666666666667,
+      "stack_plus_sdk_cpu_ms_per_success": 14.579166666666667,
+      "pair": 2,
+      "mode": "spawn",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 33362,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 33373,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 33386,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 33403,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533518
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533523
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 921.4422979999999,
+        "p95": 1678.157122,
+        "p99": 1736.564115
+      },
+      "workflows_per_s": 118.10305326484362,
+      "cpu_ms_per_success": {
+        "history": 6.966666666666667,
+        "matching": 1.975,
+        "frontend": 3.85,
+        "worker": 0.025,
+        "sdk": 1.6791666666666667
+      },
+      "stack_cpu_ms_per_success": 12.816666666666666,
+      "stack_plus_sdk_cpu_ms_per_success": 14.495833333333334,
+      "pair": 3,
+      "mode": "inline",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 33714,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 33725,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 33739,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 33761,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9536066
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538629
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 966.256681,
+        "p95": 1868.2262440000002,
+        "p99": 2193.907057
+      },
+      "workflows_per_s": 119.03642711992586,
+      "cpu_ms_per_success": {
+        "history": 7.033333333333333,
+        "matching": 1.9666666666666666,
+        "frontend": 3.8541666666666665,
+        "worker": 0.025,
+        "sdk": 1.6833333333333333
+      },
+      "stack_cpu_ms_per_success": 12.879166666666666,
+      "stack_plus_sdk_cpu_ms_per_success": 14.5625,
+      "pair": 3,
+      "mode": "spawn",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 33561,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 33572,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 33585,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 33604,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9533523
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9536066
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 951.195784,
+        "p95": 1856.7062110000002,
+        "p99": 1919.0728049999998
+      },
+      "workflows_per_s": 118.27692113222608,
+      "cpu_ms_per_success": {
+        "history": 7.016666666666667,
+        "matching": 1.9958333333333333,
+        "frontend": 3.875,
+        "worker": 0.025,
+        "sdk": 1.6833333333333333
+      },
+      "stack_cpu_ms_per_success": 12.9125,
+      "stack_plus_sdk_cpu_ms_per_success": 14.595833333333333,
+      "pair": 4,
+      "mode": "inline",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 33910,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 33922,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 33936,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 33956,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538629
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538630
+        }
+      }
+    },
+    {
+      "successful": 2400,
+      "warmup": 150,
+      "concurrency": 128,
+      "latency_ms": {
+        "p50": 913.742244,
+        "p95": 1718.930404,
+        "p99": 1782.882066
+      },
+      "workflows_per_s": 118.21896667223933,
+      "cpu_ms_per_success": {
+        "history": 7.0625,
+        "matching": 2.004166666666667,
+        "frontend": 3.8666666666666667,
+        "worker": 0.029166666666666667,
+        "sdk": 1.6833333333333333
+      },
+      "stack_cpu_ms_per_success": 12.9625,
+      "stack_plus_sdk_cpu_ms_per_success": 14.645833333333334,
+      "pair": 4,
+      "mode": "spawn",
+      "shape": "echo",
+      "services": {
+        "history": {
+          "pid": 34180,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 34191,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 34203,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 34221,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538630
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9538640
+        }
+      }
+    },
+    {
+      "global_rate": 60,
+      "duration_s": 20.0,
+      "window_start_ns": 1796972661883251823,
+      "window_end_ns": 1796972681883251823,
+      "shards": 1,
+      "queue_policy": "unique",
+      "payload_bytes": 1024,
+      "sticky": false,
+      "scheduled": 1200,
+      "starts_in_window": 1200,
+      "started": 1200,
+      "starts_after_window": 0,
+      "successful": 1200,
+      "failed": 0,
+      "dropped": 0,
+      "completed_in_window": 1196,
+      "completed_after_window": 4,
+      "in_window_started_per_s": 60.0,
+      "in_window_completion_per_s": 59.8,
+      "middle_half_completion_per_s": 59.9,
+      "drained_completion_per_s": 59.81099899861719,
+      "latency_ms": {
+        "p50": 76.868955,
+        "p95": 98.265191,
+        "p99": 111.249897
+      },
+      "scheduled_to_completion_ms": {
+        "p50": 77.408908,
+        "p95": 98.796527,
+        "p99": 111.706274
+      },
+      "generator_lag_ms": {
+        "p50": 0.56762,
+        "p95": 1.042377,
+        "p99": 1.08995
+      },
+      "clients": [
+        {
+          "shard": 0,
+          "task_list": "benchmark-7cc45f1a-292d-4cca-9f34-efef483ffeaa-0",
+          "cpu_affinity": "2-3",
+          "gomaxprocs": 2,
+          "cpu_seconds": 2.374241,
+          "cpu_equivalent_cores": 0.11833950639397299,
+          "cpu_ms_per_success": 1.9785341666666667,
+          "successful": 1200,
+          "failed": 0,
+          "dropped": 0,
+          "start_offset_ms": 0.25304,
+          "drain_ms": 63.214872
+        }
+      ],
+      "per_second": [
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 58
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 58
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 58
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        }
+      ],
+      "errors": [],
+      "minimum_completion_per_s": null,
+      "max_generator_p99_ms": null,
+      "qualification_errors": [],
+      "stack_in_window_cpu_ms_per_completion": 12.324414715719064,
+      "stack_in_window_cpu_ms_by_role": {
+        "history": 6.647157190635451,
+        "matching": 1.7307692307692308,
+        "frontend": 3.8963210702341136,
+        "worker": 0.05016722408026756
+      },
+      "snapshot_lag_ns": [
+        515179,
+        320869
+      ],
+      "pair": 1,
+      "mode": "inline",
+      "shape": "fixed-echo",
+      "services": {
+        "history": {
+          "pid": 35893,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35906,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35920,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35939,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554714
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554715
+        }
+      }
+    },
+    {
+      "global_rate": 60,
+      "duration_s": 20.0,
+      "window_start_ns": 1796972635049706455,
+      "window_end_ns": 1796972655049706455,
+      "shards": 1,
+      "queue_policy": "unique",
+      "payload_bytes": 1024,
+      "sticky": false,
+      "scheduled": 1200,
+      "starts_in_window": 1200,
+      "started": 1200,
+      "starts_after_window": 0,
+      "successful": 1200,
+      "failed": 0,
+      "dropped": 0,
+      "completed_in_window": 1197,
+      "completed_after_window": 3,
+      "in_window_started_per_s": 60.0,
+      "in_window_completion_per_s": 59.85,
+      "middle_half_completion_per_s": 60.0,
+      "drained_completion_per_s": 59.77321985991518,
+      "latency_ms": {
+        "p50": 78.148618,
+        "p95": 109.88939,
+        "p99": 128.55362
+      },
+      "scheduled_to_completion_ms": {
+        "p50": 78.759589,
+        "p95": 110.568854,
+        "p99": 128.871403
+      },
+      "generator_lag_ms": {
+        "p50": 0.506728,
+        "p95": 1.034138,
+        "p99": 1.081553
+      },
+      "clients": [
+        {
+          "shard": 0,
+          "task_list": "benchmark-f49b698f-e303-4516-8c94-62cb12e8a1d9-0",
+          "cpu_affinity": "2-3",
+          "gomaxprocs": 2,
+          "cpu_seconds": 2.358976,
+          "cpu_equivalent_cores": 0.1175121343040214,
+          "cpu_ms_per_success": 1.9658133333333334,
+          "successful": 1200,
+          "failed": 0,
+          "dropped": 0,
+          "start_offset_ms": 1.599847,
+          "drain_ms": 75.918248
+        }
+      ],
+      "per_second": [
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 57
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        }
+      ],
+      "errors": [],
+      "minimum_completion_per_s": null,
+      "max_generator_p99_ms": null,
+      "qualification_errors": [],
+      "stack_in_window_cpu_ms_per_completion": 12.456140350877194,
+      "stack_in_window_cpu_ms_by_role": {
+        "history": 6.70843776106934,
+        "matching": 1.7543859649122806,
+        "frontend": 3.951545530492899,
+        "worker": 0.04177109440267335
+      },
+      "snapshot_lag_ns": [
+        450130,
+        321915
+      ],
+      "pair": 1,
+      "mode": "spawn",
+      "shape": "fixed-echo",
+      "services": {
+        "history": {
+          "pid": 35675,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 35686,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 35699,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 35720,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554165
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554714
+        }
+      }
+    },
+    {
+      "global_rate": 60,
+      "duration_s": 20.0,
+      "window_start_ns": 1796972688666813305,
+      "window_end_ns": 1796972708666813305,
+      "shards": 1,
+      "queue_policy": "unique",
+      "payload_bytes": 1024,
+      "sticky": false,
+      "scheduled": 1200,
+      "starts_in_window": 1200,
+      "started": 1200,
+      "starts_after_window": 0,
+      "successful": 1200,
+      "failed": 0,
+      "dropped": 0,
+      "completed_in_window": 1196,
+      "completed_after_window": 4,
+      "in_window_started_per_s": 60.0,
+      "in_window_completion_per_s": 59.8,
+      "middle_half_completion_per_s": 60.1,
+      "drained_completion_per_s": 59.77571613027597,
+      "latency_ms": {
+        "p50": 78.61974,
+        "p95": 101.038924,
+        "p99": 118.09341
+      },
+      "scheduled_to_completion_ms": {
+        "p50": 79.118876,
+        "p95": 101.873479,
+        "p99": 118.603233
+      },
+      "generator_lag_ms": {
+        "p50": 0.570011,
+        "p95": 1.025753,
+        "p99": 1.08423
+      },
+      "clients": [
+        {
+          "shard": 0,
+          "task_list": "benchmark-b0cd950a-d2f4-4b96-8a1d-4086430e1f15-0",
+          "cpu_affinity": "2-3",
+          "gomaxprocs": 2,
+          "cpu_seconds": 2.340618,
+          "cpu_equivalent_cores": 0.1165944277221318,
+          "cpu_ms_per_success": 1.950515,
+          "successful": 1200,
+          "failed": 0,
+          "dropped": 0,
+          "start_offset_ms": 0.188382,
+          "drain_ms": 75.05856
+        }
+      ],
+      "per_second": [
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 58
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 57
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 62
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 62
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        }
+      ],
+      "errors": [],
+      "minimum_completion_per_s": null,
+      "max_generator_p99_ms": null,
+      "qualification_errors": [],
+      "stack_in_window_cpu_ms_per_completion": 12.433110367892978,
+      "stack_in_window_cpu_ms_by_role": {
+        "history": 6.6806020066889635,
+        "matching": 1.7558528428093645,
+        "frontend": 3.9464882943143813,
+        "worker": 0.05016722408026756
+      },
+      "snapshot_lag_ns": [
+        429673,
+        340350
+      ],
+      "pair": 2,
+      "mode": "inline",
+      "shape": "fixed-echo",
+      "services": {
+        "history": {
+          "pid": 36107,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 36118,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 36132,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 36155,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554715
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554718
+        }
+      }
+    },
+    {
+      "global_rate": 60,
+      "duration_s": 20.0,
+      "window_start_ns": 1796972717154019943,
+      "window_end_ns": 1796972737154019943,
+      "shards": 1,
+      "queue_policy": "unique",
+      "payload_bytes": 1024,
+      "sticky": false,
+      "scheduled": 1200,
+      "starts_in_window": 1200,
+      "started": 1200,
+      "starts_after_window": 0,
+      "successful": 1200,
+      "failed": 0,
+      "dropped": 0,
+      "completed_in_window": 1196,
+      "completed_after_window": 4,
+      "in_window_started_per_s": 60.0,
+      "in_window_completion_per_s": 59.8,
+      "middle_half_completion_per_s": 59.4,
+      "drained_completion_per_s": 59.81933618318134,
+      "latency_ms": {
+        "p50": 77.736102,
+        "p95": 111.710353,
+        "p99": 197.315699
+      },
+      "scheduled_to_completion_ms": {
+        "p50": 78.421692,
+        "p95": 112.310047,
+        "p99": 198.254502
+      },
+      "generator_lag_ms": {
+        "p50": 0.567126,
+        "p95": 1.046338,
+        "p99": 1.087297
+      },
+      "clients": [
+        {
+          "shard": 0,
+          "task_list": "benchmark-6a6d265d-68e1-49a0-93cb-6edc030f6051-0",
+          "cpu_affinity": "2-3",
+          "gomaxprocs": 2,
+          "cpu_seconds": 2.353386,
+          "cpu_equivalent_cores": 0.11731770721967869,
+          "cpu_ms_per_success": 1.961155,
+          "successful": 1200,
+          "failed": 0,
+          "dropped": 0,
+          "start_offset_ms": 0.480457,
+          "drain_ms": 60.419027
+        }
+      ],
+      "per_second": [
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 56
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 58
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 62
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 53
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 67
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 59
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 61
+        },
+        {
+          "offered": 60,
+          "started": 60,
+          "completed": 60
+        }
+      ],
+      "errors": [],
+      "minimum_completion_per_s": null,
+      "max_generator_p99_ms": null,
+      "qualification_errors": [],
+      "stack_in_window_cpu_ms_per_completion": 12.433110367892976,
+      "stack_in_window_cpu_ms_by_role": {
+        "history": 6.688963210702341,
+        "matching": 1.7642140468227425,
+        "frontend": 3.9297658862876252,
+        "worker": 0.05016722408026756
+      },
+      "snapshot_lag_ns": [
+        447560,
+        296669
+      ],
+      "pair": 2,
+      "mode": "spawn",
+      "shape": "fixed-echo",
+      "services": {
+        "history": {
+          "pid": 36304,
+          "sha256": "36316891b65451bcaf1348fbc83b431ca04e5834b257fbff6f964c684b88a969",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "matching": {
+          "pid": 36316,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "frontend": {
+          "pid": 36328,
+          "sha256": "4a56b5b6d8f14116933ceb6b5a67782bcd5f8b0a4121ede54a023fb74ee67464",
+          "cpus": [
+            0,
+            1
+          ]
+        },
+        "worker": {
+          "pid": 36351,
+          "sha256": "605bfbb98a16095125bb993401f9202b02e3be55ba8eb904bf9ef101939187a1",
+          "cpus": [
+            0,
+            1
+          ]
+        }
+      },
+      "persistence": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9554718
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "inode": 9555262
+        }
+      }
+    }
+  ]
+}
