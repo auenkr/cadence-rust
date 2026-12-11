@@ -8,12 +8,22 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::codec::{Reader, Step, steps, task_ids};
-use crate::journal::{IoFault, WriteError};
+use crate::journal::{IoFault, Layout, WriteError};
 use crate::owner::{Checkpoint, Command, Commit, Notice, Owner, Rejection, Reply};
 
 const INSTANCE: i64 = 1;
 const LEASE: i64 = 1;
 const SMALL_EXTENT: u64 = 1024 * 1024;
+
+fn create(path: &Path, mode: &str) -> Owner {
+    let (capacity, layout) = match mode {
+        "expanding" => (0, Layout::Padded),
+        "initialized" => (SMALL_EXTENT, Layout::Padded),
+        "short" => (SMALL_EXTENT, Layout::Short),
+        _ => panic!("unknown fault layout {mode}"),
+    };
+    Owner::create_with_layout(path, LEASE, capacity, layout).unwrap()
+}
 
 fn execute<'a>(owner: &mut Owner, command: Command<'a>) -> Reply<'a> {
     let mut append = None;
@@ -56,9 +66,9 @@ fn verify(owner: &Owner, played: &[Step<'_>]) {
     );
 }
 
-fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, route: &str) {
+fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, route: &str) {
     let path = directory.join(format!("{route}-{mode}-differential"));
-    let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
+    let mut owner = create(&path, mode);
     // Another writer must be excluded until this owner drops the descriptor.
     assert!(Owner::reopen(&path).is_err());
     for (index, &step) in echo.iter().enumerate() {
@@ -90,7 +100,7 @@ fn differential(directory: &Path, echo: &[Step<'_>], mode: &str, capacity: u64, 
     );
 }
 
-fn fence_cases(directory: &Path, echoes: [&[Step<'_>]; 2], mode: &str, capacity: u64) {
+fn fence_cases(directory: &Path, echoes: [&[Step<'_>]; 2], mode: &str) {
     // Matching fallback's activity scheduling mutation has observable task rows.
     let echo = echoes[1];
     let step = echo[2];
@@ -109,7 +119,7 @@ fn fence_cases(directory: &Path, echoes: [&[Step<'_>]; 2], mode: &str, capacity:
         ("current-run", echoes[0][2], LEASE, Rejection::CurrentRun),
     ] {
         let path = directory.join(format!("{mode}-{case}"));
-        let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
+        let mut owner = create(&path, mode);
         for &prior in &echo[..2] {
             commit(&mut owner, prior);
         }
@@ -145,7 +155,7 @@ fn fence_cases(directory: &Path, echoes: [&[Step<'_>]; 2], mode: &str, capacity:
     }
 }
 
-fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
+fn write_faults(directory: &Path, step: Step<'_>, mode: &str) {
     for mutation in [false, true] {
         let phase = if mutation { "mutation" } else { "append" };
         for (label, fault, error) in [
@@ -172,7 +182,7 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
             ),
         ] {
             let path = directory.join(format!("{mode}-{phase}-{label}"));
-            let mut owner = Owner::create(&path, LEASE, capacity).unwrap();
+            let mut owner = create(&path, mode);
             let mut command = Command::new(INSTANCE, LEASE, step);
             if mutation {
                 command.mutation_io = fault;
@@ -226,9 +236,9 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
     }
 }
 
-fn independent(directory: &Path, step: Step<'_>) {
-    let mut a = Owner::create(&directory.join("independent-a"), LEASE, SMALL_EXTENT).unwrap();
-    let mut b = Owner::create(&directory.join("independent-b"), LEASE, SMALL_EXTENT).unwrap();
+fn independent(directory: &Path, step: Step<'_>, mode: &str) {
+    let mut a = create(&directory.join("independent-a"), mode);
+    let mut b = create(&directory.join("independent-b"), mode);
     let (held, fault_held) = mpsc::sync_channel(0);
     let (release, released) = mpsc::channel();
     let (done, a_done) = mpsc::sync_channel(0);
@@ -298,12 +308,7 @@ fn parse_checkpoint(name: &str) -> Checkpoint {
 pub fn child(directory: &Path, fixture: &[u8], mode: &str, name: &str) {
     let echo = steps(fixture).unwrap();
     let step = echo[0];
-    let capacity = if mode == "initialized" {
-        SMALL_EXTENT
-    } else {
-        0
-    };
-    let mut owner = Owner::create(directory, LEASE, capacity).unwrap();
+    let mut owner = create(directory, mode);
     let target = parse_checkpoint(name);
     owner.execute(
         Command::new(INSTANCE, LEASE, step),
@@ -363,9 +368,9 @@ fn kill_cases(directory: &Path, fixtures: &Path, step: Step<'_>, mode: &str) {
     }
 }
 
-fn corrupt_frame(directory: &Path, step: Step<'_>) {
+fn corrupt_frame(directory: &Path, step: Step<'_>, mode: &str) {
     let path = directory.join("checksum");
-    let mut owner = Owner::create(&path, LEASE, SMALL_EXTENT).unwrap();
+    let mut owner = create(&path, mode);
     let receipt = commit(&mut owner, step).receipt;
     drop(owner);
     let file = OpenOptions::new()
@@ -382,13 +387,23 @@ fn corrupt_frame(directory: &Path, step: Step<'_>) {
 }
 
 pub fn run(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
-    for (mode, capacity) in [("initialized", SMALL_EXTENT), ("expanding", 0)] {
-        differential(directory, echoes[0], mode, capacity, "local");
-        differential(directory, echoes[1], mode, capacity, "matching");
-        fence_cases(directory, echoes, mode, capacity);
-        write_faults(directory, echoes[1][0], mode, capacity);
+    for mode in ["initialized", "expanding"] {
+        differential(directory, echoes[0], mode, "local");
+        differential(directory, echoes[1], mode, "matching");
+        fence_cases(directory, echoes, mode);
+        write_faults(directory, echoes[1][0], mode);
         kill_cases(directory, fixtures, echoes[1][0], mode);
     }
-    independent(directory, echoes[1][0]);
-    corrupt_frame(directory, echoes[1][0]);
+    independent(directory, echoes[1][0], "initialized");
+    corrupt_frame(directory, echoes[1][0], "initialized");
+}
+
+pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
+    differential(directory, echoes[0], "short", "local");
+    differential(directory, echoes[1], "short", "matching");
+    fence_cases(directory, echoes, "short");
+    write_faults(directory, echoes[1][0], "short");
+    kill_cases(directory, fixtures, echoes[1][0], "short");
+    independent(directory, echoes[1][0], "short");
+    corrupt_frame(directory, echoes[1][0], "short");
 }

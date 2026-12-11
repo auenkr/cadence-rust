@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use crate::codec::{Reader, Step, bytes, invalid, number, task_ids};
-use crate::journal::{IoFault, Journal, Receipt, WriteError};
+use crate::journal::{Layout, IoFault, Journal, Receipt, WriteError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Identity<'a> {
@@ -241,8 +241,17 @@ pub struct Owner {
 
 impl Owner {
     pub fn create(path: &Path, epoch: i64, capacity: u64) -> io::Result<Self> {
+        Self::create_with_layout(path, epoch, capacity, Layout::Padded)
+    }
+
+    pub fn create_with_layout(
+        path: &Path,
+        epoch: i64,
+        capacity: u64,
+        layout: Layout,
+    ) -> io::Result<Self> {
         Ok(Self {
-            journal: Journal::create(path, epoch, capacity)?,
+            journal: Journal::create(path, epoch, capacity, layout)?,
             epoch,
             view: View::default(),
             encoded: Vec::new(),

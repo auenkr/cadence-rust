@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::codec::invalid;
 
 const MAGIC: [u8; 8] = *b"shard-v1";
+const SHORT_MAGIC: [u8; 8] = *b"shard-v2";
 const FRAME: [u8; 4] = *b"jr01";
 const BLOCK: usize = 4096;
 const MAX_FRAME: usize = 64 * 1024;
@@ -33,7 +34,23 @@ pub enum WriteError {
     Unknown,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Padded,
+    Short,
+}
+
+impl Layout {
+    fn write_len(self, payload: usize) -> usize {
+        match self {
+            Self::Padded => frame_size(payload),
+            Self::Short => HEADER + payload + FOOTER,
+        }
+    }
+}
+
 pub struct Journal {
+    layout: Layout,
     file: File,
     buffer: Vec<u8>,
     end: u64,
@@ -56,7 +73,8 @@ fn open(path: &Path, new: bool) -> io::Result<File> {
 }
 
 impl Journal {
-    pub fn create(path: &Path, epoch: i64, capacity: u64) -> io::Result<Self> {
+    pub fn create(path: &Path, epoch: i64, capacity: u64, layout: Layout) -> io::Result<Self> {
+        assert!(capacity != 0 || layout == Layout::Padded);
         // Initialization uses a separate buffered descriptor. Keep the lock on
         // the data-sync descriptor through initialization and owner lifetime.
         let file = open(path, true)?;
@@ -77,17 +95,21 @@ impl Journal {
             initial.seek(SeekFrom::Start(0))?;
         }
         let mut header = [0; BLOCK];
-        header[..8].copy_from_slice(&MAGIC);
+        header[..8].copy_from_slice(match layout {
+            Layout::Padded => &MAGIC,
+            Layout::Short => &SHORT_MAGIC,
+        });
         header[8..16].copy_from_slice(&epoch.to_le_bytes());
         header[16..24].copy_from_slice(&capacity.to_le_bytes());
         initial.write_all(&header)?;
         initial.sync_all()?;
         File::open(path.parent().unwrap())?.sync_all()?;
-        Ok(Self::new(file, capacity))
+        Ok(Self::new(file, capacity, layout))
     }
 
-    fn new(file: File, capacity: u64) -> Self {
+    fn new(file: File, capacity: u64, layout: Layout) -> Self {
         Self {
+            layout,
             file,
             capacity,
             buffer: Vec::with_capacity(MAX_FRAME),
@@ -103,16 +125,18 @@ impl Journal {
         let file = open(path, false)?;
         let mut header = [0; BLOCK];
         file.read_exact_at(&mut header, 0)?;
-        if header[..8] != MAGIC {
-            return Err(invalid("journal header"));
-        }
+        let layout = match header[..8] {
+            value if value == MAGIC => Layout::Padded,
+            value if value == SHORT_MAGIC => Layout::Short,
+            _ => return Err(invalid("journal header")),
+        };
         let epoch = i64::from_le_bytes(header[8..16].try_into().unwrap());
         let capacity = u64::from_le_bytes(header[16..24].try_into().unwrap());
         let length = file.metadata()?.len();
-        if capacity != 0 && capacity != length {
+        if (capacity != 0 && capacity != length) || (layout == Layout::Short && capacity == 0) {
             return Err(invalid("extent length"));
         }
-        let mut journal = Self::new(file, capacity);
+        let mut journal = Self::new(file, capacity, layout);
         while journal.end < length {
             let mut first = [0; HEADER];
             let available = usize::try_from((length - journal.end).min(HEADER as u64)).unwrap();
@@ -140,11 +164,12 @@ impl Journal {
                 journal.repair_tail(size)?;
                 break;
             }
-            journal.buffer.resize(size, 0);
+            let write_len = layout.write_len(payload);
+            journal.buffer.resize(write_len, 0);
             journal
                 .file
                 .read_exact_at(&mut journal.buffer, journal.end)?;
-            let seal = &journal.buffer[size - SEAL.len()..];
+            let seal = &journal.buffer[write_len - SEAL.len()..];
             if (0..SEAL.len()).any(|n| seal[..n] == SEAL[..n] && seal[n..].iter().all(|&b| b == 0))
             {
                 // Refuse to silently discard a detectable subsequent frame.
@@ -217,7 +242,7 @@ impl Journal {
         self.buffer.extend_from_slice(&self.end.to_le_bytes());
         self.buffer.extend_from_slice(data);
         let checksum = crc32fast::hash(&self.buffer);
-        self.buffer.resize(size - FOOTER, 0);
+        self.buffer.resize(self.layout.write_len(data.len()) - FOOTER, 0);
         self.buffer.extend_from_slice(&checksum.to_le_bytes());
         self.buffer.extend_from_slice(&SEAL);
 
@@ -225,10 +250,10 @@ impl Journal {
             fault,
             IoFault::ShortThenResume | IoFault::ShortKnownUnwritten | IoFault::ShortUnknown
         ) {
-            const PREFIX: usize = 137;
+            let prefix = 137.min(self.buffer.len() - SEAL.len());
             if self
                 .file
-                .write_all_at(&self.buffer[..PREFIX], self.end)
+                .write_all_at(&self.buffer[..prefix], self.end)
                 .is_err()
             {
                 return self.unknown();
@@ -236,7 +261,7 @@ impl Journal {
             match fault {
                 IoFault::ShortThenResume => self
                     .file
-                    .write_all_at(&self.buffer[PREFIX..], self.end + PREFIX as u64),
+                    .write_all_at(&self.buffer[prefix..], self.end + prefix as u64),
                 IoFault::ShortKnownUnwritten if self.repair_tail(size).is_ok() => {
                     return Err(WriteError::Unwritten);
                 }
@@ -278,7 +303,7 @@ impl Journal {
         {
             return Err(invalid("receipt header"));
         }
-        let mut frame = vec![0; size];
+        let mut frame = vec![0; self.layout.write_len(len)];
         self.file.read_exact_at(&mut frame, offset)?;
         Ok(checked_payload(&frame, len)?.to_vec())
     }

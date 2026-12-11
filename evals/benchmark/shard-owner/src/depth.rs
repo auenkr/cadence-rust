@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::bench::{self, LEASE, ShardStats, Ticks};
 use crate::codec::Step;
+use crate::journal::Layout;
 use crate::owner::Owner;
 
 const WARMUP: u64 = 5;
@@ -72,12 +73,20 @@ struct Counters {
     process: (f64, f64),
     host: (Ticks, Ticks),
     block: Vec<Vec<u64>>,
+    write_io: (u64, u64),
 }
 
 impl Counters {
     fn read(cpus: &[String], devices: &[String]) -> Self {
+        let time = Instant::now();
+        let process_io = fs::read_to_string("/proc/self/io").unwrap();
+        let count = |name| {
+            process_io.lines().find_map(|line| line.strip_prefix(name))
+                .unwrap().trim().parse().unwrap()
+        };
         Self {
-            time: Instant::now(),
+            time,
+            write_io: (count("wchar:"), count("syscw:")),
             process: bench::process_cpu(),
             host: bench::host_cpu(cpus),
             block: devices
@@ -138,7 +147,14 @@ fn stack_kib(addresses: &[usize]) -> (u64, u64) {
     (mapped, rss)
 }
 
-pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, devices: &[String]) {
+pub fn run(
+    root: &Path,
+    echoes: [&[Step<'_>]; 2],
+    cpus: &str,
+    shards: usize,
+    devices: &[String],
+    layout: Layout,
+) {
     assert!([32, 64, 96, 128].contains(&shards));
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
@@ -149,7 +165,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
         .collect();
     let owners: Vec<_> = paths
         .iter()
-        .map(|path| Owner::create(path, LEASE, capacity).unwrap())
+        .map(|path| Owner::create_with_layout(path, LEASE, capacity, layout).unwrap())
         .collect();
 
     let extents = Command::new("filefrag")
@@ -258,6 +274,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
             "\"peak_worker_stack_mapped_kib\":{},\"peak_worker_stack_rss_kib\":{},",
             "\"user_s\":{:.6},\"system_s\":{:.6},\"pair_busy_s\":{:.6},\"pair_kernel_s\":{:.6},",
             "\"guest_busy_s\":{:.6},\"guest_kernel_s\":{:.6},\"block_names\":{:?},",
+            "\"userspace_write_bytes\":{},\"userspace_write_calls\":{},",
             "\"block_start\":{:?},\"block_end\":{:?}}}"
         ),
         shards,
@@ -289,6 +306,8 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str, shards: usize, dev
         guest_busy,
         guest_kernel,
         devices,
+        after.write_io.0 - before.write_io.0,
+        after.write_io.1 - before.write_io.1,
         before.block,
         after.block,
     );

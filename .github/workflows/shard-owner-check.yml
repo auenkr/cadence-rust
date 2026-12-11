@@ -8,7 +8,7 @@ on:
       comparison:
         description: Journal benchmark to run
         type: choice
-        options: [legacy, depth]
+        options: [legacy, depth, short-frame]
         default: legacy
 permissions:
   contents: read
@@ -87,7 +87,18 @@ jobs:
           echo "$status" > "$out/faults.exit"
           cat "$out/faults.log"
           test "$status" = 0
-          if [[ "$COMPARISON" != depth ]]; then
+          if [[ "$COMPARISON" == short-frame ]]; then
+            # Keep initialized control files for the raw frame comparison.
+            mkdir "$work/short-only"
+            status=0
+            timeout 60 taskset -c "$cpus" "$binary" short-faults "$fixtures" "$work/short-only" > "$out/short-faults.log" 2>&1 || status=$?
+            echo "$status" > "$out/short-faults.exit"
+            cat "$out/short-faults.log"
+            test "$status" = 0
+            cp "$work/short-only/"*-differential "$work/faults/"
+            python3 summarize_short.py sizes "$work/faults" > "$out/record-sizes.json"
+            cat "$out/record-sizes.json"
+          elif [[ "$COMPARISON" != depth ]]; then
             timeout 600 taskset -c "$cpus" "$binary" bench "$fixtures" "$work/bench" > "$out/bench.log" 2>&1 || status=$?
             echo "$status" > "$out/bench.exit"
             cat "$out/bench.log"
@@ -98,7 +109,7 @@ jobs:
           fi
           source=$(findmnt -n -o SOURCE -T "$work")
           test -b "$source"
-          lsblk -b -o NAME,TYPE,SIZE,PKNAME,ROTA,MODEL,MAJ:MIN,MOUNTPOINTS > "$out/devices.txt"
+          lsblk -b -o NAME,TYPE,SIZE,PKNAME,ROTA,MODEL,MAJ:MIN,FSTYPE,LOG-SEC,PHY-SEC,ALIGNMENT,START,MOUNTPOINTS > "$out/devices.txt"
           device=$(lsblk -dn -o PKNAME "$source")
           device=${device:-$(lsblk -dn -o KNAME "$source")}
           shopt -s nullglob
@@ -133,14 +144,46 @@ jobs:
           done > "$out/device-queue.txt"
           echo "$device" > "$out/device.txt"
           df -B1 "$work" > "$out/filesystem-capacity.txt"
+          if [[ "$COMPARISON" == short-frame ]]; then
+            stat -f -c '%T %S' "$work" > "$out/fs-block.txt"
+            read -r filesystem block_bytes < "$out/fs-block.txt"
+            test "$filesystem" = ext2/ext3
+            test "$block_bytes" = 4096
+            # Slots coincide with filesystem blocks and contain an integer
+            # number of publicly reported logical and physical sectors.
+            while read -r node setting bytes; do
+              if [[ "$setting" == logical_block_size || "$setting" == physical_block_size ]]; then
+                test $((4096 % bytes)) = 0
+              fi
+            done < "$out/device-queue.txt"
+            cells=(padded short short padded)
+          else
+            cells=(32 64 32 96 32 128 32 128 32 96 32 64 32)
+          fi
           cell=0
-          for depth in 32 64 32 96 32 128 32 128 32 96 32 64 32; do
-            printf -v stem 'depth-%02d-%03d' "$cell" "$depth"
+          for arm in "${cells[@]}"; do
+            case "$arm" in
+              padded)
+                printf -v stem 'short-frame-%02d-%s' "$cell" "$arm"
+                mode=depth
+                arguments=(32 "${devices[@]}")
+                ;;
+              short)
+                printf -v stem 'short-frame-%02d-%s' "$cell" "$arm"
+                mode=short-depth
+                arguments=("${devices[@]}")
+                ;;
+              *)
+                printf -v stem 'depth-%02d-%03d' "$cell" "$arm"
+                mode=depth
+                arguments=("$arm" "${devices[@]}")
+                ;;
+            esac
             echo "Starting $stem on $device"
             mkdir "$work/bench/$stem"
             status=0
             /usr/bin/time -v -o "$out/$stem.time" timeout 240 taskset -c "$cpus" \
-              "$binary" depth "$fixtures" "$work/bench/$stem" "$cpus" "$depth" "${devices[@]}" \
+              "$binary" "$mode" "$fixtures" "$work/bench/$stem" "$cpus" "${arguments[@]}" \
               > "$out/$stem.log" 2>&1 || status=$?
             echo "$status" > "$out/$stem.exit"
             tail -15 "$out/$stem.log"
@@ -148,8 +191,13 @@ jobs:
             rm -rf "$work/bench/$stem"
             cell=$((cell + 1))
           done
-          python3 summarize_depth.py "$out" > "$out/depth.json"
-          cat "$out/depth.json"
+          if [[ "$COMPARISON" == short-frame ]]; then
+            python3 summarize_short.py summarize "$out" > "$out/short-frame.json"
+            cat "$out/short-frame.json"
+          else
+            python3 summarize_depth.py "$out" > "$out/depth.json"
+            cat "$out/depth.json"
+          fi
       - uses: actions/upload-artifact@v5
         if: always()
         with:

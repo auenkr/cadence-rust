@@ -11,7 +11,7 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let [_, mode, fixtures, directory, rest @ ..] = args.as_slice() else {
         panic!(
-            "usage: shard-owner-eval <faults|bench|depth|crash> <fixtures> <work> [mode arguments]"
+            "usage: shard-owner-eval <faults|short-faults|bench|depth|short-depth|crash> <fixtures> <work> [mode arguments]"
         );
     };
     let fixtures = Path::new(fixtures);
@@ -29,9 +29,13 @@ fn main() {
     }
     match (mode.as_str(), rest) {
         ("faults", []) => faults::run(directory, fixtures, echoes),
+        ("short-faults", []) => faults::short(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
         ("depth", [cpus, shards, devices @ ..]) => {
-            depth::run(directory, echoes, cpus, shards.parse().unwrap(), devices);
+            depth::run(directory, echoes, cpus, shards.parse().unwrap(), devices, journal::Layout::Padded);
+        }
+        ("short-depth", [cpus, devices @ ..]) => {
+            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short);
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
         _ => panic!("unknown mode or arguments"),
