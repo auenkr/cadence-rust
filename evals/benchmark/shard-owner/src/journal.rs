@@ -22,6 +22,7 @@ pub enum IoFault {
     Normal,
     KnownUnwritten,
     ShortThenResume,
+    ShortKnownUnwritten,
     ShortUnknown,
     FullUnknown,
 }
@@ -220,27 +221,38 @@ impl Journal {
         self.buffer.extend_from_slice(&checksum.to_le_bytes());
         self.buffer.extend_from_slice(&SEAL);
 
-        let result = if matches!(fault, IoFault::ShortThenResume | IoFault::ShortUnknown) {
-            self.file
-                .write_all_at(&self.buffer[..137], self.end)
-                .and_then(|()| {
-                    if fault == IoFault::ShortUnknown {
-                        Err(io::Error::other("unknown after writing 137 bytes"))
-                    } else {
-                        self.file.write_all_at(&self.buffer[137..], self.end + 137)
-                    }
-                })
+        let result = if matches!(
+            fault,
+            IoFault::ShortThenResume | IoFault::ShortKnownUnwritten | IoFault::ShortUnknown
+        ) {
+            const PREFIX: usize = 137;
+            if self.file.write_all_at(&self.buffer[..PREFIX], self.end).is_err() {
+                return self.unknown();
+            }
+            match fault {
+                IoFault::ShortThenResume => self
+                    .file
+                    .write_all_at(&self.buffer[PREFIX..], self.end + PREFIX as u64),
+                IoFault::ShortKnownUnwritten if self.repair_tail(size).is_ok() => {
+                    return Err(WriteError::Unwritten);
+                }
+                _ => return self.unknown(),
+            }
         } else {
             self.file.write_all_at(&self.buffer, self.end)
         };
         if result.is_err() || fault == IoFault::FullUnknown {
-            // Any syscall failure after submission is conservatively unknown.
-            self.stopped = true;
-            return Err(WriteError::Unknown);
+            return self.unknown();
         }
         let receipt = Receipt(self.end);
         self.end += size as u64;
         Ok(receipt)
+    }
+
+    fn unknown(&mut self) -> Result<Receipt, WriteError> {
+        // Failures after submission fence this owner until replay.
+        self.stopped = true;
+        Err(WriteError::Unknown)
     }
 
     pub fn read(&self, receipt: Receipt) -> io::Result<Vec<u8>> {

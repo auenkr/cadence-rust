@@ -156,6 +156,11 @@ fn write_faults(directory: &Path, step: Step<'_>, mode: &str, capacity: u64) {
             ),
             ("short-then-resume", IoFault::ShortThenResume, None),
             (
+                "short-known-unwritten",
+                IoFault::ShortKnownUnwritten,
+                Some(WriteError::Unwritten),
+            ),
+            (
                 "short-unknown",
                 IoFault::ShortUnknown,
                 Some(WriteError::Unknown),
