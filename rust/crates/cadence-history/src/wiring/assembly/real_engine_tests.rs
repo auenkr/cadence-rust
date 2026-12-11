@@ -2626,8 +2626,12 @@ mod write_cancel_guard {
             let task = tokio::spawn(continue_inline(
                 Some(Instant::now() + Duration::from_secs(30)),
                 async move {
-                    let started = engine.start_workflow_execution(&start_req("start-req")).await;
-                    finished_tx.send(started.map(|result| result.run_id)).unwrap();
+                    let started = engine
+                        .start_workflow_execution(&start_req("start-req"))
+                        .await;
+                    finished_tx
+                        .send(started.map(|result| result.run_id))
+                        .unwrap();
                     Ok(())
                 },
             ));
@@ -2652,7 +2656,10 @@ mod write_cancel_guard {
             assert_eq!(h.execs.inner.lock().unwrap().create_calls.len(), 1);
             assert_eq!(h.history.nodes.lock().unwrap().len(), 1);
             assert_eq!(h.execs.transfer_types(), baseline.execs.transfer_types());
-            assert_eq!(*transfer.0.lock().unwrap(), *baseline_transfer.0.lock().unwrap());
+            assert_eq!(
+                *transfer.0.lock().unwrap(),
+                *baseline_transfer.0.lock().unwrap()
+            );
             assert_eq!(*timer.0.lock().unwrap(), *baseline_timer.0.lock().unwrap());
             let read_level = |h: &Harness| {
                 h.core.shard.update_if_needed_and_get_queue_max_read_level(

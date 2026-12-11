@@ -226,71 +226,72 @@ impl pc::GoExecutionStore for MemExecutions {
             resume.notified().await;
         }
         let out = {
-        let mut g = self.inner.lock().unwrap();
-        let mode_name = match r.mode {
-            pc::CreateWorkflowMode::BrandNew => "BrandNew",
-            pc::CreateWorkflowMode::WorkflowIdReuse => "WorkflowIdReuse",
-            pc::CreateWorkflowMode::ContinueAsNew => "ContinueAsNew",
-            pc::CreateWorkflowMode::Zombie => "Zombie",
-        };
-        g.create_calls.push((
-            mode_name,
-            r.previous_run_id.clone(),
-            r.previous_last_write_version,
-        ));
-        if let Some(e) = g.create_errors.pop_front() {
-            return Err(e);
-        }
-        let s = r.new_workflow_snapshot;
-        let info = s.execution_info.clone();
-        let key_cur = (info.domain_id.clone(), info.workflow_id.clone());
-        if let Some(cur) = g.current.get(&key_cur).cloned() {
-            match r.mode {
-                pc::CreateWorkflowMode::BrandNew => {
-                    return Err(PersistenceError::WorkflowAlreadyStarted {
-                        message: "Workflow execution already running.".into(),
-                        start_request_id: cur.create_request_id,
-                        run_id: cur.run_id,
-                        state: cur.state,
-                        close_status: cur.close_status,
-                        last_write_version: cur.last_write_version,
-                    })
-                }
-                pc::CreateWorkflowMode::WorkflowIdReuse | pc::CreateWorkflowMode::ContinueAsNew => {
-                    if cur.run_id != r.previous_run_id {
-                        return Err(PersistenceError::CurrentWorkflowConditionFailed(format!(
-                            "current run {} != previous {}",
-                            cur.run_id, r.previous_run_id
-                        )));
-                    }
-                }
-                pc::CreateWorkflowMode::Zombie => {}
-            }
-        } else if matches!(
-            r.mode,
-            pc::CreateWorkflowMode::WorkflowIdReuse | pc::CreateWorkflowMode::ContinueAsNew
-        ) {
-            return Err(PersistenceError::CurrentWorkflowConditionFailed(
-                "no current run".into(),
+            let mut g = self.inner.lock().unwrap();
+            let mode_name = match r.mode {
+                pc::CreateWorkflowMode::BrandNew => "BrandNew",
+                pc::CreateWorkflowMode::WorkflowIdReuse => "WorkflowIdReuse",
+                pc::CreateWorkflowMode::ContinueAsNew => "ContinueAsNew",
+                pc::CreateWorkflowMode::Zombie => "Zombie",
+            };
+            g.create_calls.push((
+                mode_name,
+                r.previous_run_id.clone(),
+                r.previous_last_write_version,
             ));
-        }
-        store_tasks(&mut g, &s.tasks_by_category);
-        if !matches!(r.mode, pc::CreateWorkflowMode::Zombie) {
-            Self::set_current(&mut g, &info, s.start_version, s.last_write_version);
-        }
-        let out = pc::CurrentExecution {
-            run_id: info.run_id.clone(),
-            ..Default::default()
-        };
-        g.runs.insert(
-            (
-                info.domain_id.clone(),
-                info.workflow_id.clone(),
-                info.run_id.clone(),
-            ),
-            s,
-        );
-        out
+            if let Some(e) = g.create_errors.pop_front() {
+                return Err(e);
+            }
+            let s = r.new_workflow_snapshot;
+            let info = s.execution_info.clone();
+            let key_cur = (info.domain_id.clone(), info.workflow_id.clone());
+            if let Some(cur) = g.current.get(&key_cur).cloned() {
+                match r.mode {
+                    pc::CreateWorkflowMode::BrandNew => {
+                        return Err(PersistenceError::WorkflowAlreadyStarted {
+                            message: "Workflow execution already running.".into(),
+                            start_request_id: cur.create_request_id,
+                            run_id: cur.run_id,
+                            state: cur.state,
+                            close_status: cur.close_status,
+                            last_write_version: cur.last_write_version,
+                        })
+                    }
+                    pc::CreateWorkflowMode::WorkflowIdReuse
+                    | pc::CreateWorkflowMode::ContinueAsNew => {
+                        if cur.run_id != r.previous_run_id {
+                            return Err(PersistenceError::CurrentWorkflowConditionFailed(format!(
+                                "current run {} != previous {}",
+                                cur.run_id, r.previous_run_id
+                            )));
+                        }
+                    }
+                    pc::CreateWorkflowMode::Zombie => {}
+                }
+            } else if matches!(
+                r.mode,
+                pc::CreateWorkflowMode::WorkflowIdReuse | pc::CreateWorkflowMode::ContinueAsNew
+            ) {
+                return Err(PersistenceError::CurrentWorkflowConditionFailed(
+                    "no current run".into(),
+                ));
+            }
+            store_tasks(&mut g, &s.tasks_by_category);
+            if !matches!(r.mode, pc::CreateWorkflowMode::Zombie) {
+                Self::set_current(&mut g, &info, s.start_version, s.last_write_version);
+            }
+            let out = pc::CurrentExecution {
+                run_id: info.run_id.clone(),
+                ..Default::default()
+            };
+            g.runs.insert(
+                (
+                    info.domain_id.clone(),
+                    info.workflow_id.clone(),
+                    info.run_id.clone(),
+                ),
+                s,
+            );
+            out
         };
         let pause = self.create_committed_pause.lock().unwrap().take();
         if let Some((entered, resume)) = pause {

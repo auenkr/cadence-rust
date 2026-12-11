@@ -77,7 +77,9 @@ pub(crate) async fn continue_inline<T: Send + 'static>(
                 .copied()
                 .or_else(|| panic.downcast_ref::<String>().map(String::as_str));
             Err(Status::internal(match message {
-                Some(message) => format!("history handler task failed: task panicked with message {message:?}"),
+                Some(message) => {
+                    format!("history handler task failed: task panicked with message {message:?}")
+                }
                 None => "history handler task failed: task panicked".to_owned(),
             }))
         }
@@ -89,7 +91,11 @@ async fn with_deadline<T>(
     work: impl Future<Output = T>,
 ) -> T {
     match deadline {
-        Some(deadline) => crate::min_timeout::CALL_DEADLINE.scope(deadline, work).await,
+        Some(deadline) => {
+            crate::min_timeout::CALL_DEADLINE
+                .scope(deadline, work)
+                .await
+        }
         None => work.await,
     }
 }
@@ -792,7 +798,10 @@ mod continuation_tests {
         let check_context = move || {
             assert_eq!(crate::min_timeout::CALL_DEADLINE.with(|d| *d), deadline);
             assert_eq!(caller_type::current(), "unknown");
-            assert_eq!(caller_type::outbound_internal_default(false), Some("internal"));
+            assert_eq!(
+                caller_type::outbound_internal_default(false),
+                Some("internal")
+            );
             assert!(INBOUND_HEADERS.with(|headers| headers.is_empty()));
             assert!(INBOUND_DEADLINE.with(|d| d.is_none()));
         };
