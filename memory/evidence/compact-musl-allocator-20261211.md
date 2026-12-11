@@ -47,3 +47,13 @@ The archive SHA-256 is
 The [package evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787107675/artifacts/16524734079)
 matched GitHub's SHA-256
 `63d88256f94e6e5428e3c36306e1703caa9df0776f93fd7802930760c1ee1e0f`.
+
+The [exact-package recovery run](https://github.com/auenkr/cadence-rust/actions/runs/48787107675)
+concluded **success** at `698ef58b799fa6ac0f5d4efbd87345c3d4259b26`.
+All eight live executable digest checks passed. The signal-counter
+workflow advanced from one to two completed decisions after SIGKILL
+of all four roles. Both original database inodes and WAL modes were
+preserved, and 20 subsequent SDK echoes completed without failures.
+The [recovery evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787107675/artifacts/16525740536)
+matched SHA-256
+`8bfaf9f8a7647e1d989d8f0b34f87977eb13f211491d1640eee8cf884412a1db`.
