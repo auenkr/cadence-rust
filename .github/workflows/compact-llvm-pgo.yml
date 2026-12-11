@@ -1,8 +1,8 @@
-name: Compact SQLite LLVM PGO sizing
+name: Compact SQLite History and persistence PGO
 
 on:
   push:
-    branches: [t3/llvm-pgo-size-tuning]
+    branches: [t3/llvm-pgo-history-scope]
     paths:
       - .github/workflows/compact-llvm-pgo.yml
       - evals/benchmark/compact-pgo/**
@@ -147,7 +147,7 @@ jobs:
           path: ${{ runner.temp }}/profile-input
       - name: Build and seal the non-instrumented candidate
         run: |
-          evals/benchmark/compact-pgo/build.sh pgo-sized "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
+          evals/benchmark/compact-pgo/build.sh pgo-scoped "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
           cmp "$RUNNER_TEMP/profile-input/rustc.txt" "$RUNNER_TEMP/package/rustc.txt"
           cp "$RUNNER_TEMP/profile-input/"{profile.sha256,generator.sha256,training-drivers.sha256} "$RUNNER_TEMP/package/"
       - uses: actions/upload-artifact@v5
@@ -202,10 +202,16 @@ jobs:
           pgo="$RUNNER_TEMP/pgo"
           previous="$RUNNER_TEMP/previous-pgo"
           test "$(head -1 "$control/source.txt")" = "$COMPACT_SOURCE"
-          for record in source.txt base-image.txt rustc.txt cargo.txt linker.txt apk.txt recipe.Dockerfile; do
+          for record in source.txt base-image.txt rustc.txt cargo.txt linker.txt apk.txt; do
             cmp "$control/$record" "$pgo/$record"
             cmp "$previous/$record" "$pgo/$record"
           done
+          mkdir -p out
+          sed '/^ARG PGO_SCOPE_WRAPPER$/d; /export RUSTC_WRAPPER="\$PGO_SCOPE_WRAPPER"/d; /cp \/tmp\/compact-pgo-rustc-scope.txt/d' \
+            "$pgo/recipe.Dockerfile" > out/recipe-without-scope.Dockerfile
+          cmp "$control/recipe.Dockerfile" out/recipe-without-scope.Dockerfile
+          cmp "$previous/recipe.Dockerfile" out/recipe-without-scope.Dockerfile
+          cp "$pgo/rustc-scope.txt" out/
           for record in profile.sha256 generator.sha256 training-drivers.sha256; do
             cmp "$previous/$record" "$pgo/$record"
           done
