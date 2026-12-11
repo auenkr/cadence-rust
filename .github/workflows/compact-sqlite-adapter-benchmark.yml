@@ -1,8 +1,8 @@
-name: Compact SQLite shared unary benchmark
+name: Compact SQLite inline unary benchmark
 
 on:
   push:
-    branches: [t3/shared-unary-compact]
+    branches: [t3/shared-unary-inline-compact]
     paths:
       - .github/workflows/compact-sqlite-adapter-benchmark.yml
       - evals/e2e/frontend-gate/benchmark/**
@@ -24,6 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        shape: [echo, activities]
         include:
           - shape: echo
             requests: 6000
@@ -31,14 +32,12 @@ jobs:
           - shape: activities
             requests: 1500
             warmup: 100
+        control: [stock, boxed]
     env:
       SHAPE: ${{ matrix.shape }}
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
-      CONTROL_RUN: '48746950259'
-      CONTROL_SOURCE: 1ce78b5c00d24b274110abe2758ef1850697cbb4
-      CONTROL_ELF: dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0
-      CONTROL_ARCHIVE: b7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11
+      CONTROL: ${{ matrix.control }}
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -51,11 +50,31 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
-      - name: Resolve the candidate package run
+      - name: Select the sealed control and candidate package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          case "$CONTROL" in
+            stock)
+              cat >> "$GITHUB_ENV" <<'PACKAGE'
+          CONTROL_RUN=48746950259
+          CONTROL_SOURCE=1ce78b5c00d24b274110abe2758ef1850697cbb4
+          CONTROL_ELF=dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0
+          CONTROL_ARCHIVE=b7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11
+          CONTROL_FEATURES=sqlite-only
+          PACKAGE
+              ;;
+            boxed)
+              cat >> "$GITHUB_ENV" <<'PACKAGE'
+          CONTROL_RUN=48766150822
+          CONTROL_SOURCE=e0a2f7100cbb61d67d191c1d4c4124f5da7dd446
+          CONTROL_ELF=5adb38eed9f3e9b325c7af6083a33a0da9ca9ab971eee2d2045663999f460679
+          CONTROL_ARCHIVE=01095b4035864a7c5eacb46f2fdbc7ef729f5c8f57ba5512709cd7000a8c2651
+          CONTROL_FEATURES=sqlite-only,cadence-proto/shared-unary-eval
+          PACKAGE
+              ;;
+          esac
           run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow compact-relr.yml \
             --branch "${GITHUB_REF_NAME}" --limit 1 \
             --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv')
@@ -69,10 +88,15 @@ jobs:
           mkdir -p out
           git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
           test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
-          diff -u <(printf '%s\n' \
-            rust/crates/cadence-proto/Cargo.toml rust/crates/cadence-proto/build.rs \
-            rust/crates/cadence-proto/src/lib.rs rust/crates/cadence-proto/src/shared_unary.rs) \
-            <(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)
+          changed=(
+            rust/crates/cadence-proto/build.rs
+            rust/crates/cadence-proto/src/shared_unary.rs
+          )
+          if [[ "$CONTROL" == stock ]]; then
+            changed+=(rust/crates/cadence-proto/Cargo.toml rust/crates/cadence-proto/src/lib.rs)
+          fi
+          diff -u <(printf '%s\n' "${changed[@]}" | sort) \
+            <(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust | sort)
           git diff --exit-code "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- go scripts/go-overlay.sh
           git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
           (
@@ -115,7 +139,7 @@ jobs:
           for arm in control rust; do
             run=$CONTROL_RUN
             source=$CONTROL_SOURCE
-            features=sqlite-only
+            features=$CONTROL_FEATURES
             if [[ "$arm" == rust ]]; then
               run=$CANDIDATE_RUN
               source=$CANDIDATE_SOURCE
@@ -185,7 +209,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-sqlite-shared-unary-${{ matrix.shape }}
+          name: compact-sqlite-inline-unary-${{ matrix.control }}-${{ matrix.shape }}
           path: |
             out/
             !out/cadence-benchmark
