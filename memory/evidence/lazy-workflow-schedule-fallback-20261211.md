@@ -45,3 +45,16 @@ The [compact package](https://github.com/auenkr/cadence-rust/actions/runs/487859
 and [durable split-role benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48786078365)
 use the same dispatch change on the qualified SQLite-only package
 source.
+
+The [mixed Go/MySQL gate](https://github.com/auenkr/cadence-rust/actions/runs/48787278428)
+concluded **success** at workflow revision
+`b285f4689955422a076825ae7b2134ef4000c98b`, building Rust revision
+`83df40407bdbae7a7f4c3c2acc37e5dc7e9eb7a5` from a fresh target. Rust
+Frontend ran with Go Matching, History and Worker. All 299 steps
+passed, including SDK child workflow, completed backfill, API coverage
+and IPv6 gRPC. The build and gate executable records agree on SHA-256
+`0a6b4e6eabcbab84daec89a921a4857e5afc3c6ae8f55c415574064e657df213`.
+The workflow and lane exit codes were zero. The downloaded
+[evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787278428/artifacts/16525250195)
+matched its published SHA-256
+`09d2dd887d9fb9298657e72f79b1b0634bdd81e56749ce68d3cc40268b7cb114`.
