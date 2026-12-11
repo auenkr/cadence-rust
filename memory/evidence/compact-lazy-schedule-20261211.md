@@ -23,3 +23,18 @@ hashes, and measures four alternating pairs for each of echo and ten
 activities. Each pair uses two server logical CPUs, separate SDK CPUs
 and fresh disk-backed SQLite databases. The original Go SDK driver and
 workload are shared. Throughput, CPU, latency and memory are pending.
+
+## Built package
+
+The package job produced a **46,683,536-byte installed ELF** and a
+**14,186,020-byte archive**. Relative to the sealed control, those are
+384 and 4,500 bytes smaller. The package retained static PIE, packed
+relocations, unwind sections, and the three hardlinked launch names.
+The build exit code was zero. The ELF SHA-256 is
+`a66090803a5ade9e37417477ac8860309dd4f15f2576638f7fedeeb3c0d98702`.
+The archive SHA-256 is
+`c101e7472c44021e7e792ff7c9f9c02a3470b0f95dac69d9904d36210fb5864f`.
+The [package evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48785911112/artifacts/16523664149)
+matched GitHub's SHA-256
+`56cb40c26cc46ce653d2a928c8df3483ea6072c7c83f9c1b3d204977dceb454f`.
+Standalone recovery and the durable comparisons are still running.
