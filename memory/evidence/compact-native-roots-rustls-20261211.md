@@ -100,9 +100,9 @@ PostgreSQL contention checks each passed one test.
 [Logs artifact](https://github.com/auenkr/cadence-rust/actions/runs/48751418494/artifacts/16504173819)
 
 The smaller package remains an evaluation. The focused outbound
-HTTPS check below covers Frontend startup against a local JWKS
-endpoint. Cloud archival, configured proxies and older TLS peers
-remain unverified. Echo throughput stayed near the baseline and
+HTTPS checks below cover Frontend startup against a local JWKS
+endpoint. Cloud archival and live provider compatibility remain
+unverified. Echo throughput stayed near the baseline and
 one echo pair had a substantial tail-latency regression.
 
 ## Outbound HTTPS parity
@@ -116,3 +116,19 @@ With the fixture CA supplied via `SSL_CERT_FILE`, each Frontend fetched
 the JWKS over TLS 1.3 and opened its local listener. Both successful
 Frontends matched the exact live ELF hashes from their archived packages.
 [Package hashes and startup logs](https://github.com/auenkr/cadence-rust/actions/runs/48755523630/artifacts/16507880219)
+
+## TLS 1.2 and proxy follow-up
+
+[Run 48792944019](https://github.com/auenkr/cadence-rust/actions/runs/48792944019)
+passed at `3a031b9b1daebd65f4f7d856483645ae9f776765` using the same
+two sealed packages. Both Frontends fetched the JWKS over direct
+TLS 1.2 and 1.3, and over TLS 1.2 through an HTTP CONNECT proxy set
+with `HTTPS_PROXY`. With `NO_PROXY=localhost`, both fetched the keys
+directly and opened no proxy tunnels. Both rejected an untrusted
+certificate on the direct and proxied routes and rejected a direct
+hostname mismatch before sending the HTTP request. All eight successful
+Frontend launches matched their sealed ELF SHA-256.
+
+[Logs and package identities](https://github.com/auenkr/cadence-rust/actions/runs/48792944019/artifacts/16524879627),
+artifact ZIP SHA-256
+`24daf38ddf2f93af4a948482e66bf8eee8b5f27441d9f33609c5d20f1b21ec85`.
