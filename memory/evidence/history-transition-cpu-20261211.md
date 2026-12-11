@@ -140,7 +140,8 @@ after perf recorded 11,949 echo samples. The collector accepted exit
 codes 0 and 130. It now also accepts a subprocess return of
 `-SIGINT` and logs the observed result. Profile reduction still
 requires a readable stack recording and at least 1,000 samples.
-Both tagged echo SDK cells nonetheless reported 6,000 successful
+The initial stock run failed at the same check after recording
+17,799 samples. Both tagged echo SDK cells reported 6,000 successful
 workflows and zero errors. The recorder-off durable ledger verified
 36,453 measured history batches and 66,000 events across its 6,000
 closed executions. Of the 6,000 activity starts, 5,547 shared their
@@ -150,7 +151,14 @@ completion. The tagged recorder-off cell reached 213.87/s on AMD EPYC
 9V45. The partial recording did not produce categorized stacks.
 The artifact SHA-256 was
 `fb55f9b064b6d74716dbebd75c7ff3c012f90f0151c5846400eae3fa05ae6dfc`.
-[Initial tagged artifact](https://github.com/auenkr/cadence-rust/actions/runs/48682477720/artifacts/16474910382)
+[Initial tagged artifact](https://github.com/auenkr/cadence-rust/actions/runs/48682477720/artifacts/16474910382) ·
+[Initial stock artifact](https://github.com/auenkr/cadence-rust/actions/runs/48681574192/artifacts/16472788868)
+
+The stock archive matched SHA-256
+`eddb022e97000d7be42f79c95f0caec3d6b0e75677ceeab464d7cb3cf41397c3`.
+Its recorder-off echo completed all 6,000 workflows on AMD EPYC 9V74
+at 85.80/s. The initial tagged and stock results used different
+runners, so their throughput spread does not estimate tag overhead.
 
 The patched collector is running at
 `64d8f785e4c2f20677f32a4aca7b0be76ef18111`.
