@@ -212,13 +212,17 @@ pub trait WorkflowBackend: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<Value, CadenceError>> + Send + 'a>>;
 
     #[cfg(test)]
-    fn invoke_thrift<'a>(
+    fn invoke_typed_reply<'a>(
         &'a self,
-        _operation: WorkflowOperation,
-        _request: &'a Value,
-        _target_cluster: Option<&str>,
-    ) -> Option<ThriftFuture<'a>> {
-        None
+        operation: WorkflowOperation,
+        request: Value,
+        target_cluster: Option<String>,
+    ) -> WorkflowReplyFuture<'a> {
+        Box::pin(async move {
+            self.invoke_on_cluster(operation, request, target_cluster)
+                .await
+                .map(WorkflowReply::Json)
+        })
     }
 
     /// Forward a call to a selected Frontend cluster. Backends that do not
@@ -352,11 +356,6 @@ impl WorkflowReply {
 
 pub type WorkflowReplyFuture<'a> =
     Pin<Box<dyn Future<Output = Result<WorkflowReply, CadenceError>> + Send + 'a>>;
-
-#[cfg(test)]
-pub type ThriftFuture<'a> = Pin<
-    Box<dyn Future<Output = Result<Box<dyn cadence_thrift::value::ToThrift + Send>, CadenceError>> + Send + 'a>,
->;
 
 pub type WorkflowNext<'a> = Box<dyn FnMut(Option<String>) -> WorkflowReplyFuture<'a> + Send + 'a>;
 
@@ -1568,22 +1567,8 @@ impl<B: WorkflowBackend> Handler<B> {
         } else {
             None
         };
-        #[cfg(test)]
-        if _thrift {
-            if let Some(reply) =
-                self.backend
-                    .invoke_thrift(backend_operation, &request, target_cluster.as_deref())
-            {
-                let result = reply.await;
-                if let Some(guard) = poll_guard {
-                    guard.disarm();
-                }
-                return result.map(WorkflowReply::Thrift);
-            }
-        }
         let result = self
-            .backend
-            .invoke_on_cluster(backend_operation, request, target_cluster)
+            .invoke_backend(backend_operation, request, target_cluster, _thrift)
             .await;
         if let Some(guard) = poll_guard {
             guard.disarm();
@@ -1592,12 +1577,35 @@ impl<B: WorkflowBackend> Handler<B> {
             result?;
             return Ok(WorkflowReply::Json(serde_json::json!({"cancelRequested": true})));
         }
-        let response = result?;
-        match operation {
-            WorkflowOperation::PollForActivityTask => Ok(WorkflowReply::Json(shape_activity_poll_response(response))),
-            WorkflowOperation::PollForDecisionTask => Ok(WorkflowReply::Json(shape_decision_poll_response(response))),
-            _ => Ok(WorkflowReply::Json(response)),
+        match (operation, result?) {
+            (WorkflowOperation::PollForActivityTask, WorkflowReply::Json(response)) => {
+                Ok(WorkflowReply::Json(shape_activity_poll_response(response)))
+            }
+            (WorkflowOperation::PollForDecisionTask, WorkflowReply::Json(response)) => {
+                Ok(WorkflowReply::Json(shape_decision_poll_response(response)))
+            }
+            (_, response) => Ok(response),
         }
+    }
+
+    async fn invoke_backend(
+        &self,
+        operation: WorkflowOperation,
+        request: Value,
+        target_cluster: Option<String>,
+        _thrift: bool,
+    ) -> Result<WorkflowReply, CadenceError> {
+        #[cfg(test)]
+        if _thrift {
+            return self
+                .backend
+                .invoke_typed_reply(operation, request, target_cluster)
+                .await;
+        }
+        self.backend
+            .invoke_on_cluster(operation, request, target_cluster)
+            .await
+            .map(WorkflowReply::Json)
     }
 
     /// Go checks `limit.identityLength` on every Respond*/heartbeat call

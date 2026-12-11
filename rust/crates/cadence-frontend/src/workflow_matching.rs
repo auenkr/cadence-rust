@@ -2,8 +2,6 @@
 //! `WorkflowBackend` (Go `WorkflowHandler` poll/respond/history paths).
 #![allow(clippy::result_large_err)]
 
-use serde::Deserialize;
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1146,18 +1144,18 @@ impl ProductionBackend {
         &self,
         request: serde_json::Value,
     ) -> Result<serde_json::Value, CadenceError> {
-        to_json(&self.get_workflow_execution_history_typed(&request).await?)
+        to_json(&self.get_workflow_execution_history_typed(request).await?)
     }
 
     pub(crate) async fn get_workflow_execution_history_typed(
         &self,
-        request: &serde_json::Value,
+        request: serde_json::Value,
     ) -> Result<st::GetWorkflowExecutionHistoryResponse, CadenceError> {
         let raw_enabled = request
             .get("__rawHistory")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        let req = st::GetWorkflowExecutionHistoryRequest::deserialize(request)
+        let req: st::GetWorkflowExecutionHistoryRequest = serde_json::from_value(request)
             .map_err(|e| bad_request(format!("invalid request: {e}")))?;
         let domain_id = self.domain_id(&req.domain)?;
         let access = self.access()?;

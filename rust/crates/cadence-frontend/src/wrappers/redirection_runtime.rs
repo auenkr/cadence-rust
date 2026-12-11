@@ -880,16 +880,20 @@ impl<B: WorkflowBackend> WorkflowBackend for ForwardingBackend<B> {
     }
 
     #[cfg(test)]
-    fn invoke_thrift<'a>(
+    fn invoke_typed_reply<'a>(
         &'a self,
         operation: WorkflowOperation,
-        request: &'a Value,
-        target_cluster: Option<&str>,
-    ) -> Option<crate::handler_workflow::ThriftFuture<'a>> {
-        if target_cluster.is_some_and(|cluster| cluster != self.current_cluster) {
-            return None;
+        request: Value,
+        target_cluster: Option<String>,
+    ) -> crate::handler_workflow::WorkflowReplyFuture<'a> {
+        if target_cluster.as_deref().is_some_and(|cluster| cluster != self.current_cluster) {
+            return Box::pin(async move {
+                self.invoke_on_cluster(operation, request, target_cluster)
+                    .await
+                    .map(crate::handler_workflow::WorkflowReply::Json)
+            });
         }
-        self.inner.invoke_thrift(operation, request, None)
+        self.inner.invoke_typed_reply(operation, request, None)
     }
 
     fn invoke_remote_public<'a>(

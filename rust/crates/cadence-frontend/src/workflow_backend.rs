@@ -790,34 +790,29 @@ impl WorkflowBackend for ProductionBackend {
     }
 
     #[cfg(test)]
-    fn invoke_thrift<'a>(
+    fn invoke_typed_reply<'a>(
         &'a self,
         operation: WorkflowOperation,
-        request: &'a serde_json::Value,
-        _: Option<&str>,
-    ) -> Option<crate::handler_workflow::ThriftFuture<'a>> {
+        request: serde_json::Value,
+        _: Option<String>,
+    ) -> crate::handler_workflow::WorkflowReplyFuture<'a> {
+        use crate::handler_workflow::WorkflowReply;
         use WorkflowOperation as Op;
-        if !matches!(
-            operation,
-            Op::PollForDecisionTask | Op::RespondDecisionTaskCompleted | Op::GetWorkflowExecutionHistory
-        ) {
-            return None;
-        }
-        Some(Box::pin(async move {
+
+        Box::pin(async move {
             let response: Box<dyn ToThrift + Send> = match operation {
-                Op::PollForDecisionTask => Box::new(self.poll_decision_typed(request).await?),
+                Op::PollForDecisionTask => Box::new(self.poll_decision_typed(&request).await?),
                 Op::RespondDecisionTaskCompleted => {
-                    Box::new(self.respond_decision_completed_typed(request).await?)
+                    Box::new(self.respond_decision_completed_typed(&request).await?)
                 }
                 Op::GetWorkflowExecutionHistory => {
                     Box::new(self.get_workflow_execution_history_typed(request).await?)
                 }
-                _ => unreachable!(),
+                _ => return self.dispatch(operation, request).await.map(WorkflowReply::Json),
             };
-            Ok(response)
-        }))
+            Ok(WorkflowReply::Thrift(response))
+        })
     }
-
 }
 
 /// `WorkflowApi` installed into the shared transports: the ported Go

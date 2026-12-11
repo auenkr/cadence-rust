@@ -733,7 +733,9 @@ pub(crate) fn uses_typed_reply(operation: &str) -> bool {
     matches!(
         operation,
         "PollForDecisionTask" | "RespondDecisionTaskCompleted" | "GetWorkflowExecutionHistory"
-    ) && *ENABLED.get_or_init(|| std::env::var("FRONTEND_BUDGET_HANDLER").as_deref() == Ok("typed"))
+    ) && *ENABLED.get_or_init(|| {
+        FIXTURE.get().is_some() && std::env::var("FRONTEND_BUDGET_HANDLER").as_deref() == Ok("typed")
+    })
 }
 
 fn frontend(store: CapturedStore) -> AppState {
