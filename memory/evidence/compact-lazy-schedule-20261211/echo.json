@@ -1,0 +1,146 @@
+{
+  "artifact_sha256": "6bcbbc7940e0574c91135c0b38e21f201bddee372f1d1216fe55c2797843d0d0",
+  "shape": "echo",
+  "successful": 48000,
+  "server_cpu_ids": [
+    0,
+    1
+  ],
+  "live_executable_checks": 64,
+  "package": {
+    "control": {
+      "source": "cbfaef1cf53faf18afbe0e02f02fd96ea7f29921",
+      "elf_sha256": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57",
+      "archive_sha256": "ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222",
+      "installed_bytes": 46683920,
+      "archive_bytes": 14190520
+    },
+    "rust": {
+      "source": "403492ec49c94e5fb97e856e98868fbc59f7e655",
+      "elf_sha256": "a66090803a5ade9e37417477ac8860309dd4f15f2576638f7fedeeb3c0d98702",
+      "archive_sha256": "c101e7472c44021e7e792ff7c9f9c02a3470b0f95dac69d9904d36210fb5864f",
+      "installed_bytes": 46683536,
+      "archive_bytes": 14186020
+    }
+  },
+  "filesystem": "TARGET SOURCE         FSTYPE OPTIONS\n/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback",
+  "sdk_binary_hashes": "af38d1fa5ee75b2e83f66a20433b530a17a1a935f37e5b8751b194216de465ca  out/cadence-benchmark\n549d9223523c8ff2f83b57a4d9c1af4ce705e27e102d6bd234ec79d1bad510d7  out/cadence-cli",
+  "paired_changes": [
+    {
+      "repeat": 1,
+      "control": {
+        "full_workflows_per_second": 80.5523746848495,
+        "middle_half_workflows_per_second": 85.39768477038206,
+        "server_cpu_ms_per_workflow": 12.198449333333333,
+        "p95_ms": 3644.4672219999998,
+        "p99_ms": 4542.540769,
+        "peak_stack_cgroup_memory_bytes": 373538816
+      },
+      "rust": {
+        "full_workflows_per_second": 92.17480416055002,
+        "middle_half_workflows_per_second": 100.62609488482434,
+        "server_cpu_ms_per_workflow": 11.716200666666667,
+        "p95_ms": 2630.508052,
+        "p99_ms": 3293.56131,
+        "peak_stack_cgroup_memory_bytes": 373911552
+      },
+      "percentage_change": {
+        "full_workflows_per_second": 14.428413217079882,
+        "middle_half_workflows_per_second": 17.832345403026494,
+        "server_cpu_ms_per_workflow": -3.953360410727602,
+        "p95_ms": -27.821876511309718,
+        "p99_ms": -27.495173351519565,
+        "peak_stack_cgroup_memory_bytes": 0.09978507829291328
+      }
+    },
+    {
+      "repeat": 2,
+      "rust": {
+        "full_workflows_per_second": 81.13961595989608,
+        "middle_half_workflows_per_second": 79.36928158219132,
+        "server_cpu_ms_per_workflow": 11.9592445,
+        "p95_ms": 3185.360326,
+        "p99_ms": 4597.258597999999,
+        "peak_stack_cgroup_memory_bytes": 377446400
+      },
+      "control": {
+        "full_workflows_per_second": 70.01360823592275,
+        "middle_half_workflows_per_second": 76.80455709725912,
+        "server_cpu_ms_per_workflow": 12.698402166666666,
+        "p95_ms": 3740.830533,
+        "p99_ms": 5488.991016,
+        "peak_stack_cgroup_memory_bytes": 386895872
+      },
+      "percentage_change": {
+        "full_workflows_per_second": 15.891207444247634,
+        "middle_half_workflows_per_second": 3.339286862476709,
+        "server_cpu_ms_per_workflow": -5.82087145268525,
+        "p95_ms": -14.848847123650222,
+        "p99_ms": -16.245834897537037,
+        "peak_stack_cgroup_memory_bytes": -2.4423811893242386
+      }
+    },
+    {
+      "repeat": 3,
+      "control": {
+        "full_workflows_per_second": 48.49833158223733,
+        "middle_half_workflows_per_second": 49.996616325667205,
+        "server_cpu_ms_per_workflow": 13.580356666666667,
+        "p95_ms": 6022.374227,
+        "p99_ms": 9428.141631999999,
+        "peak_stack_cgroup_memory_bytes": 371535872
+      },
+      "rust": {
+        "full_workflows_per_second": 55.47351330661413,
+        "middle_half_workflows_per_second": 57.70867691832422,
+        "server_cpu_ms_per_workflow": 13.236895833333334,
+        "p95_ms": 5313.224217,
+        "p99_ms": 10395.203078999999,
+        "peak_stack_cgroup_memory_bytes": 366837760
+      },
+      "percentage_change": {
+        "full_workflows_per_second": 14.382312745231607,
+        "middle_half_workflows_per_second": 15.4251650600159,
+        "server_cpu_ms_per_workflow": -2.5291002420898656,
+        "p95_ms": -11.775256456509808,
+        "p99_ms": 10.257179884927714,
+        "peak_stack_cgroup_memory_bytes": -1.2645110079707145
+      }
+    },
+    {
+      "repeat": 4,
+      "rust": {
+        "full_workflows_per_second": 67.67712023976851,
+        "middle_half_workflows_per_second": 66.48249591243858,
+        "server_cpu_ms_per_workflow": 12.3097035,
+        "p95_ms": 4067.5737400000003,
+        "p99_ms": 5081.016935,
+        "peak_stack_cgroup_memory_bytes": 377929728
+      },
+      "control": {
+        "full_workflows_per_second": 90.6025798924892,
+        "middle_half_workflows_per_second": 97.69271984351434,
+        "server_cpu_ms_per_workflow": 12.028247333333333,
+        "p95_ms": 2978.137104,
+        "p99_ms": 3978.602424,
+        "peak_stack_cgroup_memory_bytes": 385978368
+      },
+      "percentage_change": {
+        "full_workflows_per_second": -25.303318823729406,
+        "middle_half_workflows_per_second": -31.9473385335865,
+        "server_cpu_ms_per_workflow": 2.3399599199018795,
+        "p95_ms": 36.581144452240125,
+        "p99_ms": 27.708586923637778,
+        "peak_stack_cgroup_memory_bytes": -2.0852567571869707
+      }
+    }
+  ],
+  "median_percentage_changes": {
+    "full_workflows_per_second": 14.405362981155744,
+    "middle_half_workflows_per_second": 9.382225961246304,
+    "server_cpu_ms_per_workflow": -3.2412303264087337,
+    "p95_ms": -13.312051790080016,
+    "p99_ms": -2.9943275063046615,
+    "peak_stack_cgroup_memory_bytes": -1.6748838825788426
+  }
+}

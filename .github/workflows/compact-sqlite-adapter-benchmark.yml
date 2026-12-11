@@ -1,4 +1,4 @@
-name: Compact SQLite lazy Schedule benchmark
+name: Compact SQLite lazy Schedule matched-rate benchmark
 
 on:
   push:
@@ -26,15 +26,18 @@ jobs:
       matrix:
         include:
           - shape: echo
-            requests: 6000
+            requests: 2000
             warmup: 200
+            rate: 40
           - shape: activities
-            requests: 1500
+            requests: 900
             warmup: 100
+            rate: 20
     env:
       SHAPE: ${{ matrix.shape }}
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
+      RATE: ${{ matrix.rate }}
       CONTROL_RUN: '48669912655'
       CONTROL_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
       CONTROL_ELF: 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57
@@ -152,7 +155,7 @@ jobs:
             cp "$dir/binaries.sha256" "out/$arm-package.sha256"
           done
           test "$(head -1 out/control-binary.sha256)" != "$(head -1 out/rust-binary.sha256)"
-      - name: Run the durable SQLite smoke and four alternating pairs
+      - name: Run the durable SQLite smoke and four matched-rate pairs
         env:
           MYSQL_ARGS: none
           BENCH_VERIFY_LIVE_EXE: '1'
@@ -168,13 +171,34 @@ jobs:
           "${benchmark[@]}" --requests 20 --warmup 5 --concurrency 4 --repetitions 1 --output-dir out/sql-preflight
           status=0
           "${benchmark[@]}" --requests "$REQUESTS" --warmup "$WARMUP" --concurrency 128 --repetitions 4 \
+            --target-rate "$RATE" \
             2>&1 | tee out/paired-runner.log || status=$?
           echo "$status" > out/paired-runner.exit
           exit "$status"
+      - name: Verify admitted starts in every measured cell
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          target = float(os.environ["RATE"])
+          count = int(os.environ["REQUESTS"])
+          reports = sorted(Path("out/paired-benchmark").glob("result-*-c128-samples.json"))
+          assert len(reports) == 8, reports
+          measured = {}
+          for report in reports:
+              starts = sorted(row["start_unix_nano"] for row in json.loads(report.read_text()))
+              assert len(starts) == count, (report, len(starts), count)
+              rate = (count - 1) * 1e9 / (starts[-1] - starts[0])
+              measured[report.name] = rate
+              assert abs(rate / target - 1) <= 0.02, (report, rate, target)
+          Path("out/admitted-rates.json").write_text(json.dumps(measured, indent=2) + "\n")
+          PY
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-lazy-schedule-${{ matrix.shape }}
+          name: compact-lazy-schedule-paced-${{ matrix.shape }}
           path: |
             out/
             !out/cadence-benchmark

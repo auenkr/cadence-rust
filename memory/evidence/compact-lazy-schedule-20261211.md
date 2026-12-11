@@ -49,3 +49,34 @@ follow-up echoes with zero failures. The
 [recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48785911112/artifacts/16523704467)
 ZIP matched SHA-256
 `370a4f7f500dfc947672589ef1a8e35851d2fee824fca1602998151cd01bc88f`.
+
+## Saturated durable SDK comparison
+
+The [paired run](https://github.com/auenkr/cadence-rust/actions/runs/48786078365)
+concluded **success** at `501af4f61c9207801936b54f08e9af1270ce3d25`.
+All 60,000 measured workflows completed and all 128 live executable
+digest checks matched the sealed packages. The echo pairs ran
+on an AMD EPYC 9V74 and the ten-activity pairs on an AMD EPYC 9V45.
+Each shape used two server logical CPUs and separate driver CPUs.
+
+| Median paired change | Echo | Ten activities |
+| --- | ---: | ---: |
+| Full throughput | +14.41% | +1.64% |
+| Middle-half throughput | +9.38% | +5.67% |
+| Stack CPU per completion | −3.24% | −4.01% |
+| p99 | −2.99% | +0.97% |
+| Sampled peak stack cgroup memory | −1.67% | −1.51% |
+
+Three echo pairs saved CPU and gained throughput, but the fourth
+used 2.34% more CPU, lost 25.30% throughput and had 27.71% higher
+p99. Echo p99 rose in two pairs. In the activity workload, two pairs
+lost throughput and two had higher p99. The best lazy Schedule echo
+cell reached **92.17/s**, and individual control cells ranged from
+48.50 to 90.60/s on the same runner. The uncontrolled rate and
+variable tails justify a second comparison at equal admitted load
+before interpreting the CPU differences.
+
+[Verified echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48786078365/artifacts/16525682241)
+· [Verified activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48786078365/artifacts/16525238764)
+· [Echo pairs and digest](compact-lazy-schedule-20261211/echo.json)
+· [Activity pairs and digest](compact-lazy-schedule-20261211/activities.json)
