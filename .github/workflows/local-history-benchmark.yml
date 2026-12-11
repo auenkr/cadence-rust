@@ -30,7 +30,7 @@ jobs:
       - run: scripts/go-overlay.sh
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go/go.mod
+          go-version: '1.26.2'
           cache: false
       - name: Verify and reuse stock release binaries
         env:
@@ -69,12 +69,14 @@ jobs:
             go build -trimpath -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/release/cadence-cli" ./cmd/tools/cli &&
             cd ../evals/e2e/frontend-gate &&
             gofmt -w benchmark/main.go &&
-            go build -mod=readonly -trimpath -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/release/sdk" ./benchmark
+            go build -trimpath -o "$RUNNER_TEMP/release/sdk" ./benchmark
           ) > out/go.log 2>&1 || status=$?
           echo "$status" > out/go.exit
           tail -30 out/go.log
           test "$status" = 0
+          go version > out/go-version.txt
           (cd "$RUNNER_TEMP/release" && sha256sum cadence-* sdk) > out/sha256sums.txt
+          printf '%s  %s\n' b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7 "$RUNNER_TEMP/release/sdk" | sha256sum -c
       - name: Verify file-backed runner and install perf
         run: |
           sudo ln -s "$RUNNER_TEMP/release" /binaries
