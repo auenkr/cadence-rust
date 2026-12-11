@@ -1,15 +1,15 @@
-name: Shard owner journal check
+name: Shard owner direct journal comparison
 on:
   push:
-    branches: [t3/shard-owner-poc]
+    branches: [t3/shard-owner-direct-io]
     paths: ['.github/workflows/shard-owner-check.yml', 'evals/benchmark/shard-owner/Cargo.*', 'evals/benchmark/shard-owner/src/**', 'evals/benchmark/shard-owner/fixtures/**']
   workflow_dispatch:
     inputs:
       comparison:
         description: Journal benchmark to run
         type: choice
-        options: [legacy, depth, short-frame]
-        default: legacy
+        options: [direct-io, legacy, depth, short-frame]
+        default: direct-io
 permissions:
   contents: read
 concurrency:
@@ -55,7 +55,7 @@ jobs:
           sha256sum "$CARGO_TARGET_DIR/release/shard-owner-eval" > "$out/journal-binary.sha256"
       - name: One-shard differential, fault matrix and two-CPU comparison
         env:
-          COMPARISON: ${{ inputs.comparison }}
+          COMPARISON: ${{ inputs.comparison || 'direct-io' }}
         run: |
           root="$GITHUB_WORKSPACE"
           out="$root/out"
@@ -98,6 +98,16 @@ jobs:
             cp "$work/short-only/"*-differential "$work/faults/"
             python3 summarize_short.py sizes "$work/faults" > "$out/record-sizes.json"
             cat "$out/record-sizes.json"
+          elif [[ "$COMPARISON" == direct-io ]]; then
+            mkdir "$work/direct"
+            status=0
+            timeout 60 taskset -c "$cpus" "$binary" direct-faults "$fixtures" "$work/direct" > "$out/direct-faults.log" 2>&1 || status=$?
+            echo "$status" > "$out/direct-faults.exit"
+            cat "$out/direct-faults.log"
+            test "$status" = 0
+            for route in local matching; do
+              cmp --ignore-initial=8 "$work/faults/$route-initialized-differential" "$work/direct/$route-direct-differential"
+            done
           elif [[ "$COMPARISON" != depth ]]; then
             timeout 600 taskset -c "$cpus" "$binary" bench "$fixtures" "$work/bench" > "$out/bench.log" 2>&1 || status=$?
             echo "$status" > "$out/bench.exit"
@@ -144,7 +154,7 @@ jobs:
           done > "$out/device-queue.txt"
           echo "$device" > "$out/device.txt"
           df -B1 "$work" > "$out/filesystem-capacity.txt"
-          if [[ "$COMPARISON" == short-frame ]]; then
+          if [[ "$COMPARISON" == short-frame || "$COMPARISON" == direct-io ]]; then
             stat -f -c '%T %S' "$work" > "$out/fs-block.txt"
             read -r _ block_bytes < "$out/fs-block.txt"
             test "$(findmnt -n -o FSTYPE -T "$work")" = ext4
@@ -156,7 +166,11 @@ jobs:
                 test $((4096 % bytes)) = 0
               fi
             done < "$out/device-queue.txt"
-            cells=(padded short short padded)
+            if [[ "$COMPARISON" == direct-io ]]; then
+              cells=(padded direct direct padded)
+            else
+              cells=(padded short short padded)
+            fi
           else
             cells=(32 64 32 96 32 128 32 128 32 96 32 64 32)
           fi
@@ -164,9 +178,14 @@ jobs:
           for arm in "${cells[@]}"; do
             case "$arm" in
               padded)
-                printf -v stem 'short-frame-%02d-%s' "$cell" "$arm"
+                printf -v stem '%s-%02d-%s' "$COMPARISON" "$cell" "$arm"
                 mode=depth
                 arguments=(32 "${devices[@]}")
+                ;;
+              direct)
+                printf -v stem 'direct-io-%02d-%s' "$cell" "$arm"
+                mode=direct-depth
+                arguments=("${devices[@]}")
                 ;;
               short)
                 printf -v stem 'short-frame-%02d-%s' "$cell" "$arm"
@@ -194,6 +213,9 @@ jobs:
           if [[ "$COMPARISON" == short-frame ]]; then
             python3 summarize_short.py summarize "$out" > "$out/short-frame.json"
             cat "$out/short-frame.json"
+          elif [[ "$COMPARISON" == direct-io ]]; then
+            python3 summarize_short.py direct "$out" > "$out/direct-io.json"
+            cat "$out/direct-io.json"
           else
             python3 summarize_depth.py "$out" > "$out/depth.json"
             cat "$out/depth.json"

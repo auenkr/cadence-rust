@@ -20,6 +20,7 @@ fn create(path: &Path, mode: &str) -> Owner {
         "expanding" => (0, Layout::Padded),
         "initialized" => (SMALL_EXTENT, Layout::Padded),
         "short" => (SMALL_EXTENT, Layout::Short),
+        "direct" => (SMALL_EXTENT, Layout::Direct),
         _ => panic!("unknown fault layout {mode}"),
     };
     Owner::create_with_layout(path, LEASE, capacity, layout).unwrap()
@@ -452,4 +453,58 @@ pub fn short(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
     independent(directory, echoes[1][0], "short");
     corrupt_frame(directory, echoes[1][0], "short");
     slot_boundaries(directory);
+}
+
+
+pub fn direct(directory: &Path, fixtures: &Path, echoes: [&[Step<'_>]; 2]) {
+    differential(directory, echoes[0], "direct", "local");
+    differential(directory, echoes[1], "direct", "matching");
+    fence_cases(directory, echoes, "direct");
+    write_faults(directory, echoes[1][0], "direct");
+    kill_cases(directory, fixtures, echoes[1][0], "direct");
+    independent(directory, echoes[1][0], "direct");
+    corrupt_frame(directory, echoes[1][0], "direct");
+    direct_multiblock(directory);
+}
+
+fn direct_multiblock(directory: &Path) {
+    use crate::journal::BLOCK;
+
+    let path = directory.join("direct-multiblock");
+    let data = vec![0x5b; BLOCK + 13];
+    let mut journal = Journal::create(&path, LEASE, SMALL_EXTENT, Layout::Direct).unwrap();
+    let first = journal.write(b"first", IoFault::Normal).unwrap();
+    let second = journal.write(&data, IoFault::ShortThenResume).unwrap();
+    let tail = journal.end();
+    assert_eq!(first.0 + BLOCK as u64, second.0);
+    assert_eq!(second.0 + 2 * BLOCK as u64, tail);
+    assert_eq!(
+        journal.write(&data, IoFault::ShortUnknown),
+        Err(WriteError::Unknown)
+    );
+    assert_eq!(
+        journal.write(b"blocked", IoFault::Normal),
+        Err(WriteError::Unknown)
+    );
+    drop(journal);
+
+    let mut recovered = Vec::new();
+    let (mut journal, _) = Journal::reopen(&path, |epoch, offset, bytes| {
+        assert_eq!(epoch, LEASE);
+        recovered.push((offset, bytes.to_vec()));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(recovered, [(first, b"first".to_vec()), (second, data)]);
+    assert_eq!(journal.end(), tail);
+    let retry = journal.write(b"retry", IoFault::Normal).unwrap();
+    assert_eq!(retry, Receipt(tail));
+    drop(journal);
+
+    let (journal, _) = Journal::reopen(&path, |_, _, _| Ok(())).unwrap();
+    assert_eq!(journal.end(), tail + BLOCK as u64);
+    assert_eq!(journal.read(retry).unwrap(), b"retry");
+    println!(
+        "fault mode=direct case=aligned-multiblock retry_same_offset=true torn_tail_reused=true"
+    );
 }

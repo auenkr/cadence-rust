@@ -1,6 +1,7 @@
 mod bench;
 mod codec;
 mod depth;
+mod direct;
 mod faults;
 mod journal;
 mod owner;
@@ -11,7 +12,7 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let [_, mode, fixtures, directory, rest @ ..] = args.as_slice() else {
         panic!(
-            "usage: shard-owner-eval <faults|short-faults|bench|depth|short-depth|crash> <fixtures> <work> [mode arguments]"
+            "usage: shard-owner-eval <faults|short-faults|direct-faults|bench|depth|short-depth|direct-depth|crash> <fixtures> <work> [mode arguments]"
         );
     };
     let fixtures = Path::new(fixtures);
@@ -30,6 +31,7 @@ fn main() {
     match (mode.as_str(), rest) {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("short-faults", []) => faults::short(directory, fixtures, echoes),
+        ("direct-faults", []) => faults::direct(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
         ("depth", [cpus, shards, devices @ ..]) => {
             depth::run(
@@ -43,6 +45,9 @@ fn main() {
         }
         ("short-depth", [cpus, devices @ ..]) => {
             depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Short);
+        }
+        ("direct-depth", [cpus, devices @ ..]) => {
+            depth::run(directory, echoes, cpus, 32, devices, journal::Layout::Direct);
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
         _ => panic!("unknown mode or arguments"),

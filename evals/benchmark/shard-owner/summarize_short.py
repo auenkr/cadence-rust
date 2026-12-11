@@ -12,7 +12,6 @@ SLOT = 4096
 HEADER = 16
 FOOTER = 12
 SEAL = bytes([0xA7]) * 8
-ORDER = ("padded", "short", "short", "padded")
 
 
 def frames(path, short):
@@ -45,11 +44,13 @@ def sizes(root):
     return report
 
 
-def summarize(root):
-    cells = [reduce_cell(log) for log in sorted(root.glob("short-frame-*.log"))]
-    assert len(cells) == len(ORDER), root
-    for index, (cell, arm) in enumerate(zip(cells, ORDER, strict=True)):
-        assert cell["name"] == f"short-frame-{index:02d}-{arm}", cell
+def summarize(root, treatment="short"):
+    prefix = "short-frame" if treatment == "short" else "direct-io"
+    order = ("padded", treatment, treatment, "padded")
+    cells = [reduce_cell(log) for log in sorted(root.glob(f"{prefix}-*.log"))]
+    assert len(cells) == len(order), root
+    for index, (cell, arm) in enumerate(zip(cells, order, strict=True)):
+        assert cell["name"] == f"{prefix}-{index:02d}-{arm}", cell
         assert cell["shards"] == cell["clients"] == 32
         assert set(cell["active_owners"]) == {32}
         cell["arm"] = arm
@@ -63,18 +64,19 @@ def summarize(root):
             device["write_bytes_per_record"] = device["write_bytes_per_s"] / cell["durable_records_per_s"]
     by_arm = {
         arm: median(cell["durable_records_per_s"] for cell in cells if cell["arm"] == arm)
-        for arm in ("padded", "short")
+        for arm in ("padded", treatment)
     }
     return {
         "target_sdk_workflows_per_s": TARGET,
         "target_records_per_s": TARGET * (0.922 * 12 + 0.078 * 14),
         "slot_bytes": SLOT,
         "median_records_per_s": by_arm,
-        "median_short_to_padded_record_rate": by_arm["short"] / by_arm["padded"],
+        f"median_{treatment}_to_padded_record_rate": by_arm[treatment] / by_arm["padded"],
         "cells": cells,
     }
 
 
 if __name__ == "__main__":
     command, path = sys.argv[1:]
-    print(json.dumps({"sizes": sizes, "summarize": summarize}[command](Path(path)), indent=2))
+    actions = {"sizes": sizes, "summarize": summarize, "direct": lambda root: summarize(root, "direct")}
+    print(json.dumps(actions[command](Path(path)), indent=2))

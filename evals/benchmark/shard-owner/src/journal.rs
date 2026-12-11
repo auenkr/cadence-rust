@@ -5,12 +5,14 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
 
 use crate::codec::invalid;
+use crate::direct::DirectWrites;
 
 const MAGIC: [u8; 8] = *b"shard-v1";
+const DIRECT_MAGIC: [u8; 8] = *b"shard-v3";
 const SHORT_MAGIC: [u8; 8] = *b"shard-v2";
 const FRAME: [u8; 4] = *b"jr01";
-const BLOCK: usize = 4096;
-const MAX_FRAME: usize = 64 * 1024;
+pub const BLOCK: usize = 4096;
+pub const MAX_FRAME: usize = 64 * 1024;
 const HEADER: usize = 16;
 const FOOTER: usize = 12;
 const SEAL: [u8; 8] = [0xa7; 8];
@@ -38,12 +40,13 @@ pub enum WriteError {
 pub enum Layout {
     Padded,
     Short,
+    Direct,
 }
 
 impl Layout {
     fn write_len(self, payload: usize) -> usize {
         match self {
-            Self::Padded => frame_size(payload),
+            Self::Padded | Self::Direct => frame_size(payload),
             Self::Short => HEADER + payload + FOOTER,
         }
     }
@@ -52,6 +55,7 @@ impl Layout {
 pub struct Journal {
     layout: Layout,
     file: File,
+    direct: Option<DirectWrites>,
     buffer: Vec<u8>,
     end: u64,
     capacity: u64,
@@ -98,24 +102,30 @@ impl Journal {
         header[..8].copy_from_slice(match layout {
             Layout::Padded => &MAGIC,
             Layout::Short => &SHORT_MAGIC,
+            Layout::Direct => &DIRECT_MAGIC,
         });
         header[8..16].copy_from_slice(&epoch.to_le_bytes());
         header[16..24].copy_from_slice(&capacity.to_le_bytes());
         initial.write_all(&header)?;
         initial.sync_all()?;
         File::open(path.parent().unwrap())?.sync_all()?;
-        Ok(Self::new(file, capacity, layout))
+        drop(initial);
+        Self::new(path, file, capacity, layout)
     }
 
-    fn new(file: File, capacity: u64, layout: Layout) -> Self {
-        Self {
+    fn new(path: &Path, file: File, capacity: u64, layout: Layout) -> io::Result<Self> {
+        let direct = (layout == Layout::Direct)
+            .then(|| DirectWrites::open(path, &file))
+            .transpose()?;
+        Ok(Self {
             layout,
             file,
+            direct,
             capacity,
             buffer: Vec::with_capacity(MAX_FRAME),
             end: BLOCK as u64,
             stopped: false,
-        }
+        })
     }
 
     pub fn reopen(
@@ -128,15 +138,16 @@ impl Journal {
         let layout = match header[..8].try_into().unwrap() {
             MAGIC => Layout::Padded,
             SHORT_MAGIC => Layout::Short,
+            DIRECT_MAGIC => Layout::Direct,
             _ => return Err(invalid("journal header")),
         };
         let epoch = i64::from_le_bytes(header[8..16].try_into().unwrap());
         let capacity = u64::from_le_bytes(header[16..24].try_into().unwrap());
         let length = file.metadata()?.len();
-        if (capacity != 0 && capacity != length) || (layout == Layout::Short && capacity == 0) {
+        if (capacity != 0 && capacity != length) || (layout != Layout::Padded && capacity == 0) {
             return Err(invalid("extent length"));
         }
-        let mut journal = Self::new(file, capacity, layout);
+        let mut journal = Self::new(path, file, capacity, layout)?;
         while journal.end < length {
             let mut first = [0; HEADER];
             let available = usize::try_from((length - journal.end).min(HEADER as u64)).unwrap();
@@ -235,41 +246,49 @@ impl Journal {
         {
             return Err(WriteError::Unwritten);
         }
-        self.buffer.clear();
-        self.buffer.extend_from_slice(&FRAME);
-        self.buffer
-            .extend_from_slice(&(data.len() as u32).to_le_bytes());
-        self.buffer.extend_from_slice(&self.end.to_le_bytes());
-        self.buffer.extend_from_slice(data);
-        let checksum = crc32fast::hash(&self.buffer);
-        self.buffer
-            .resize(self.layout.write_len(data.len()) - FOOTER, 0);
-        self.buffer.extend_from_slice(&checksum.to_le_bytes());
-        self.buffer.extend_from_slice(&SEAL);
+        let write_len = self.layout.write_len(data.len());
+        let frame = if let Some(direct) = &mut self.direct {
+            direct.buffer(write_len)
+        } else {
+            self.buffer.resize(write_len, 0);
+            &mut self.buffer
+        };
+        encode_frame(frame, data, self.end);
 
-        let result = if matches!(
+        let mut submitted = None;
+        if matches!(
             fault,
             IoFault::ShortThenResume | IoFault::ShortKnownUnwritten | IoFault::ShortUnknown
         ) {
-            let prefix = 137.min(self.buffer.len() - SEAL.len());
-            if self
-                .file
-                .write_all_at(&self.buffer[..prefix], self.end)
-                .is_err()
-            {
+            let prefix = if self.direct.is_some() && size > BLOCK {
+                BLOCK
+            } else {
+                137.min(write_len - SEAL.len())
+            };
+            let result = match &self.direct {
+                Some(direct) if prefix == BLOCK => direct.write_prefix(prefix, self.end),
+                Some(direct) => self.file.write_all_at(direct.frame(prefix), self.end),
+                None => self.file.write_all_at(&self.buffer[..prefix], self.end),
+            };
+            if result.is_err() {
                 return self.unknown();
             }
             match fault {
-                IoFault::ShortThenResume => self
-                    .file
-                    .write_all_at(&self.buffer[prefix..], self.end + prefix as u64),
+                IoFault::ShortThenResume => submitted = Some(prefix),
                 IoFault::ShortKnownUnwritten if self.repair_tail(size).is_ok() => {
                     return Err(WriteError::Unwritten);
                 }
                 _ => return self.unknown(),
             }
-        } else {
-            self.file.write_all_at(&self.buffer, self.end)
+        }
+
+        let result = match &self.direct {
+            Some(direct) => direct.write(write_len, self.end, submitted),
+            None => {
+                let prefix = submitted.unwrap_or_default();
+                self.file
+                    .write_all_at(&self.buffer[prefix..], self.end + prefix as u64)
+            }
         };
         if result.is_err() || fault == IoFault::FullUnknown {
             return self.unknown();
@@ -316,6 +335,19 @@ impl Journal {
     pub fn end(&self) -> u64 {
         self.end
     }
+}
+
+fn encode_frame(frame: &mut [u8], data: &[u8], offset: u64) {
+    let payload_end = HEADER + data.len();
+    let footer = frame.len() - FOOTER;
+    frame[..4].copy_from_slice(&FRAME);
+    frame[4..8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    frame[8..HEADER].copy_from_slice(&offset.to_le_bytes());
+    frame[HEADER..payload_end].copy_from_slice(data);
+    let checksum = crc32fast::hash(&frame[..payload_end]);
+    frame[payload_end..footer].fill(0);
+    frame[footer..footer + 4].copy_from_slice(&checksum.to_le_bytes());
+    frame[footer + 4..].copy_from_slice(&SEAL);
 }
 
 fn frame_size(payload: usize) -> usize {
