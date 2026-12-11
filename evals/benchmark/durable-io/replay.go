@@ -303,7 +303,7 @@ func main() {
 			}
 		}
 	case "trace":
-		trace(root)
+		trace(root, durability(os.Args[3]))
 	case "measure":
 		for index, arm := range []durability{dsync, queued, queued, dsync} {
 			replay(root, fmt.Sprintf("depth-%d", index+1), arm, 32, 64, 0, 12*time.Second)

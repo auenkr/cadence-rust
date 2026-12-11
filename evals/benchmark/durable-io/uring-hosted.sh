@@ -15,7 +15,7 @@ if ! pkg-config --exists liburing || ! command -v strace >/dev/null; then
 fi
 export GO111MODULE=off CGO_ENABLED=1 GOMAXPROCS=2
 gofmt -d "$probe"/*.go > "$evidence/gofmt.diff"
-gofmt -w "$probe"/*.go
+test ! -s "$evidence/gofmt.diff"
 echo "Building standalone replay"
 go vet "./$probe"
 go build -trimpath -o "$binary" "./$probe"
@@ -55,8 +55,11 @@ test -r "$DURABLE_IO_DISK_STAT"
 echo "Running fault and process-crash cases"
 taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 45s "$binary" faults "$data/faults" | tee "$evidence/faults.jsonl"
 echo "Tracing writes and sync flags"
-timeout --kill-after=5s 30s strace -f -qq -yy -s 0 -e trace=openat,fcntl,pwrite64,fdatasync,fsync,io_uring_setup,io_uring_enter,io_uring_register \
-  -o "$evidence/syscalls.txt" taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 30s "$binary" trace "$data/trace" \
+# Following io-wq threads with ptrace stalled ring teardown on the hosted
+# kernel. Trace control syscalls and use SQE/CQE instrumentation for the ring.
+timeout --kill-after=5s 20s strace -f -qq -yy -s 0 -e trace=openat,fcntl,pwrite64,fdatasync,fsync \
+  -o "$evidence/syscalls.txt" taskset -c "$DURABLE_IO_CPUS" "$binary" trace "$data/trace" odsync
+taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 20s "$binary" trace "$data/trace" uring_odsync \
   2> "$evidence/sqe-cqe.txt"
 cat "$evidence/sqe-cqe.txt"
 python3 "$probe/verify-uring-trace.py" "$evidence" | tee "$evidence/trace-summary.txt"

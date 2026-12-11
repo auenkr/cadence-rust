@@ -453,15 +453,26 @@ func crashes(root string, mode durability) {
 	}
 }
 
-func trace(root string) {
-	activeRing = startRing(true)
-	defer activeRing.close()
-	for _, mode := range []durability{dsync, queued} {
-		path := filepath.Join(root, "trace-"+string(mode))
-		j := opened(path, mode, baseShards)
-		frame := make([]byte, slot)
-		require(j.commit(operation{appendNode, 1, 1, 0}, frame), "ok")
-		require(j.commit(operation{execution, 1, 1, 7}, frame), "ok")
-		must(j.file.Close())
+func trace(root string, mode durability) {
+	if mode == queued {
+		activeRing = startRing(true)
+		defer activeRing.close()
 	}
+	path := filepath.Join(root, "trace-"+string(mode))
+	j := opened(path, mode, baseShards)
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, j.file.Fd(), syscall.F_GETFL, 0)
+	require(errno, syscall.Errno(0))
+	require(flags&syscall.O_DSYNC, uintptr(syscall.O_DSYNC))
+	fmt.Fprintf(os.Stderr, "%s F_GETFL=%#x O_DSYNC=%#x\n", mode, flags, syscall.O_DSYNC)
+	frame := make([]byte, slot)
+	a := operation{appendNode, 1, 1, 0}
+	b := operation{execution, 1, 1, 7}
+	require(j.commit(a, frame), "ok")
+	require(j.commit(b, frame), "ok")
+	require(j.writes, uint64(2))
+	require(j.bytes, uint64(2*slot))
+	require(j.syncs, uint64(0))
+	must(j.file.Close())
+	exactPrefix(path, a, b)
+	fmt.Fprintf(os.Stderr, "%s records=2 bytes=8192 operation_fdatasyncs=0 reopened_exact=true\n", mode)
 }

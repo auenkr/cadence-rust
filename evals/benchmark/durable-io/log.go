@@ -162,7 +162,7 @@ type durability string
 const (
 	barrier durability = "fdatasync"
 	dsync   durability = "odsync"
-	queued durability = "uring_odsync"
+	queued  durability = "uring_odsync"
 )
 
 type journal struct {

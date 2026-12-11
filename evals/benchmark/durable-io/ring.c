@@ -36,7 +36,7 @@ struct io_uring *new_ring(int *status, int trace)
         return NULL;
     }
     if (trace) {
-        fprintf(stderr, "io_uring_setup flags=0 io-wq affinity=");
+        fprintf(stderr, "io_uring init requested_flags=0 registered io-wq affinity=");
         for (unsigned cpu = 0; cpu < CPU_SETSIZE; cpu++) {
             if (CPU_ISSET(cpu, &affinity))
                 fprintf(stderr, "%u,", cpu);
