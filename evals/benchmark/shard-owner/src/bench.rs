@@ -10,17 +10,17 @@ use crate::owner::{Command, Notice, Owner};
 
 const SHARDS: usize = 32;
 const SECONDS: usize = 12;
-const LEASE: i64 = 1;
+pub(crate) const LEASE: i64 = 1;
 const EXTENT: u64 = 128 * 1024 * 1024;
 
 #[derive(Default)]
-struct ShardStats {
-    workflows: usize,
-    fallback: usize,
-    records: usize,
-    tasks: usize,
-    task_sum: u64,
-    end: u64,
+pub(crate) struct ShardStats {
+    pub(crate) workflows: usize,
+    pub(crate) fallback: usize,
+    pub(crate) records: usize,
+    pub(crate) tasks: usize,
+    pub(crate) task_sum: u64,
+    pub(crate) end: u64,
     completions: [usize; SECONDS],
 }
 
@@ -34,34 +34,7 @@ fn workload(
     let deadline = start + Duration::from_secs(SECONDS as u64);
     while Instant::now() < deadline {
         let instance = stats.workflows * SHARDS + shard;
-        // Match the observed SDK activity routes over every 1,000 instances.
-        let fallback = usize::from((instance * 397) % 1000 >= 922);
-        let mut last_append = None;
-        owner.run(
-            echoes[fallback]
-                .iter()
-                .map(|&step| Command::new(instance as i64, LEASE, step)),
-            |notice| match notice {
-                Notice::Appended(receipt) => {
-                    assert!(last_append.replace(receipt).is_none());
-                    stats.records += 1;
-                }
-                Notice::Finished(reply) => {
-                    let append = reply.append.unwrap();
-                    assert_eq!(Some(append), last_append.take());
-                    let commit = reply.mutation.unwrap().unwrap();
-                    assert!(!commit.duplicate && append.0 < commit.receipt.0);
-                    stats.records += 1;
-                    black_box(commit.task_rows);
-                    stats.tasks += commit.task_ids.len();
-                    for id in commit.task_ids {
-                        stats.task_sum = stats.task_sum.wrapping_add(id as u64);
-                    }
-                }
-            },
-        );
-        stats.workflows += 1;
-        stats.fallback += fallback;
+        replay(&mut owner, instance, echoes, &mut stats, || {});
         let second = start.elapsed().as_secs().min(SECONDS as u64 - 1) as usize;
         stats.completions[second] += 1;
     }
@@ -69,7 +42,50 @@ fn workload(
     black_box(stats)
 }
 
-fn process_cpu() -> (f64, f64) {
+// Match the observed SDK activity routes over every 1,000 instances.
+fn route(instance: usize) -> usize {
+    usize::from((instance * 397) % 1000 >= 922)
+}
+
+pub(crate) fn replay(
+    owner: &mut Owner,
+    instance: usize,
+    echoes: [&[Step<'_>]; 2],
+    stats: &mut ShardStats,
+    mut acknowledged: impl FnMut(),
+) {
+    let fallback = route(instance);
+    let mut last_append = None;
+    owner.run(
+        echoes[fallback]
+            .iter()
+            .map(|&step| Command::new(instance as i64, LEASE, step)),
+        |notice| match notice {
+            Notice::Appended(receipt) => {
+                assert!(last_append.replace(receipt).is_none());
+                stats.records += 1;
+                acknowledged();
+            }
+            Notice::Finished(reply) => {
+                let append = reply.append.unwrap();
+                assert_eq!(Some(append), last_append.take());
+                let commit = reply.mutation.unwrap().unwrap();
+                assert!(!commit.duplicate && append.0 < commit.receipt.0);
+                stats.records += 1;
+                acknowledged();
+                black_box(commit.task_rows);
+                stats.tasks += commit.task_ids.len();
+                for id in commit.task_ids {
+                    stats.task_sum = stats.task_sum.wrapping_add(id as u64);
+                }
+            }
+        },
+    );
+    stats.workflows += 1;
+    stats.fallback += fallback;
+}
+
+pub(crate) fn process_cpu() -> (f64, f64) {
     // SAFETY: getrusage populates the provided live rusage struct on success.
     unsafe {
         let mut usage = std::mem::zeroed::<libc::rusage>();
@@ -80,12 +96,12 @@ fn process_cpu() -> (f64, f64) {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Ticks {
+pub(crate) struct Ticks {
     busy: u64,
     kernel: u64,
 }
 
-fn host_cpu(cpus: &[String]) -> (Ticks, Ticks) {
+pub(crate) fn host_cpu(cpus: &[String]) -> (Ticks, Ticks) {
     let stat = fs::read_to_string("/proc/stat").unwrap();
     let mut guest = Ticks::default();
     let mut selected = Ticks::default();
@@ -107,7 +123,7 @@ fn host_cpu(cpus: &[String]) -> (Ticks, Ticks) {
     (selected, guest)
 }
 
-fn delta(before: Ticks, after: Ticks) -> (f64, f64) {
+pub(crate) fn delta(before: Ticks, after: Ticks) -> (f64, f64) {
     // SAFETY: sysconf takes no pointers. Linux reports /proc/stat in these units.
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
     assert!(hz > 0.0);
@@ -120,12 +136,7 @@ fn delta(before: Ticks, after: Ticks) -> (f64, f64) {
 pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
     let cpus: Vec<_> = cpus.split(',').map(str::to_owned).collect();
     assert_eq!(cpus.len(), 2);
-    let ids = echoes.map(|route| {
-        route
-            .iter()
-            .flat_map(|step| task_ids(Reader(step.tasks)).unwrap())
-            .collect::<Vec<_>>()
-    });
+    let ids = fixture_ids(echoes);
     for (cell, initialized) in [false, true, true, false].into_iter().enumerate() {
         let directory = root.join(format!("cell-{cell}"));
         fs::create_dir(&directory).unwrap();
@@ -190,31 +201,7 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
         let mut snapshot = ShardStats::default();
         let reopened_start = Instant::now();
         for (shard, (path, stats)) in paths.iter().zip(stats).enumerate() {
-            let owner = Owner::reopen(path).unwrap();
-            let transitions = (stats.workflows - stats.fallback) * echoes[0].len()
-                + stats.fallback * echoes[1].len();
-            assert_eq!(stats.records, 2 * transitions);
-            assert_eq!(owner.counts(), (transitions, transitions, stats.tasks));
-            assert_eq!(owner.end(), stats.end);
-            let ready_sum = owner
-                .ready()
-                .map(|(_, id)| id as u64)
-                .fold(0_u64, u64::wrapping_add);
-            assert_eq!(ready_sum, stats.task_sum);
-            let mut ready = owner.ready();
-            for sequence in 0..stats.workflows {
-                let instance = sequence * SHARDS + shard;
-                let fallback = usize::from((instance * 397) % 1000 >= 922);
-                let last = echoes[fallback].last().unwrap();
-                for &id in &ids[fallback] {
-                    assert_eq!(ready.next(), Some((instance as i64, id)));
-                }
-                assert_eq!(
-                    owner.execution(instance as i64).unwrap(),
-                    Some((last.next, last.row.to_vec()))
-                );
-            }
-            assert_eq!(ready.next(), None);
+            verify(path, &stats, shard, SHARDS, echoes, &ids);
             snapshot.workflows += stats.workflows;
             snapshot.fallback += stats.fallback;
             snapshot.records += stats.records;
@@ -243,4 +230,48 @@ pub fn run(root: &Path, echoes: [&[Step<'_>]; 2], cpus: &str) {
         );
         fs::remove_dir_all(directory).unwrap();
     }
+}
+
+pub(crate) fn fixture_ids(echoes: [&[Step<'_>]; 2]) -> [Vec<i64>; 2] {
+    echoes.map(|route| {
+        route
+            .iter()
+            .flat_map(|step| task_ids(Reader(step.tasks)).unwrap())
+            .collect::<Vec<_>>()
+    })
+}
+
+pub(crate) fn verify(
+    path: &Path,
+    stats: &ShardStats,
+    shard: usize,
+    shards: usize,
+    echoes: [&[Step<'_>]; 2],
+    ids: &[Vec<i64>; 2],
+) {
+    let owner = Owner::reopen(path).unwrap();
+    let transitions = (stats.workflows - stats.fallback) * echoes[0].len()
+        + stats.fallback * echoes[1].len();
+    assert_eq!(stats.records, 2 * transitions);
+    assert_eq!(owner.counts(), (transitions, transitions, stats.tasks));
+    assert_eq!(owner.end(), stats.end);
+    let ready_sum = owner
+        .ready()
+        .map(|(_, id)| id as u64)
+        .fold(0_u64, u64::wrapping_add);
+    assert_eq!(ready_sum, stats.task_sum);
+    let mut ready = owner.ready();
+    for sequence in 0..stats.workflows {
+        let instance = sequence * shards + shard;
+        let fallback = route(instance);
+        let last = echoes[fallback].last().unwrap();
+        for &id in &ids[fallback] {
+            assert_eq!(ready.next(), Some((instance as i64, id)));
+        }
+        assert_eq!(
+            owner.execution(instance as i64).unwrap(),
+            Some((last.next, last.row.to_vec()))
+        );
+    }
+    assert_eq!(ready.next(), None);
 }

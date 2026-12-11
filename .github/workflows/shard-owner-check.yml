@@ -4,6 +4,12 @@ on:
     branches: [t3/shard-owner-poc]
     paths: ['.github/workflows/shard-owner-check.yml', 'evals/benchmark/shard-owner/Cargo.*', 'evals/benchmark/shard-owner/src/**', 'evals/benchmark/shard-owner/fixtures/**']
   workflow_dispatch:
+    inputs:
+      comparison:
+        description: Journal benchmark to run
+        type: choice
+        options: [legacy, depth]
+        default: legacy
 permissions:
   contents: read
 concurrency:
@@ -48,6 +54,8 @@ jobs:
           record release cargo build --locked --release
           sha256sum "$CARGO_TARGET_DIR/release/shard-owner-eval" > "$out/journal-binary.sha256"
       - name: One-shard differential, fault matrix and two-CPU comparison
+        env:
+          COMPARISON: ${{ inputs.comparison }}
         run: |
           root="$GITHUB_WORKSPACE"
           out="$root/out"
@@ -79,12 +87,41 @@ jobs:
           echo "$status" > "$out/faults.exit"
           cat "$out/faults.log"
           test "$status" = 0
-          timeout 600 taskset -c "$cpus" "$binary" bench "$fixtures" "$work/bench" "$cpus" > "$out/bench.log" 2>&1 || status=$?
-          echo "$status" > "$out/bench.exit"
-          cat "$out/bench.log"
-          test "$status" = 0
-          python3 summarize.py "$out/bench.log" > "$out/reduced.json"
-          cat "$out/reduced.json"
+          if [[ "$COMPARISON" != depth ]]; then
+            timeout 600 taskset -c "$cpus" "$binary" bench "$fixtures" "$work/bench" > "$out/bench.log" 2>&1 || status=$?
+            echo "$status" > "$out/bench.exit"
+            cat "$out/bench.log"
+            test "$status" = 0
+            python3 summarize.py "$out/bench.log" > "$out/reduced.json"
+            cat "$out/reduced.json"
+            exit
+          fi
+          source=$(findmnt -n -o SOURCE -T "$work")
+          test -b "$source"
+          lsblk -b -o NAME,TYPE,SIZE,PKNAME,ROTA,MODEL,MAJ:MIN,MOUNTPOINTS > "$out/devices.txt"
+          device=$(lsblk -dn -o PKNAME "$source")
+          device=${device:-$(lsblk -dn -o KNAME "$source")}
+          stat="/sys/class/block/$device/stat"
+          test -r "$stat"
+          echo "$device" > "$out/device.txt"
+          df -B1 "$work" > "$out/filesystem-capacity.txt"
+          cell=0
+          for depth in 32 64 96 32 128 32 128 32 96 64 32; do
+            printf -v stem 'depth-%02d-%03d' "$cell" "$depth"
+            echo "Starting $stem on $device"
+            mkdir "$work/bench/$stem"
+            status=0
+            /usr/bin/time -v -o "$out/$stem.time" timeout 240 taskset -c "$cpus" \
+              "$binary" depth "$fixtures" "$work/bench/$stem" "$cpus" "$depth" "$stat" \
+              > "$out/$stem.log" 2>&1 || status=$?
+            echo "$status" > "$out/$stem.exit"
+            tail -15 "$out/$stem.log"
+            test "$status" = 0
+            rm -rf "$work/bench/$stem"
+            cell=$((cell + 1))
+          done
+          python3 summarize_depth.py "$out" > "$out/depth.json"
+          cat "$out/depth.json"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
