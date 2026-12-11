@@ -51,6 +51,7 @@ pub(super) async fn direct_peer<A: Sync + 'static, B: Clone + Send + Sync + 'sta
 }
 
 impl Fixture {
+    #[allow(clippy::result_large_err)] // Match the generated tonic peer interface.
     async fn reply<A: Sync + 'static, B: Clone + Send + Sync + 'static>(
         &self,
         method: &str,
