@@ -55,28 +55,35 @@ func diskStat() []uint64 {
 }
 
 // /proc/stat includes all runnable work on the two selected logical CPUs,
- // including IRQs, filesystem workers and background work on those CPUs.
-func systemCPUTicks() [8]uint64 {
+// including IRQs, filesystem workers and background work on those CPUs.
+func systemCPUTicks() (selected, guest [8]uint64) {
 	raw, err := os.ReadFile("/proc/stat")
 	must(err)
 	wanted := strings.Split(os.Getenv("DURABLE_IO_CPUS"), ",")
 	require(len(wanted), 2)
-	var ticks [8]uint64
 	matched := 0
 	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 9 || (fields[0] != "cpu"+wanted[0] && fields[0] != "cpu"+wanted[1]) {
+		if len(fields) < 9 {
 			continue
 		}
-		matched++
-		for i := range ticks {
-			value, err := strconv.ParseUint(fields[i+1], 10, 64)
-			must(err)
-			ticks[i] += value
+		switch fields[0] {
+		case "cpu":
+			for i := range guest {
+				guest[i], err = strconv.ParseUint(fields[i+1], 10, 64)
+				must(err)
+			}
+		case "cpu"+wanted[0], "cpu"+wanted[1]:
+			matched++
+			for i := range selected {
+				value, err := strconv.ParseUint(fields[i+1], 10, 64)
+				must(err)
+				selected[i] += value
+			}
 		}
 	}
 	require(matched, 2)
-	return ticks
+	return selected, guest
 }
 
 func workerAffinities() []string {
@@ -135,7 +142,7 @@ func replay(root, tag string, mode durability, shards, clients, total int, inter
 		}
 	}()
 	diskBefore := diskStat()
-	systemBefore := systemCPUTicks()
+	systemBefore, guestBefore := systemCPUTicks()
 	cpu := cpuMillis()
 	start := time.Now()
 	for i := 0; i < clients; i++ {
@@ -173,7 +180,7 @@ func replay(root, tag string, mode durability, shards, clients, total int, inter
 	close(done)
 	histogram := <-depth
 	diskAfter := diskStat()
-	systemAfter := systemCPUTicks()
+	systemAfter, guestAfter := systemCPUTicks()
 	ioWorkers := workerAffinities()
 	hz, err := strconv.Atoi(os.Getenv("DURABLE_IO_CLK_TCK"))
 	must(err)
@@ -239,15 +246,19 @@ func replay(root, tag string, mode durability, shards, clients, total int, inter
 		require(ioStats["cqes"], operations)
 	}
 	cpuPerEcho := cpu / float64(count)
-	var cpuByCategory [8]float64
+	var cpuByCategory, guestByCategory [8]float64
 	for i := range cpuByCategory {
 		// Linux iowait can decrease. Clamp individual deltas without treating
 		// idle or iowait as compute.
 		delta := int64(systemAfter[i]) - int64(systemBefore[i])
+		guestDelta := int64(guestAfter[i]) - int64(guestBefore[i])
 		cpuByCategory[i] = 1000 * float64(max(0, delta)) / float64(hz*count)
+		guestByCategory[i] = 1000 * float64(max(0, guestDelta)) / float64(hz*count)
 	}
 	systemCpu := cpuByCategory[2] + cpuByCategory[5] + cpuByCategory[6]
 	totalCpu := systemCpu + cpuByCategory[0] + cpuByCategory[1]
+	guestSystemCpu := guestByCategory[2] + guestByCategory[5] + guestByCategory[6]
+	guestCpu := guestSystemCpu + guestByCategory[0] + guestByCategory[1]
 	const target = 3899
 	const cpuBudgetMs = 2000.0 / target
 	emit("case", "replay", "tag", tag, "arm", mode, "clients", clients, "shards", shards, "completions", count,
@@ -258,6 +269,7 @@ func replay(root, tag string, mode durability, shards, clients, total int, inter
 		"write_completions", writes, "uring", ioStats, "io_wq_worker_affinities", ioWorkers,
 		"selected_cpu_ids", os.Getenv("DURABLE_IO_CPUS"), "selected_cpu_busy_ms_per_workflow", totalCpu,
 		"selected_cpu_system_irq_softirq_ms_per_workflow", systemCpu,
+		"guest_cpu_busy_ms_per_workflow", guestCpu, "guest_cpu_system_irq_softirq_ms_per_workflow", guestSystemCpu,
 		"selected_cpu_ms_per_workflow_user_nice_system_idle_iowait_irq_softirq_steal", cpuByCategory, "fdatasyncs", flushes, "journal_bytes", bytes, "journal_bytes_per_workflow", 12*slot,
 		"device_writes", diskAfter[4]-diskBefore[4], "device_write_bytes", 512*(diskAfter[6]-diskBefore[6]),
 		"device_flushes", diskAfter[15]-diskBefore[15], "inflight_10ms_samples", histogram,
@@ -287,6 +299,7 @@ func main() {
 			crashes(dir, arm)
 			if arm == queued {
 				failedCQE(dir)
+				shortCQE(dir)
 			}
 		}
 	case "trace":

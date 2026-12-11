@@ -11,11 +11,12 @@ mkdir -p "$evidence"
 
 if ! pkg-config --exists liburing || ! command -v strace >/dev/null; then
   sudo apt-get update
-  sudo apt-get install -y liburing-dev strace
+  sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y liburing-dev strace
 fi
 export GO111MODULE=off CGO_ENABLED=1 GOMAXPROCS=2
 gofmt -d "$probe"/*.go > "$evidence/gofmt.diff"
 gofmt -w "$probe"/*.go
+echo "Building standalone replay"
 go vet "./$probe"
 go build -trimpath -o "$binary" "./$probe"
 sha256sum "$binary" "$probe"/*.{go,c,h} > "$evidence/sha256.txt"
@@ -51,9 +52,13 @@ test -r "$DURABLE_IO_DISK_STAT"
   done
 } > "$evidence/source.txt"
 
-taskset -c "$DURABLE_IO_CPUS" timeout 90s "$binary" faults "$data/faults" | tee "$evidence/faults.jsonl"
-strace -f -qq -yy -s 0 -e trace=openat,fcntl,pwrite64,fdatasync,fsync,io_uring_setup,io_uring_enter,io_uring_register \
-  -o "$evidence/syscalls.txt" taskset -c "$DURABLE_IO_CPUS" timeout 30s "$binary" trace "$data/trace" \
-  2> >(tee "$evidence/sqe-cqe.txt" >&2)
+echo "Running fault and process-crash cases"
+taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 45s "$binary" faults "$data/faults" | tee "$evidence/faults.jsonl"
+echo "Tracing writes and sync flags"
+timeout --kill-after=5s 30s strace -f -qq -yy -s 0 -e trace=openat,fcntl,pwrite64,fdatasync,fsync,io_uring_setup,io_uring_enter,io_uring_register \
+  -o "$evidence/syscalls.txt" taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 30s "$binary" trace "$data/trace" \
+  2> "$evidence/sqe-cqe.txt"
+cat "$evidence/sqe-cqe.txt"
 python3 "$probe/verify-uring-trace.py" "$evidence" | tee "$evidence/trace-summary.txt"
-taskset -c "$DURABLE_IO_CPUS" timeout 180s "$binary" measure "$data/measure" | tee "$evidence/measure.jsonl"
+echo "Running matched 32-shard timing cells"
+taskset -c "$DURABLE_IO_CPUS" timeout --kill-after=5s 120s "$binary" measure "$data/measure" | tee "$evidence/measure.jsonl"

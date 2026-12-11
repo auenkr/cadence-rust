@@ -300,6 +300,45 @@ func failedCQE(root string) {
 		"a_acknowledged_while_b_outcome_held", true, "b_result", "unknown write")
 }
 
+// Use an actual short CQE for a full-length SQE, in addition to the prior
+// controlled partial-record cases. Restore the process limit before retry.
+func shortCQE(root string) {
+	path := filepath.Join(root, "short-cqe")
+	j := opened(path, queued, baseShards)
+	a := operation{appendNode, 1, 1, 0}
+	b := operation{appendNode, 1, 5, 0}
+	frame := make([]byte, slot)
+	require(j.commit(a, frame), "ok")
+	write := j.write
+	j.write = func(op operation, data []byte, off int64) (int, error) {
+		if off == slot {
+			var previous syscall.Rlimit
+			must(syscall.Getrlimit(syscall.RLIMIT_FSIZE, &previous))
+			limited := previous
+			limited.Cur = slot + 137
+			must(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limited))
+			n, err := write(op, data, off)
+			must(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &previous))
+			must(err)
+			require(len(data), slot)
+			require(n, 137)
+			require(j.state, expected(a))
+			return n, nil
+		}
+		require(off, int64(slot+137))
+		require(len(data), slot-137)
+		return write(op, data, off)
+	}
+	require(j.commit(b, frame), "ok")
+	require(j.writes, uint64(3))
+	require(j.bytes, uint64(2*slot))
+	must(j.file.Close())
+	reopened(path, queued, expected(a, b))
+	exactPrefix(path, a, b)
+	emit("case", "short_cqe", "arm", queued, "cqe_bytes", 137,
+		"first_sqe_bytes", slot, "retry_offset", slot+137, "result", "ok")
+}
+
 func crashChild(path string, mode durability, point string) {
 	j := opened(path, mode, baseShards)
 	frame := make([]byte, slot)
