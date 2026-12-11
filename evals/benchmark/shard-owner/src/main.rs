@@ -31,13 +31,7 @@ fn main() {
         ("faults", []) => faults::run(directory, fixtures, echoes),
         ("bench", [cpus]) => bench::run(directory, echoes, cpus),
         ("depth", [cpus, shards, devices @ ..]) => {
-            depth::run(
-                directory,
-                echoes,
-                cpus,
-                shards.parse().unwrap(),
-                Path::new(device),
-            );
+            depth::run(directory, echoes, cpus, shards.parse().unwrap(), devices);
         }
         ("crash", [mode, point]) => faults::child(directory, &sources[1], mode, point),
         _ => panic!("unknown mode or arguments"),
