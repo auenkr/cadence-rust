@@ -39,4 +39,4 @@ rand = "0.8"
 async-trait = "0.1"
 uuid = { version = "1", features = ["v4", "v5"] }
 rdkafka = { optional = true, version = "0.36", features = ["tokio", "ssl"] }
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "charset", "http2", "system-proxy", "json"] }
