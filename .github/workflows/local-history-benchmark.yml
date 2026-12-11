@@ -1,0 +1,101 @@
+name: History transition CPU attribution
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: history-transition-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the common benchmark binaries
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/history-transition-target
+          RUSTFLAGS: -C force-frame-pointers=yes
+        run: |
+          mkdir -p release build-evidence
+          git rev-parse HEAD > build-evidence/head.txt
+          git rev-parse HEAD:rust HEAD:go HEAD:go-overlay HEAD:evals/e2e/frontend-gate > build-evidence/source-trees.txt
+          rustc -vV > build-evidence/rustc.txt
+          status=0
+          cargo build --locked --manifest-path rust/Cargo.toml --release \
+            -p cadence-server -p cadence-history -p cadence-worker \
+            --features cadence-server/jemalloc-default,cadence-history/jemalloc-default \
+            > build-evidence/cargo.log 2>&1 || status=$?
+          echo "$status" > build-evidence/cargo.exit
+          tail -60 build-evidence/cargo.log
+          test "$status" = 0
+          for pkg in cadence-server cadence-history cadence-worker; do
+            strip --strip-debug -o "release/$pkg" "$CARGO_TARGET_DIR/release/$pkg"
+          done
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 release/cadence-history
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 release/cadence-server
+      - name: Build pinned Go SDK and schema tools
+        run: |
+          status=0
+          (
+            cd go &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-sql-tool" ./cmd/tools/sql &&
+            go build -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/cadence-cli" ./cmd/tools/cli &&
+            cd ../evals/e2e/frontend-gate &&
+            go build -mod=readonly -trimpath -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/release/sdk" ./benchmark
+          ) > build-evidence/go.log 2>&1 || status=$?
+          echo "$status" > build-evidence/go.exit
+          tail -50 build-evidence/go.log
+          test "$status" = 0
+      - name: Verify file-backed runner and install perf
+        run: |
+          mkdir -p out
+          (cd release && sha256sum cadence-* sdk) > out/sha256sums.txt
+          ln -s "$GITHUB_WORKSPACE/release" "$RUNNER_TEMP/release"
+          sudo ln -s "$GITHUB_WORKSPACE/release" /binaries
+          lscpu > out/cpu.txt
+          lscpu -e > out/cpu-topology.txt
+          findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          case "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" in tmpfs|ramfs) exit 1 ;; esac
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
+          sudo sysctl -w kernel.kptr_restrict=0
+          sudo perf stat -e cpu-clock true
+          docker build -t cadence-history-transition-ci - <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Measure echo and ten-activity SDK workloads
+        run: |
+          for shape in echo activities; do
+            status=0
+            bash evals/benchmark/paired/history-transition.sh "$shape" > "out/$shape.log" 2>&1 || status=$?
+            echo "$status" > "out/$shape.exit"
+            tail -60 "out/$shape.log"
+            test "$status" = 0
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-transition-attribution
+          path: |
+            build-evidence/
+            out/
+            !out/**/perf.data
+          retention-days: 3
