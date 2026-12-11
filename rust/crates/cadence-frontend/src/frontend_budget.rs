@@ -28,7 +28,8 @@ const STAGE: &str = "frontend-budget-stage";
 const PRIMARY_PORT: u16 = 17933;
 const PEER_PORT: u16 = 17834;
 
-type Responses = HashMap<(String, &'static str), Box<dyn Any + Send + Sync>>;
+type Replies = HashMap<&'static str, Box<dyn Any + Send + Sync>>;
+type Responses = HashMap<String, Replies>;
 
 struct Fixture {
     responses: Responses,
@@ -42,7 +43,7 @@ struct Fixture {
 static FIXTURE: OnceLock<Arc<Fixture>> = OnceLock::new();
 
 pub(super) async fn direct_peer<A: Sync + 'static, B: Clone + Send + Sync + 'static>(
-    method: &'static str,
+    method: &str,
     request: &Request<A>,
 ) -> Option<Result<Response<B>, Status>> {
     let fixture = FIXTURE.get().filter(|f| f.direct)?;
@@ -52,7 +53,7 @@ pub(super) async fn direct_peer<A: Sync + 'static, B: Clone + Send + Sync + 'sta
 impl Fixture {
     async fn reply<A: Sync + 'static, B: Clone + Send + Sync + 'static>(
         &self,
-        method: &'static str,
+        method: &str,
         request: &Request<A>,
     ) -> Result<Response<B>, Status> {
         let metadata = request.metadata();
@@ -155,7 +156,8 @@ impl Fixture {
         }
         let response = self
             .responses
-            .get(&(stage.to_owned(), method))
+            .get(stage)
+            .and_then(|replies| replies.get(method))
             .and_then(|value| value.downcast_ref::<B>())
             .unwrap_or_else(|| panic!("unexpected peer call {stage}/{method}"));
         Ok(Response::new(response.clone()))
@@ -165,19 +167,18 @@ impl Fixture {
 #[derive(Clone)]
 struct Peer(Arc<Fixture>);
 
-macro_rules! peer_rpc {
-    ($name:ident, $method:literal, $input:ty, $output:ty) => {
-        async fn $name(&self, request: Request<$input>) -> Result<Response<$output>, Status> {
-            self.0.reply($method, &request).await
-        }
-    };
-}
-
 macro_rules! peer_impl {
     ($api:path, $($name:ident, $method:literal, $input:ty, $output:ty);+ $(;)?) => {
         #[tonic::async_trait]
         impl $api for Peer {
-            $(peer_rpc!($name, $method, $input, $output);)+
+            $(
+                async fn $name(
+                    &self,
+                    request: Request<$input>,
+                ) -> Result<Response<$output>, Status> {
+                    self.0.reply($method, &request).await
+                }
+            )+
         }
     };
 }
@@ -412,7 +413,9 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
         macro_rules! response {
             ($stage:expr, $method:literal, $response:expr) => {
                 assert!(responses
-                    .insert(($stage, $method), Box::new($response))
+                    .entry($stage)
+                    .or_default()
+                    .insert($method, Box::new($response))
                     .is_none());
             };
         }
