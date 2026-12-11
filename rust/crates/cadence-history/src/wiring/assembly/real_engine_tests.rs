@@ -140,11 +140,13 @@ async fn assert_last_append_is_readable(h: &Harness) {
     let append = h.history.nodes.lock().unwrap().last().unwrap().clone();
     let page = h
         .history
-        .read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
-            min_node_id: append.node_id,
-            max_node_id: append.node_id + 1,
-            ..append.clone()
-        })
+        .read_history_branch(
+            cadence_persistence::history_contract::HistoryBranchRequest {
+                min_node_id: append.node_id,
+                max_node_id: append.node_id + 1,
+                ..append.clone()
+            },
+        )
         .await
         .expect("read separately appended history");
     assert_eq!(page.nodes.last(), Some(&append.data));
@@ -158,12 +160,17 @@ async fn shared_shard_lease_fences_inflight_create() {
     *original.execs.create_pause.lock().unwrap() = Some((entered.clone(), resume.clone()));
     let engine = original.engine.clone();
     let pending = tokio::spawn(async move {
-        engine.start_workflow_execution(&start_req("stale-start")).await
+        engine
+            .start_workflow_execution(&start_req("stale-start"))
+            .await
     });
     entered.notified().await;
 
     let successor = original.acquire_as("successor");
-    assert_eq!(successor.core.shard.range_id(), original.core.shard.range_id() + 1);
+    assert_eq!(
+        successor.core.shard.range_id(),
+        original.core.shard.range_id() + 1
+    );
     *successor.execs.create_pause.lock().unwrap() = None;
     resume.notify_one();
     assert!(matches!(
@@ -219,7 +226,12 @@ async fn shared_shard_lease_fences_inflight_update() {
         .await
         .expect("new owner starts the decision");
     assert!(
-        successor.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id
+        successor
+            .execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .execution_info
+            .next_event_id
             > before.execution_info.next_event_id
     );
 }
