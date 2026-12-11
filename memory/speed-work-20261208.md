@@ -1603,3 +1603,19 @@ route. This diagnostic aims to measure public ingress and handler CPU
 separately from internal calls and scheduling on the fixed SDK sequence.
 Use the result to choose a structural Frontend change, and require a
 durable SDK benchmark before claiming end-to-end speedup.
+
+The shorter journal writes reduced userspace bytes by 60.8%, from
+4,096 to about 1,604 per record. Each record still caused about one
+4 KiB guest block write. In the stable Microsoft NVMe ABBA, median
+rates were 19,573 short and 19,531 padded records/s, with p99 around
+57–58 ms. Both hosted runs passed differential, fault and same-mount
+SIGKILL recovery checks. The short arm reached 41.3% of the target,
+and the observed block size leaves IOPS and bandwidth limits coupled.
+Archive the experiment. [Short-frame evidence](evidence/shard-owner-short-frame-20261211.md)
+
+Run a compact-package PGO comparison in parallel with the Frontend
+replay. Train on both durable SDK shapes, verify each role contributed
+profile data, and compare an independently measured use-profile build
+with an otherwise identical control. Keep the generic ISA and compact
+package contents, report installed and archive bytes, and measure
+stack CPU and completion rate under the fixed two-CPU workload.
