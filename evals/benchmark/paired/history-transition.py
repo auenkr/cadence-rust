@@ -4,6 +4,7 @@ from collections import Counter
 import gzip
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -125,7 +126,9 @@ def collect(container, server_mask, driver_mask, sdk_pid, directory, mode):
     finally:
         if perf is not None:
             subprocess.run(["sudo", "-n", "kill", "-INT", pidfile.read_text().strip()], check=True)
-            assert perf.wait(timeout=60) in (0, 130)
+            status = perf.wait(timeout=60)
+            print(f"perf record exit: {status}", flush=True)
+            assert status in (0, 130, -signal.SIGINT), status
             log.close()
 
     delta = {name: after[name] - before[name] for name in before if isinstance(before[name], int)}
