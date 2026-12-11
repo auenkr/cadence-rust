@@ -1,0 +1,59 @@
+name: Shard owner journal evaluation
+on:
+  push:
+    branches: [t3/shard-owner-poc]
+    paths: ['.github/workflows/shard-owner.yml', 'evals/benchmark/shard-owner/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shard-owner-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fixtures:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: 3
+      CARGO_TARGET_DIR: ${{ github.workspace }}/shard-owner-fixture-target
+      CARGO_PROFILE_DEV_DEBUG: 0
+      NATIVE_HEAD: 064f932e1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare pinned native SDK replay
+        run: |
+          mkdir -p out/fixtures
+          git rev-parse HEAD > out/head.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          git fetch --no-tags origin refs/heads/t3/diagnostic-history-replay
+          git worktree add --detach "$RUNNER_TEMP/native" "$NATIVE_HEAD"
+          git -C "$RUNNER_TEMP/native" rev-parse HEAD > out/native-head.txt
+          git -C "$RUNNER_TEMP/native" submodule update --init --recursive go
+          lane=evals/benchmark/shard-owner
+          python3 "$lane/export.py" "$RUNNER_TEMP/native"
+          cp "$lane/journal_export.rs" "$RUNNER_TEMP/native/rust/crates/cadence-history/src/wiring/assembly/"
+          sha256sum "$lane"/{export.py,journal_export.rs} > out/exporter.sha256
+          test ! -e "$CARGO_TARGET_DIR"
+      - name: Verify replay and export real engine transition rows
+        run: |
+          export JOURNAL_FIXTURES="$PWD/out/fixtures"
+          status=0
+          (cd "$RUNNER_TEMP/native/rust" && cargo test --locked -p cadence-history --lib --no-run --message-format=json)             > "$RUNNER_TEMP/native-build.jsonl" 2> out/native-build.log || status=$?
+          echo "$status" > out/native-build.exit
+          tail -50 out/native-build.log
+          test "$status" = 0
+          binary=$(jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_history" and .executable != null) | .executable' "$RUNNER_TEMP/native-build.jsonl")
+          sha256sum "$binary" > out/native-binary.sha256
+          "$binary" export_journal_fixtures --nocapture > out/export.log 2>&1 || status=$?
+          echo "$status" > out/export.exit
+          cat out/export.log
+          test "$status" = 0
+          sha256sum out/fixtures/*.bin > out/fixtures.sha256
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: shard-owner-fixtures
+          path: out/
+          retention-days: 3
