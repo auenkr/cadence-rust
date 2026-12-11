@@ -53,7 +53,7 @@ void delete_ring(struct io_uring *ring)
 }
 
 int ring_step(struct io_uring *ring, const struct request *requests,
-              unsigned count, struct result *results, int trace)
+              unsigned count, struct result *results, unsigned *enter_attempts, int trace)
 {
     for (unsigned i = 0; i < count; i++) {
         const struct request *req = &requests[i];
@@ -70,14 +70,16 @@ int ring_step(struct io_uring *ring, const struct request *requests,
         }
     }
 
-    int rc;
+    // A signal can interrupt GETEVENTS after the kernel has accepted SQEs.
+    // In that case the return value can count submissions with no CQE yet.
+    // Wait again with min_complete=1; do not resubmit accepted requests.
+    *enter_attempts = 0;
     do {
-        rc = io_uring_submit_and_wait(ring, 1);
-    } while (rc == -EINTR);
-    if (rc < 0)
-        return rc;
-    if (io_uring_sq_ready(ring) != 0)
-        return -EIO;
+        int rc = io_uring_submit_and_wait(ring, 1);
+        ++*enter_attempts;
+        if (rc < 0 && rc != -EINTR)
+            return rc;
+    } while (io_uring_sq_ready(ring) || !io_uring_cq_ready(ring));
 
     struct io_uring_cqe *cqe;
     unsigned head;

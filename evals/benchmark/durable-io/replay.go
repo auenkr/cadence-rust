@@ -211,6 +211,7 @@ func replay(root, tag string, mode durability, shards, clients, total int, inter
 		ioStats = map[string]int{
 			"sqes": activeRing.submitted, "cqes": activeRing.completed, "submit_reap_calls": activeRing.batches,
 			"peak_submit": activeRing.peakSubmit, "peak_reap": activeRing.peakReap,
+			"submit_and_wait_attempts": activeRing.enterAttempts,
 		}
 	}
 	var writes, bytes, flushes uint64

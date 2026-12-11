@@ -26,7 +26,7 @@ type queuedWriter struct {
 	done  chan struct{}
 
 	// Only the ring owner writes these counters. Read after close.
-	submitted, completed, batches, peakSubmit, peakReap int
+	submitted, completed, batches, enterAttempts, peakSubmit, peakReap int
 }
 
 var activeRing *queuedWriter
@@ -123,12 +123,14 @@ func (ring *queuedWriter) run(started chan<- error, trace bool) {
 				break drain
 			}
 		}
-		n := int(C.ring_step(handle, &batch[0], C.uint(count), &results[0], tracing))
+		var attempts C.uint
+		n := int(C.ring_step(handle, &batch[0], C.uint(count), &results[0], &attempts, tracing))
 		clear(batch[:count]) // No stale Go pointers after an operation can unpin.
 		if n <= 0 {
 			panic(fmt.Sprintf("io_uring submit/reap returned %d", n))
 		}
 		ring.batches++
+		ring.enterAttempts += int(attempts)
 		ring.submitted += count
 		ring.completed += n
 		ring.peakSubmit = max(ring.peakSubmit, count)
