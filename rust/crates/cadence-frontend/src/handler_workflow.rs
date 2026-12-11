@@ -1575,7 +1575,9 @@ impl<B: WorkflowBackend> Handler<B> {
         }
         if heartbeat_overflow {
             result?;
-            return Ok(WorkflowReply::Json(serde_json::json!({"cancelRequested": true})));
+            return Ok(WorkflowReply::Json(
+                serde_json::json!({"cancelRequested": true}),
+            ));
         }
         match (operation, result?) {
             (WorkflowOperation::PollForActivityTask, WorkflowReply::Json(response)) => {

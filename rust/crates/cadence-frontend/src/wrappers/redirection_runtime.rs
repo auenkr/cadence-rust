@@ -886,7 +886,10 @@ impl<B: WorkflowBackend> WorkflowBackend for ForwardingBackend<B> {
         request: Value,
         target_cluster: Option<String>,
     ) -> crate::handler_workflow::WorkflowReplyFuture<'a> {
-        if target_cluster.as_deref().is_some_and(|cluster| cluster != self.current_cluster) {
+        if target_cluster
+            .as_deref()
+            .is_some_and(|cluster| cluster != self.current_cluster)
+        {
             return Box::pin(async move {
                 self.invoke_on_cluster(operation, request, target_cluster)
                     .await

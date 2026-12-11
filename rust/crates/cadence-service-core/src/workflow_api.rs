@@ -251,7 +251,11 @@ pub trait WorkflowApi: Send + Sync + std::fmt::Debug {
         request: serde_json::Value,
         ctx: CallerContext,
     ) -> FixtureThriftFuture<'a> {
-        Box::pin(async move { self.call(operation, request, ctx).await.map(FixtureReply::Json) })
+        Box::pin(async move {
+            self.call(operation, request, ctx)
+                .await
+                .map(FixtureReply::Json)
+        })
     }
 
     /// Go's inner `WorkflowHandler` call used for nested operations (schedule

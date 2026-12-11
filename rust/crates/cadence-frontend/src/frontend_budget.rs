@@ -734,7 +734,8 @@ pub(crate) fn uses_typed_reply(operation: &str) -> bool {
         operation,
         "PollForDecisionTask" | "RespondDecisionTaskCompleted" | "GetWorkflowExecutionHistory"
     ) && *ENABLED.get_or_init(|| {
-        FIXTURE.get().is_some() && std::env::var("FRONTEND_BUDGET_HANDLER").as_deref() == Ok("typed")
+        FIXTURE.get().is_some()
+            && std::env::var("FRONTEND_BUDGET_HANDLER").as_deref() == Ok("typed")
     })
 }
 
@@ -1086,9 +1087,7 @@ async fn frontend_budget_verify_socket() {
     record_wire(&mut cases, "poll-deadline", &error, short.application_error);
 
     let echo = &echoes[0];
-    let decode = |call: &Call| {
-        read_struct(&mut Reader::new(&call.request)).unwrap()
-    };
+    let decode = |call: &Call| read_struct(&mut Reader::new(&call.request)).unwrap();
     let find = |stage: &str| echo.calls.iter().find(|call| call.stage == stage).unwrap();
     let poll = decode(find("local-first"))
         .opt_struct::<tk::PollForDecisionTaskRequest>(1)
@@ -1099,9 +1098,16 @@ async fn frontend_budget_verify_socket() {
             .via_socket()
             .await;
         assert!(!error);
-        let task = wire.opt_struct::<tk::PollForDecisionTaskResponse>(0).unwrap().unwrap();
+        let task = wire
+            .opt_struct::<tk::PollForDecisionTaskResponse>(0)
+            .unwrap()
+            .unwrap();
         assert!(task.workflow_execution.is_none());
-        assert_eq!(task.auto_config_hint.map(|hint| hint.poller_wait_time_in_ms), with_hint.then_some(37));
+        assert_eq!(
+            task.auto_config_hint
+                .map(|hint| hint.poller_wait_time_in_ms),
+            with_hint.then_some(37)
+        );
         record_wire(&mut cases, stage, &wire, error);
     }
 
@@ -1109,9 +1115,13 @@ async fn frontend_budget_verify_socket() {
         .opt_struct::<tk::RespondDecisionTaskCompletedRequest>(1)
         .unwrap()
         .unwrap();
-    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "local-returned".into(), &completion)
-        .via_socket()
-        .await;
+    let (wire, error) = Call::new(
+        "RespondDecisionTaskCompleted",
+        "local-returned".into(),
+        &completion,
+    )
+    .via_socket()
+    .await;
     assert!(!error);
     let task = wire
         .opt_struct::<tk::RespondDecisionTaskCompletedResponse>(0)
@@ -1151,21 +1161,33 @@ async fn frontend_budget_verify_socket() {
     history.maximum_page_size = 1;
     let mut seen = Vec::new();
     for page in 0..echo.events.len() {
-        let (wire, error) = Call::new("GetWorkflowExecutionHistory", "local-history".into(), &history)
-            .via_socket()
-            .await;
+        let (wire, error) = Call::new(
+            "GetWorkflowExecutionHistory",
+            "local-history".into(),
+            &history,
+        )
+        .via_socket()
+        .await;
         assert!(!error);
         record_wire(&mut cases, &format!("history-page-{page}"), &wire, error);
-        let response = wire.opt_struct::<st::GetWorkflowExecutionHistoryResponse>(0).unwrap().unwrap();
+        let response = wire
+            .opt_struct::<st::GetWorkflowExecutionHistoryResponse>(0)
+            .unwrap()
+            .unwrap();
         seen.extend(response.history.unwrap().events);
         history.next_page_token = response.next_page_token;
         if history.next_page_token.is_empty() {
             break;
         }
-        let token = crate::handler_workflow_history::deserialize_history_token(&history.next_page_token).unwrap();
+        let token =
+            crate::handler_workflow_history::deserialize_history_token(&history.next_page_token)
+                .unwrap();
         let run_id = &history.execution.as_ref().unwrap().run_id;
         assert_eq!(&token.run_id, run_id);
-        assert_eq!(token.branch_token.unwrap(), cadence_persistence::history_branch::new_token(run_id, run_id));
+        assert_eq!(
+            token.branch_token.unwrap(),
+            cadence_persistence::history_branch::new_token(run_id, run_id)
+        );
         assert!(token.version_history_item.is_some());
     }
     assert!(history.next_page_token.is_empty());

@@ -808,7 +808,12 @@ impl WorkflowBackend for ProductionBackend {
                 Op::GetWorkflowExecutionHistory => {
                     Box::new(self.get_workflow_execution_history_typed(request).await?)
                 }
-                _ => return self.dispatch(operation, request).await.map(WorkflowReply::Json),
+                _ => {
+                    return self
+                        .dispatch(operation, request)
+                        .await
+                        .map(WorkflowReply::Json)
+                }
             };
             Ok(WorkflowReply::Thrift(response))
         })
@@ -920,45 +925,45 @@ impl HandlerApi {
         inner: bool,
         thrift: bool,
     ) -> Result<crate::handler_workflow::WorkflowReply, CadenceError> {
-            let (isolation_group, partition_config) =
-                crate::production_hooks::context_from_headers(&ctx.headers)?;
-            let caller = crate::handler_workflow::CallerMetadata {
-                isolation_group,
-                partition_config,
-                deadline: ctx.deadline,
-                original_headers: ctx.headers.clone(),
-                transport_caller: ctx
-                    .headers
-                    .get("rpc-caller")
-                    .or_else(|| ctx.headers.get("cn"))
-                    .cloned()
-                    .unwrap_or_default(),
-                transport: ctx.transport.to_owned(),
-                ..crate::handler_workflow::CallerMetadata::from_sdk_headers(&ctx.headers)
-            };
-            let inbound = ctx.headers.clone();
-            cadence_persistence::caller_type::scope_from_headers(
-                &ctx.headers,
-                cadence_service_core::header_forwarding::INBOUND_DEADLINE.scope(
-                    ctx.deadline,
-                    cadence_service_core::header_forwarding::INBOUND_HEADERS.scope(
-                        inbound,
-                        async move {
-                            if inner {
-                                self.handler
-                                    .dispatch_inner_with_metadata(operation, request, &caller)
-                                    .await
-                                    .map(crate::handler_workflow::WorkflowReply::Json)
-                            } else {
-                                self.handler
-                                    .dispatch_reply_with_metadata(operation, request, &caller, thrift)
-                                    .await
-                            }
-                        },
-                    ),
+        let (isolation_group, partition_config) =
+            crate::production_hooks::context_from_headers(&ctx.headers)?;
+        let caller = crate::handler_workflow::CallerMetadata {
+            isolation_group,
+            partition_config,
+            deadline: ctx.deadline,
+            original_headers: ctx.headers.clone(),
+            transport_caller: ctx
+                .headers
+                .get("rpc-caller")
+                .or_else(|| ctx.headers.get("cn"))
+                .cloned()
+                .unwrap_or_default(),
+            transport: ctx.transport.to_owned(),
+            ..crate::handler_workflow::CallerMetadata::from_sdk_headers(&ctx.headers)
+        };
+        let inbound = ctx.headers.clone();
+        cadence_persistence::caller_type::scope_from_headers(
+            &ctx.headers,
+            cadence_service_core::header_forwarding::INBOUND_DEADLINE.scope(
+                ctx.deadline,
+                cadence_service_core::header_forwarding::INBOUND_HEADERS.scope(
+                    inbound,
+                    async move {
+                        if inner {
+                            self.handler
+                                .dispatch_inner_with_metadata(operation, request, &caller)
+                                .await
+                                .map(crate::handler_workflow::WorkflowReply::Json)
+                        } else {
+                            self.handler
+                                .dispatch_reply_with_metadata(operation, request, &caller, thrift)
+                                .await
+                        }
+                    },
                 ),
-            )
-            .await
+            ),
+        )
+        .await
     }
 }
 
@@ -1081,8 +1086,8 @@ impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
         request: serde_json::Value,
         ctx: cadence_service_core::workflow_api::CallerContext,
     ) -> cadence_service_core::workflow_api::FixtureThriftFuture<'a> {
-        use cadence_service_core::workflow_api::FixtureReply;
         use crate::handler_workflow::WorkflowReply;
+        use cadence_service_core::workflow_api::FixtureReply;
 
         Box::pin(async move {
             self.call_reply(operation, request, ctx, false, true)
