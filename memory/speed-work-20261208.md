@@ -1395,3 +1395,31 @@ durable transition from state application and fencing through task
 handoff. Preserve independent outcomes and exact append-before-
 mutation failure visibility. Measure by transition class before
 choosing which phase to change.
+
+## Priorities for the two-CPU target
+
+The latest matched Go/MySQL versus Rust/MySQL echo run remains
+34.28 versus 54.37 workflows/s at concurrency 32, with p99 of 1,719
+versus 807 ms. The newer 2.025× compact benchmark compares two Rust
+deployments and includes a persistence backend change. Keep these
+comparisons separate. The current compact ELF is 71.7% smaller than
+the pinned Go benchmark ELF. The opt-in package supports SQLite,
+while the published full-feature Rust v0.5.1 package installs three
+executables and is 3.07× the size of the pinned Go ELF.
+[Matched Go benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48594731723) ·
+[Go executable footprint](https://github.com/auenkr/cadence-rust/actions/runs/48666427879) ·
+[Current compact footprint](https://github.com/auenkr/cadence-rust/actions/runs/48669912655)
+
+At 7.21 CPU-ms per echo, reaching 0.513 CPU-ms requires eliminating
+92.9% of total server CPU in the measured cell. History and Frontend
+together accounted for 6.12 ms. Even eliminating both roles' entire
+measured cost would leave 1.09 ms, about twice the target budget.
+Use the durable transition attribution and SDK handoff census to
+identify whole operations that can be removed across roles. For each
+candidate, count the operations it removes on the fixed SDK workload,
+then measure durable throughput and total stack CPU per completion.
+Keep crash recovery, task ownership, append-before-mutation visibility
+and independent failure outcomes as acceptance checks. This sizing
+uses one experimental cell and guides prioritization.
+[Per-role cost](evidence/unix-grpc-streams-20261211.md) ·
+[SDK handoff census](https://github.com/auenkr/cadence-rust/actions/runs/48675704788)
