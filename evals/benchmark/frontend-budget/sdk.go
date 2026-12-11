@@ -32,6 +32,7 @@ type Call struct {
 	Method  string
 	Stage   string
 	Request []byte
+	TimeoutMS int64 `json:"timeout_ms"`
 }
 
 type Case struct {
@@ -42,7 +43,7 @@ type Case struct {
 type Event struct {
 	ID        int64                                  `json:"eventId"`
 	Type      string                                 `json:"eventType"`
-	Timestamp time.Time                              `json:"timestamp"`
+	Timestamp int64                              `json:"timestamp"`
 }
 
 func must(err error) {
@@ -96,7 +97,7 @@ func verify(rpc workflowserviceclient.Interface, path string) {
 		for i, event := range events {
 			want := capture.Events[i]
 			if event.GetEventId() != want.ID || event.GetEventType().String() != want.Type ||
-				event.GetTimestamp() != want.Timestamp.UnixNano() {
+				event.GetTimestamp() != want.Timestamp {
 				panic(fmt.Sprintf("wrong SDK history event %d: %s", i, event))
 			}
 		}
@@ -131,7 +132,7 @@ func replay(out transport.UnaryOutbound, cases []Case, count, concurrency int) i
 				for _, call := range c.Calls {
 					headers := transport.HeadersFromMap(c.Headers)
 					headers = headers.With("frontend-budget-stage", call.Stage)
-					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					ctx, cancel := context.WithTimeout(context.Background(), time.Duration(call.TimeoutMS)*time.Millisecond)
 					reply, err := out.Call(ctx, &transport.Request{
 						Caller: caller, Service: service, Encoding: "thrift",
 						Procedure: "WorkflowService::" + call.Method, Headers: headers,

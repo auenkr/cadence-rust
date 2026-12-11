@@ -36,6 +36,7 @@ struct Fixture {
     calls: AtomicUsize,
     pending_polls: AtomicUsize,
     cancelled_polls: AtomicUsize,
+    stalled: std::sync::Mutex<Option<m::PollForDecisionTaskRequest>>,
 }
 
 static FIXTURE: OnceLock<Arc<Fixture>> = OnceLock::new();
@@ -59,6 +60,14 @@ impl Fixture {
         assert_eq!(metadata.get("rpc-encoding").unwrap(), "proto");
         assert!(metadata.get("grpc-timeout").is_some());
         if method == "CancelOutstandingPoll" {
+            let request = (request.get_ref() as &dyn Any)
+                .downcast_ref::<m::CancelOutstandingPollRequest>().unwrap();
+            let stalled = self.stalled.lock().unwrap();
+            let expected = stalled.as_ref().expect("cancel without a stalled poll");
+            assert_eq!(request.poller_id, expected.poller_id);
+            assert_eq!(request.domain_id, expected.domain_id);
+            assert_eq!(request.task_list.as_ref().unwrap().name,
+                expected.request.as_ref().unwrap().task_list.as_ref().unwrap().name);
             self.calls.fetch_add(1, Relaxed);
             self.cancelled_polls.fetch_add(1, Relaxed);
             return Ok(Response::new(
@@ -74,8 +83,15 @@ impl Fixture {
         } else {
             let body = request.get_ref() as &dyn Any;
             let workflow = match method {
-                "StartWorkflowExecution" => &body.downcast_ref::<h::StartWorkflowExecutionRequest>().unwrap()
-                    .request.as_ref().unwrap().workflow_id,
+                "StartWorkflowExecution" => {
+                    let start = body.downcast_ref::<h::StartWorkflowExecutionRequest>().unwrap()
+                        .request.as_ref().unwrap();
+                    assert_eq!(start.workflow_type.as_ref().unwrap().name, "main.flow");
+                    assert_eq!(start.execution_start_to_close_timeout.as_ref().unwrap().seconds, 60);
+                    assert_eq!(start.task_start_to_close_timeout.as_ref().unwrap().seconds, 10);
+                    assert_eq!(serde_json::from_slice::<String>(&start.input.as_ref().unwrap().data).unwrap(), "x".repeat(1024));
+                    &start.workflow_id
+                },
                 "PollMutableState" => &body.downcast_ref::<h::PollMutableStateRequest>().unwrap()
                     .workflow_execution.as_ref().unwrap().workflow_id,
                 _ => panic!("unexpected untagged RPC {method}"),
@@ -85,6 +101,12 @@ impl Fixture {
         };
         self.calls.fetch_add(1, Relaxed);
         if method == "PollForDecisionTask" && stage == "stall" {
+            let poll = (request.get_ref() as &dyn Any)
+                .downcast_ref::<m::PollForDecisionTaskRequest>().unwrap();
+            assert_eq!(poll.request.as_ref().unwrap().identity, "fixture");
+            assert_eq!(poll.domain_id, DOMAIN_ID);
+            assert!(uuid::Uuid::parse_str(&poll.poller_id).is_ok());
+            *self.stalled.lock().unwrap() = Some(poll.clone());
             struct Pending<'a>(&'a AtomicUsize);
             impl Drop for Pending<'_> {
                 fn drop(&mut self) {
@@ -181,6 +203,7 @@ impl HistoryNodeStore for CapturedStore {
 struct Call {
     method: &'static str,
     stage: String,
+    timeout_ms: u64,
     #[serde(serialize_with = "cadence_api::b64::serialize_bytes")]
     request: Vec<u8>,
 }
@@ -192,7 +215,14 @@ impl Call {
             &mut writer,
             &Struct { fields: vec![(1, Value::Struct(request.to_thrift()))] },
         );
-        Self { method, stage, request: writer.into_bytes() }
+        let timeout_ms = match method {
+            "PollForDecisionTask" | "PollForActivityTask" => 150_000,
+            "StartWorkflowExecution" => 5_000,
+            "GetWorkflowExecutionHistory" if stage.ends_with("-close") => 25_000,
+            "GetWorkflowExecutionHistory" => 5_000,
+            _ => 10_000,
+        };
+        Self { method, stage, timeout_ms, request: writer.into_bytes() }
     }
 
     fn headers(&self) -> Vec<(String, String)> {
@@ -214,7 +244,7 @@ impl Call {
             CALLER,
             &self.headers(),
             &self.request,
-            Duration::from_secs(30),
+            Duration::from_millis(self.timeout_ms),
         )
         .await
         .unwrap();
@@ -230,7 +260,7 @@ impl Call {
             ("as".into(), "thrift".into()),
         ]).collect();
         let request = read_struct(&mut Reader::new(&self.request)).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_millis(self.timeout_ms);
         let (result, error) = tokio::time::timeout_at(
             deadline.into(),
             cadence_service_core::yarpc::dispatch_with_headers(
@@ -288,13 +318,13 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
                 workflow_id: case.workflow_id.clone(),
                 run_id: case.run_id.clone(),
                 schedule_id,
+                workflow_type: if schedule_id == 5 { "main.flow".into() } else { String::new() },
+                activity_id: if schedule_id == 5 { "0".into() } else { String::new() },
+                activity_type: if schedule_id == 5 { "main.echo".into() } else { String::new() },
                 ..Default::default()
             }
         ).unwrap();
-        let timestamp = |i: usize| {
-            let value = chrono::DateTime::parse_from_rfc3339(events[i]["timestamp"].as_str().unwrap()).unwrap();
-            cv::timestamp_nanos(value.timestamp_nanos_opt().unwrap())
-        };
+        let timestamp = |i: usize| cv::timestamp_nanos(events[i]["timestamp"].as_i64().unwrap());
         let mut schedule: tk::ScheduleActivityTaskDecisionAttributes = serde_json::from_value(activity.clone()).unwrap();
         schedule.request_local_dispatch = true;
 
@@ -444,6 +474,7 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
                 domain: DOMAIN.into(),
                 execution: Some(execution.clone()),
                 wait_for_new_event: true,
+                skip_archival: true,
                 history_event_filter_type: Some(cadence_api::HistoryEventFilterType::CloseEvent),
                 ..Default::default()
             }),
@@ -462,6 +493,7 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
             calls: AtomicUsize::new(0),
             pending_polls: AtomicUsize::new(0),
             cancelled_polls: AtomicUsize::new(0),
+            stalled: std::sync::Mutex::new(None),
         }),
         CapturedStore(rows),
         echoes,
@@ -488,6 +520,10 @@ fn frontend(store: CapturedStore) -> AppState {
                 ..Default::default()
             },
         )).collect(),
+        persistence: cadence_service_core::config::PersistenceConfig {
+            num_history_shards: 4,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut state = AppState {
@@ -593,9 +629,7 @@ fn verify_event_list(history: &st::History, events: &[serde_json::Value]) {
     for (observed, expected) in history.events.iter().zip(events) {
         assert_eq!(observed.event_id, expected["eventId"].as_i64().unwrap());
         assert_eq!(observed.event_type.unwrap().to_string(), expected["eventType"].as_str().unwrap());
-        assert_eq!(observed.timestamp.unwrap(), chrono::DateTime::parse_from_rfc3339(
-            expected["timestamp"].as_str().unwrap(),
-        ).unwrap().timestamp_nanos_opt().unwrap());
+        assert_eq!(observed.timestamp, expected["timestamp"].as_i64());
     }
 }
 
