@@ -15,6 +15,7 @@ The throughput target of 3,899 durable completions/s allows 0.513 stack CPU-ms p
 | Run | Head | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48696151001](https://github.com/auenkr/cadence-rust/actions/runs/48696151001) | `1123e3f61e9229702b489bbcbc72d0527e7c7e2f` | Debug smoke, 80 full SDK echo completions per arm, and hosted formatting | In progress |
+| [48696719767](https://github.com/auenkr/cadence-rust/actions/runs/48696719767) | `ea28948eadff1c7ec79699755655c09ff45cb0ef` | Hosted workspace formatting after preserving vectored writes on the memory listener | Passed |
 
 ```sh
 gh workflow run 448757436 --ref t3/in-process-memory-transport -f shape=smoke

@@ -45,7 +45,10 @@ impl Probe {
             ),
         };
         if let Ok(addresses) = std::env::var("CADENCE_MEMORY_GRPC_PEERS") {
-            ensure!(matches!(self, Self::Shared), "memory gRPC requires the shared runtime");
+            ensure!(
+                matches!(self, Self::Shared),
+                "memory gRPC requires the shared runtime"
+            );
             let (history, matching) = addresses.split_once(',').context(
                 "CADENCE_MEMORY_GRPC_PEERS must be History and Matching loopback addresses",
             )?;

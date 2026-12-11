@@ -678,24 +678,26 @@ pub async fn serve(
             })
     });
     let router = server.add_service(svc);
-    let tcp = async { if let Some(config) = custom_tls {
-        let acceptor = tokio_rustls::TlsAcceptor::from(config);
-        let incoming =
-            cadence_matching::grpc_matching::no_identity_tls_incoming(listener, acceptor);
-        router
-            .serve_with_incoming_shutdown(incoming, shutdown)
-            .await
-    } else {
-        use tokio_stream::StreamExt as _;
-        let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener).map(|s| {
-            s.inspect(|sock| {
-                let _ = sock.set_nodelay(true);
-            })
-        });
-        router
-            .serve_with_incoming_shutdown(incoming, shutdown)
-            .await
-    } };
+    let tcp = async {
+        if let Some(config) = custom_tls {
+            let acceptor = tokio_rustls::TlsAcceptor::from(config);
+            let incoming =
+                cadence_matching::grpc_matching::no_identity_tls_incoming(listener, acceptor);
+            router
+                .serve_with_incoming_shutdown(incoming, shutdown)
+                .await
+        } else {
+            use tokio_stream::StreamExt as _;
+            let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener).map(|s| {
+                s.inspect(|sock| {
+                    let _ = sock.set_nodelay(true);
+                })
+            });
+            router
+                .serve_with_incoming_shutdown(incoming, shutdown)
+                .await
+        }
+    };
     let result = tokio::try_join!(tcp, async {
         match local {
             Some(local) => local.await,

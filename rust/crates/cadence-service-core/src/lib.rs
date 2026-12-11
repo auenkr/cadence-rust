@@ -13,7 +13,6 @@ pub mod frontend_remote_grpc;
 #[allow(clippy::result_large_err)]
 pub mod grpc_shard;
 pub mod grpc_tls;
-pub mod memory_grpc;
 pub mod handlers;
 pub mod header_forwarding;
 pub mod matching_metrics;
@@ -24,6 +23,7 @@ mod matching_metrics_rollup;
 pub mod matching_metrics_runtime;
 pub mod matching_metrics_statsd;
 pub mod matching_quota;
+pub mod memory_grpc;
 pub mod openfeature;
 pub mod outbound_auth;
 pub mod pinot;

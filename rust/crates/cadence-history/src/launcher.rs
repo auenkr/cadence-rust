@@ -293,8 +293,12 @@ fn matching_resolver(
         if let Some(c) = cache.map.get(&host.grpc_address) {
             return Ok(c.clone());
         }
-        let c = cadence_service_core::grpc_tls::local_peer_channel(&host.grpc_address, tls.as_ref(), "history")
-            .map_err(|e| e.to_string())?;
+        let c = cadence_service_core::grpc_tls::local_peer_channel(
+            &host.grpc_address,
+            tls.as_ref(),
+            "history",
+        )
+        .map_err(|e| e.to_string())?;
         cache.map.insert(host.grpc_address.clone(), c.clone());
         Ok(c)
     })

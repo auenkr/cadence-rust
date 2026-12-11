@@ -456,7 +456,10 @@ pub(crate) fn connect_for_peer(
     let endpoint = format!("http://{host}:{port}")
         .parse::<tonic::transport::Endpoint>()?
         .connect_timeout(Duration::from_secs(10));
-    Ok(grpc_tls::plaintext_channel(endpoint, use_local_peers.then_some("frontend")))
+    Ok(grpc_tls::plaintext_channel(
+        endpoint,
+        use_local_peers.then_some("frontend"),
+    ))
 }
 
 pub fn generated(channel: Channel, max_message_size: usize) -> HistoryApiClient<Channel> {

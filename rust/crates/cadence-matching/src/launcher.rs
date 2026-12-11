@@ -1586,8 +1586,11 @@ async fn run_with_lifecycle(
                     .transpose()?
                     .flatten();
                 let history_peer = format!("http://127.0.0.1:{}", history_addr.port());
-                let history_channel =
-                    crate::grpc_tls::local_peer_channel(&history_peer, history_tls.as_ref(), "matching")?;
+                let history_channel = crate::grpc_tls::local_peer_channel(
+                    &history_peer,
+                    history_tls.as_ref(),
+                    "matching",
+                )?;
                 let history = crate::matching_history::MatchingHistoryClient::new(
                     history_channel,
                     std::time::Duration::from_secs(1),
