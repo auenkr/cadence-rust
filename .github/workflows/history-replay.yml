@@ -9,6 +9,10 @@ on:
         description: Recapture the two SDK histories from the pinned SQLite runtime bundle
         type: boolean
         default: false
+      profile:
+        description: Sample user CPU stacks in the native replay
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -101,6 +105,16 @@ jobs:
           name: history-replay-format
           path: out/format.patch
           retention-days: 3
+      - name: Enable symbols and install perf
+        if: inputs.profile
+        run: |
+          echo 'CARGO_PROFILE_RELEASE_DEBUG=line-tables-only' >> "$GITHUB_ENV"
+          echo 'RUSTFLAGS=-C force-frame-pointers=yes' >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y linux-tools-generic
+          find /usr/lib/linux-tools -type f -name perf | sort -V | tail -1 > "$RUNNER_TEMP/perf-bin"
+          test -x "$(cat "$RUNNER_TEMP/perf-bin")"
+          "$(cat "$RUNNER_TEMP/perf-bin")" version > out/perf-version.txt
       - name: Compile the optimized History test executable
         run: |
           status=0
@@ -138,8 +152,22 @@ jobs:
           PY
           )
           echo "$cpus" > out/affinity.txt
-          HISTORY_REPLAY_CPUS="$cpus" taskset -c "$cpus" "$binary" echo_replay_cpu \
-            --ignored --nocapture --test-threads=1 > out/replay.log 2>&1 || status=$?
+          if [[ "${{ inputs.profile }}" == "true" ]]; then
+            perf="$(cat "$RUNNER_TEMP/perf-bin")"
+            sudo env HISTORY_REPLAY_CPUS="$cpus" "$perf" record -F 997 -e cpu-clock:u \
+              --call-graph fp -o "$RUNNER_TEMP/history-replay.perf" -- \
+              taskset -c "$cpus" "$binary" echo_replay_cpu --ignored --nocapture --test-threads=1 \
+              > out/replay.log 2>&1 || status=$?
+            if (( status == 0 )); then
+              sudo "$perf" script -i "$RUNNER_TEMP/history-replay.perf" -F comm,pid,tid,event,ip,sym \
+                | gzip -c > out/samples.txt.gz
+              sudo "$perf" report -i "$RUNNER_TEMP/history-replay.perf" --stdio --no-children \
+                -g none --percent-limit 0.1 > out/perf-flat.txt
+            fi
+          else
+            HISTORY_REPLAY_CPUS="$cpus" taskset -c "$cpus" "$binary" echo_replay_cpu \
+              --ignored --nocapture --test-threads=1 > out/replay.log 2>&1 || status=$?
+          fi
           echo "$status" > out/replay.exit
           tail -30 out/replay.log
           test "$status" -eq 0
