@@ -43,3 +43,42 @@ job, including the direct stock Tonic differential and native Matching
 transport tests. The first crossover was blocked by the unavailable
 candidate archive. It reached no timed workload.
 [Initial feature run](https://github.com/auenkr/cadence-rust/actions/runs/48773456359) · [Initial crossover](https://github.com/auenkr/cadence-rust/actions/runs/48773504144)
+
+## Package size
+
+| Package | Installed ELF bytes | Compressed server bytes |
+| --- | ---: | ---: |
+| Sealed compact rustls | 41,688,336 | 12,777,988 |
+| Boxed shared unary | 40,539,664 | 12,491,816 |
+| Service-local inline unary | 40,516,880 | 12,484,920 |
+
+The inline package saved 1,171,456 installed bytes and 293,068
+compressed bytes against stock compact rustls. Its savings against
+the boxed control were 22,784 installed bytes and 6,896 compressed
+bytes. The ELF retains static PIE, packed relative relocations and
+unwind sections. The three launch paths resolve to one hard-linked ELF.
+
+The installed ELF SHA-256 is
+`768cb0936e797c0f9418f60037cff4404fb59cd98792f1d60096b80c6ff14c98`.
+The tool-free tar.xz SHA-256 is
+`7eaa290c61851c6a38973c18db5072d91f6bb553ade14782e2a8a1cbe43f9389`.
+[Package files and measurements](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16518952552) · [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16519996329)
+
+## Test and recovery results
+
+The default workspace run concluded **success** at
+`3c6045776162ff022efc0f39ff726dda101f8ab9`. Formatting passed. Clippy
+and workspace tests used the fresh runner-local `cargo-target-final`
+directory. The workspace reported 4,094 passed, zero failed and 45
+ignored. The separate Worker SQL housekeeping and PostgreSQL pool
+contention checks passed.
+[Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48774160355/artifacts/16518913148)
+
+The feature, package and recovery run concluded **success** at the same
+source. All 47 feature tests passed. The standalone package resumed the
+same SDK signal-counter run after SIGKILL of all four roles. Its
+completed decision count advanced from one to two, both SQLite
+database inodes were preserved, and all 20 follow-up echoes completed.
+The initial and restarted role executable hashes matched the sealed
+ELF.
+[Feature logs](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16518460449) · [Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16518078636)
