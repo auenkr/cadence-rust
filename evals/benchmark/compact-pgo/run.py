@@ -67,7 +67,7 @@ def main():
             top = subprocess.check_output(["docker", "top", container, "-eo", "pid,args"], text=True)
             binary = backend.BINARIES[role]
             candidates = [int(line.split()[0]) for line in top.splitlines()[1:]
-                          if line.split()[1].endswith("/" + binary)]
+                          if Path(line.split()[1]).name == binary]
             if len(candidates) != 1:
                 raise RuntimeError(f"{tag} {role}: expected one live role ELF: {top}")
             pid, = candidates

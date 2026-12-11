@@ -7,15 +7,22 @@ on:
       - .github/workflows/compact-llvm-pgo.yml
       - evals/benchmark/compact-pgo/**
   workflow_dispatch:
+    inputs:
+      build_inputs_run:
+        description: Reuse the sealed control and generator from this run (empty builds fresh)
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: compact-llvm-pgo-${{ github.ref }}
   cancel-in-progress: true
 
 env:
+  # Recover the training-only failure using the original verified build inputs.
+  BUILD_INPUTS_RUN: ${{ github.event_name == 'push' && '48711002256' || inputs.build_inputs_run }}
   COMPACT_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
   RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
   TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
@@ -25,7 +32,7 @@ env:
 
 jobs:
   build:
-    if: github.repository == 'auenkr/cadence-rust'
+    if: github.repository == 'auenkr/cadence-rust' && github.event_name == 'workflow_dispatch' && !inputs.build_inputs_run
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +61,10 @@ jobs:
 
   train:
     needs: build
+    if: >-
+      ${{ !cancelled() && github.repository == 'auenkr/cadence-rust' &&
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' &&
+      (github.event_name == 'push' || inputs.build_inputs_run))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -69,6 +80,8 @@ jobs:
           cache: false
       - uses: actions/download-artifact@v5
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_INPUTS_RUN || github.run_id }}
           name: package-train
           path: ${{ runner.temp }}/generator
       - name: Run the two unchanged, durable SDK workloads
@@ -153,6 +166,8 @@ jobs:
           cache: false
       - uses: actions/download-artifact@v5
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_INPUTS_RUN || github.run_id }}
           name: package-control
           path: ${{ runner.temp }}/control
       - uses: actions/download-artifact@v5
