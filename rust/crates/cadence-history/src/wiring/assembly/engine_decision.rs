@@ -1003,15 +1003,6 @@ impl EngineDecisionHandler {
                     "decision heartbeat timeout",
                 ));
             }
-            crate::decision_trace!(
-                "audit_decision_complete",
-                context.execution.workflow_id,
-                context.execution.run_id,
-                "local={} request_eager={} eager={}",
-                local_dispatch.len(),
-                u8::from(return_new),
-                u8::from(started.is_some())
-            );
             if !state.is_workflow_execution_running() {
                 // Go: closed workflow, nothing to dispatch.
                 return Ok(HistoryRespondDecisionTaskCompletedResponse::default());

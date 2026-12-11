@@ -275,7 +275,7 @@ pub(super) fn task_blob(data: Result<Vec<u8>, impl std::fmt::Display>) -> HResul
 /// Go `execution.contextImpl` (read side).
 pub struct EngineExecutionContext {
     domain_id: String,
-    pub(super) execution: WorkflowExecution,
+    execution: WorkflowExecution,
     core: Arc<EngineCore>,
     state: Mutex<Option<Arc<EngineMutableState>>>,
 }
@@ -631,13 +631,6 @@ impl EngineExecutionContext {
                 .append_history_nodes(&txn.branch_token, &txn.events, transaction_id, false, "")
                 .await
                 .map_err(to_history_error)?;
-            crate::decision_trace!(
-                "audit_update_append",
-                self.execution.workflow_id,
-                self.execution.run_id,
-                "events={}",
-                txn.events.len()
-            );
             history_size += blob.data.len() as i64;
             txn.mutation.execution_info.history_size = history_size;
             if let Some(id) = last_event_task_id {
@@ -788,11 +781,6 @@ impl EngineExecutionContext {
         }
         match write_result {
             Ok(()) => {
-                crate::decision_trace!(
-                    "audit_update_commit",
-                    self.execution.workflow_id,
-                    self.execution.run_id
-                );
                 // Go notifyingExecutionManager notifies (cache inject) before updateMaxReadLevelLocked.
                 let traced = crate::decision_trace::enabled()
                     && txn.transfer.iter().any(|t| t.task_type == 0);

@@ -7,13 +7,6 @@ impl HistoryEngine {
         request: &RecordActivityTaskStartedRequest,
     ) -> HResult<RecordActivityTaskStartedResponse> {
         let execution = request.workflow_execution.clone().unwrap_or_default();
-        crate::decision_trace!(
-            "audit_record_activity_started",
-            execution.workflow_id,
-            execution.run_id,
-            "sid={}",
-            request.schedule_id
-        );
         let domain = self
             .get_active_domain_by_workflow(
                 &request.domain_uuid,

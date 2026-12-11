@@ -740,11 +740,6 @@ impl WorkflowStartHost for EngineStartHost {
                 shard.update_max_read_level(max_read_level);
                 self.core.notify_tasks(&notify_transfer, &notify_timer);
                 drop(task_write_gate);
-                crate::decision_trace!(
-                    "audit_create_commit",
-                    ctx.execution.workflow_id,
-                    ctx.execution.run_id
-                );
                 new_run.state.finish_transaction(size, last);
                 ctx.set_state(new_run.state.clone());
                 Ok(())
