@@ -40,3 +40,34 @@ per completion. The prior tuned compact candidate still spent about
 8.8 CPU-ms per echo. The storage and workflow architecture remain the
 largest sources of remaining work.
 [Two-CPU baseline and verification](performance-closeout-20261211.md)
+
+## Package verification
+
+The hosted build at `844b64f00c621ef86a1d9f438ce772fd972a2241`
+passed. The compiler invocation record verified the two selected crates
+and four excluded workspace roles. The build emitted zero PGO warnings.
+
+| Package | Installed bytes | tar.xz bytes |
+| --- | ---: | ---: |
+| Sealed control | 46,656,912 | 14,188,516 |
+| Tuned whole-build PGO | 54,002,960 | 16,902,904 |
+| History and persistence PGO | 48,112,656 | 14,895,776 |
+
+The new package is 3.12% larger installed and 4.98% larger compressed
+than the sealed control. It saves 5,890,304 installed bytes and
+2,007,128 compressed bytes versus the prior tuned package. ELF SHA-256
+is `8116575b712357283ce8fca696006483bfbf739c89841cf7d0d18dfb16e4cb7a`.
+Archive SHA-256 is
+`62eb058a9da13f6f0b6ae86c36fb4e6d61350ceaca72962a491adff2c6283961`.
+The Actions ZIP matched its registered SHA-256
+`2c641d49d92bb502c01ddf50185d5f6952fee5064e4aa53fc28e22e6743a3ac1`.
+[Verified package artifact](https://github.com/auenkr/cadence-rust/actions/runs/48739635026/artifacts/16498867952)
+
+Re-reading the earlier whole-build PGO artifact by role shows where
+its CPU savings came from. History saved 1.292 CPU-ms per echo and
+5.650 per ten-activity workflow, taking the median paired absolute
+difference. Frontend and Matching together saved about 1.464 and 7.564
+CPU-ms respectively. These are sums of each role's median paired
+difference in the earlier test. The partial-profile comparison will
+measure how those roles behave with the narrower compiler scope.
+[Whole-build raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48722069535/artifacts/16492004524)
