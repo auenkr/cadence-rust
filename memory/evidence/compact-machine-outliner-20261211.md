@@ -81,3 +81,35 @@ failures. The
 [recovery evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48786565552/artifacts/16526141180)
 matched SHA-256
 `f8b255e630864bd4dbb555e7bde58c6d5f583c54d6b5f7125b5286b788b44a07`.
+
+## Durable SDK result
+
+The [paired run](https://github.com/auenkr/cadence-rust/actions/runs/48787739898)
+concluded **success** at `6a1d039fe3b3e9d4aeb85f274087d43331fb131c`.
+All **60,000** measured workflows completed with zero SDK errors.
+All **128** live executable checks matched sealed packages. The echo
+pairs ran on an AMD EPYC 9V45 and ten activities on an Intel Xeon
+6975P-C. Each shape used two server logical CPUs, independent SDK
+CPUs, and fresh disk-backed SQLite. Values are median changes
+across four matched pairs per shape.
+
+| Metric | Echo | Ten activities |
+| --- | ---: | ---: |
+| Full throughput | −22.04% | −18.35% |
+| Middle-half throughput | −21.08% | −17.85% |
+| Stack CPU per completion | +36.15% | +28.93% |
+| p99 | +22.42% | +11.40% |
+| Sampled peak stack cgroup memory | −0.29% | −2.17% |
+
+Every pair lost throughput and used more CPU per completion.
+Median Frontend CPU rose 41.70% for echo and 32.84% for activities.
+Matching rose 46.05% and 36.66%, and History rose 30.09% and 23.17%.
+The fastest outlined echo cell reached **116.93/s** on two CPUs.
+Archive this compiler option as an evaluation. Its compressed
+package grew 11.86%, and the throughput regression runs in the
+opposite direction from the 3,899/s target.
+
+[Verified echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48787739898/artifacts/16526510424)
+· [Verified activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48787739898/artifacts/16525274175)
+· [Echo pairs and raw ZIP digest](compact-machine-outliner-20261211/echo.json)
+· [Activity pairs and raw ZIP digest](compact-machine-outliner-20261211/activities.json)
