@@ -31,14 +31,40 @@ jobs:
         with:
           submodules: recursive
       - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Run the pinned Go raw-byte oracle
+        working-directory: go
+        run: go run -p 2 ../evals/compat/matching-raw-string-oracle.go > "$RUNNER_TEMP/go-oracle.json"
       - name: Clippy and test the generated shared transport
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/shared-unary-proto
+          MATCHING_GO_RAW_STRING_ORACLE: ${{ runner.temp }}/go-oracle.json
         working-directory: rust
         run: |
-          cargo clippy --locked -p cadence-proto --all-targets --features shared-unary-eval -- -D warnings
-          cargo test --locked -p cadence-proto --features shared-unary-eval
+          status=0
+          cargo clippy --locked -p cadence-proto --all-targets --features shared-unary-eval -- -D warnings \
+            > "$RUNNER_TEMP/proto-clippy.log" 2>&1 || status=$?
+          echo "$status" > "$RUNNER_TEMP/proto-clippy.exit"
+          cat "$RUNNER_TEMP/proto-clippy.log"
+          test "$status" = 0
+          cargo test --locked -p cadence-proto --features shared-unary-eval \
+            > "$RUNNER_TEMP/proto-test.log" 2>&1 || status=$?
+          echo "$status" > "$RUNNER_TEMP/proto-test.exit"
+          cat "$RUNNER_TEMP/proto-test.log"
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: shared-unary-proto-tests
+          path: |
+            ${{ runner.temp }}/go-oracle.json
+            ${{ runner.temp }}/proto-*.log
+            ${{ runner.temp }}/proto-*.exit
+          retention-days: 3
 
   package:
     if: github.repository == 'auenkr/cadence-rust'
