@@ -1,8 +1,8 @@
-name: Compact SQLite rustls benchmark
+name: Compact SQLite shared unary benchmark
 
 on:
   push:
-    branches: [t3/compact-native-roots-rustls]
+    branches: [t3/shared-unary-compact]
     paths:
       - .github/workflows/compact-sqlite-adapter-benchmark.yml
       - evals/e2e/frontend-gate/benchmark/**
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compact-sqlite-rustls-benchmark-${{ github.ref }}
+  group: compact-sqlite-shared-unary-benchmark-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,12 +35,10 @@ jobs:
       SHAPE: ${{ matrix.shape }}
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
-      CONTROL_RUN: '48669912655'
-      CONTROL_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
-      CONTROL_ELF: 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57
-      CONTROL_ARCHIVE: ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222
-      CANDIDATE_RUN: '48746950259'
-      CANDIDATE_SOURCE: 1ce78b5c00d24b274110abe2758ef1850697cbb4
+      CONTROL_RUN: '48746950259'
+      CONTROL_SOURCE: 1ce78b5c00d24b274110abe2758ef1850697cbb4
+      CONTROL_ELF: dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0
+      CONTROL_ARCHIVE: b7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -53,6 +51,18 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
+      - name: Resolve the candidate package run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow compact-relr.yml \
+            --branch "${GITHUB_REF_NAME}" --limit 1 \
+            --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv')
+          read -r id source <<< "$run"
+          test -n "$id"
+          test -n "$source"
+          printf 'CANDIDATE_RUN=%s\nCANDIDATE_SOURCE=%s\n' "$id" "$source" >> "$GITHUB_ENV"
       - name: Verify the source delta and build the shared SDK driver
         run: |
           set -euo pipefail
@@ -60,8 +70,8 @@ jobs:
           git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
           test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
           diff -u <(printf '%s\n' \
-            rust/Cargo.lock rust/Dockerfile rust/crates/cadence-frontend/Cargo.toml \
-            rust/crates/cadence-service-core/Cargo.toml rust/crates/cadence-worker/Cargo.toml) \
+            rust/crates/cadence-proto/Cargo.toml rust/crates/cadence-proto/build.rs \
+            rust/crates/cadence-proto/src/lib.rs rust/crates/cadence-proto/src/shared_unary.rs) \
             <(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)
           git diff --exit-code "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- go scripts/go-overlay.sh
           git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
@@ -97,6 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh run watch "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 30
           gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" \
             -n cadence-compact-relr-linux-amd64 -n compact-relr-package-evidence-sqlite-only -D "$RUNNER_TEMP/rust"
           gh run download "$CONTROL_RUN" --repo "$GITHUB_REPOSITORY" \
@@ -104,12 +115,17 @@ jobs:
           for arm in control rust; do
             run=$CONTROL_RUN
             source=$CONTROL_SOURCE
-            if [[ "$arm" == rust ]]; then run=$CANDIDATE_RUN; source=$CANDIDATE_SOURCE; fi
+            features=sqlite-only
+            if [[ "$arm" == rust ]]; then
+              run=$CANDIDATE_RUN
+              source=$CANDIDATE_SOURCE
+              features=sqlite-only,cadence-proto/shared-unary-eval
+            fi
             gh run view "$run" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,url > "out/$arm-package-run.json"
             test "$(jq -r .headSha "out/$arm-package-run.json")" = "$source"
             package="$RUNNER_TEMP/$arm/compact-relr-package-evidence-sqlite-only"
             test "$(head -1 "$package/source.txt")" = "$source"
-            grep -Fqx 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind' "$package/source.txt"
+            grep -Fqx "Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=$features, panic=unwind" "$package/source.txt"
             cp "$package/"{source.txt,sizes.txt,binaries.sha256} "$RUNNER_TEMP/$arm/"
           done
       - name: Assemble identical runtime images around the two archives
@@ -150,6 +166,7 @@ jobs:
       - name: Run the durable SQLite smoke and four alternating workload pairs
         env:
           MYSQL_ARGS: none
+          BENCH_VERIFY_LIVE_EXE: '1'
         run: |
           set -euo pipefail
           export TMPDIR="$RUNNER_TEMP"
@@ -168,7 +185,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: compact-sqlite-rustls-${{ matrix.shape }}
+          name: compact-sqlite-shared-unary-${{ matrix.shape }}
           path: |
             out/
             !out/cadence-benchmark

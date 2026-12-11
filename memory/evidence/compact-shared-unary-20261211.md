@@ -31,4 +31,11 @@ and tests and verifies the archived ELF through the native SDK crash
 recovery gate. The workload comparison uses the existing paired driver
 with separate server and SDK CPUs, fresh SQLite files and both echo
 and ten-activity workloads.
-[Control and package hashes](compact-native-roots-rustls-20261211.md) · [Candidate CI](https://github.com/auenkr/cadence-rust/actions/runs/48765184332)
+[Control and package hashes](compact-native-roots-rustls-20261211.md) · [Candidate CI](https://github.com/auenkr/cadence-rust/actions/runs/48766150822)
+
+The focused clean-target run at `e0a2f7100cbb61d67d191c1d4c4124f5da7dd446`
+passed Clippy and all 47 feature-enabled tests, including the direct Tonic
+differential for reply metadata, a receive-message limit and status details.
+The native Matching transport integration and the raw wire cases against the
+pinned Go oracle also passed.
+[Feature test logs](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16512088410)
