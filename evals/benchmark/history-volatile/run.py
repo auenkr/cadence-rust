@@ -29,6 +29,16 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def wait_for_marker(marker, process, timeout, phase, log):
+    deadline = time.monotonic() + timeout
+    while not marker.exists():
+        if process.poll() is not None:
+            raise RuntimeError(f"SDK exited before {phase}; see {log}")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"SDK timed out before {phase}; see {log}")
+        time.sleep(0.02)
+
+
 @contextmanager
 def launch(role, binary, work, cpus, mode):
     env = os.environ.copy()
@@ -98,32 +108,29 @@ def run_cell(root, work, tools, binaries, mode, shape, server_cpus, sdk_cpus):
             else:
                 raise RuntimeError(f"domain registration failed; see {work}/domain.log")
         start = work / "measure-start"
+        end = work / "measure-end"
         ready = work / "measure-ready"
         result = work / "sdk.json"
+        sdk_log = work / "sdk.log"
         count = "1200" if shape == "echo" else "200"
-        with (work / "sdk.log").open("wb") as log:
+        with sdk_log.open("wb") as log:
             client = subprocess.Popen(
                 ["taskset", "-c", sdk_cpus, str(tools / "cadence-benchmark"),
                  "-endpoint", "127.0.0.1:7933", "-domain", DOMAIN, "-label", work.name,
                  "-shape", shape, "-concurrency", "128", "-requests", count, "-warmup", "80",
-                 "-measurement-start-file", str(start), "-collector-ready-file", str(ready),
+                 "-measurement-start-file", str(start), "-measurement-end-file", str(end),
+                 "-collector-ready-file", str(ready),
                  "-output", str(result)],
                 cwd=work, stdout=log, stderr=subprocess.STDOUT,
             )
             try:
-                for _ in range(600):
-                    if start.exists():
-                        break
-                    if client.poll() is not None:
-                        raise RuntimeError(f"SDK exited before measurement; see {work}/sdk.log")
-                    time.sleep(0.1)
-                else:
-                    raise TimeoutError(f"SDK warmup timed out; see {work}/sdk.log")
+                wait_for_marker(start, client, 90, "measurement start", sdk_log)
                 before = {role: cpu_time(pid) for role, pid in pids.items()}
                 ready.touch()
-                if client.wait(timeout=180) != 0:
-                    raise RuntimeError(f"SDK failed during measurement; see {work}/sdk.log")
+                wait_for_marker(end, client, 180, "measurement end", sdk_log)
                 cpu = {role: cpu_time(pid) - before[role] for role, pid in pids.items()}
+                if client.wait(timeout=120) != 0:
+                    raise RuntimeError(f"SDK failed; see {sdk_log}")
             finally:
                 if client.poll() is None:
                     client.kill()
