@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_file="$GITHUB_WORKSPACE/evals/benchmark/durable-io/uring-probe.c"
+source_file="$GITHUB_WORKSPACE/evals/benchmark/durable-io/probe/uring-probe.c"
 evidence="$RUNNER_TEMP/uring-feasibility"
 data=$(mktemp -d "$RUNNER_TEMP/uring-data.XXXXXX")
 trap 'rm -rf -- "$data"' EXIT
@@ -40,7 +40,7 @@ else
 fi
 
 case "${status:-0}" in
-  0) echo 'RESULT=available' ;;
+  0) echo 'RESULT=available'; echo 'available=true' >> "$GITHUB_OUTPUT" ;;
   77) echo 'RESULT=unavailable' ;;
   *) echo 'RESULT=probe_failed'; exit "$status" ;;
 esac
