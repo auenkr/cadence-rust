@@ -111,10 +111,18 @@ jobs:
           echo 'CARGO_PROFILE_RELEASE_DEBUG=line-tables-only' >> "$GITHUB_ENV"
           echo 'RUSTFLAGS=-C force-frame-pointers=yes' >> "$GITHUB_ENV"
           sudo apt-get update -qq
-          sudo apt-get install -y linux-tools-generic
-          find /usr/lib/linux-tools -type f -name perf | sort -V | tail -1 > "$RUNNER_TEMP/perf-bin"
-          test -x "$(cat "$RUNNER_TEMP/perf-bin")"
-          "$(cat "$RUNNER_TEMP/perf-bin")" version > out/perf-version.txt
+          sudo apt-get install -y linux-perf
+          perf_bin="$(dpkg -L linux-perf | awk '/\/perf(\.real)?$/ && !/\/share\// {print}' |
+            while IFS= read -r path; do
+              if [[ -f "$path" && -x "$path" ]] && "$path" version >/dev/null 2>&1; then
+                echo "$path"
+                break
+              fi
+            done)"
+          test -n "$perf_bin"
+          echo "$perf_bin" > "$RUNNER_TEMP/perf-bin"
+          "$perf_bin" version > out/perf-version.txt
+          sudo "$perf_bin" stat -e cpu-clock:u -- true
       - name: Compile the optimized History test executable
         run: |
           status=0
