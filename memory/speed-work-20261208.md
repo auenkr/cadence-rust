@@ -1444,3 +1444,21 @@ Frontend request-path attribution. The latter covers public TChannel
 handling, request conversion, ownership routing and internal RPC. The
 existing profile bounds the entire Frontend branch-read path at about
 1.1% of stack CPU for echo, making that path a lower priority.
+
+The Frontend attribution finished at stock Rust tree `2f9ff9347`.
+The hosted run passed all 15,000 SDK workflows and accounted for about
+95% of measured Frontend CPU in the recorder cells. The identifiable
+internal gRPC conversion bridge used below 0.3% of stack CPU in both
+workloads. Removing all identified conversion, routing, public framing
+and wire codec work would save at most 2.37% of sampled stack CPU for
+echo and 2.90% for ten activities in those cells. Most samples could
+not be assigned to a specific RPC route. These estimates apply to named
+groups and do not bound the entire Frontend process. Archive the lane
+without a runtime candidate. [Stock profile, caveats and executable hashes](evidence/frontend-cpu-attribution-20261211.md)
+
+The next operation-count experiment is the workflow event notification
+path. Each History long-poll watch opens an intermediary channel and
+spawns a forwarding task before awaiting the original subscriber's
+notifications. Measure the extra scheduling and messages on the fixed
+workload before changing the path. Any candidate needs to preserve
+subscription recheck, timeout, cancellation and branch-change behavior.
