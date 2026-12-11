@@ -1684,3 +1684,35 @@ deadline, panic, write, cancellation and publication behavior across
 those boundaries before any two-CPU performance comparison.
 [Original recovery fix](evidence/fix-restart-lost-wf-20261126.md) ·
 [Earlier TChannel change](evidence/perf-write-overhead-20261130.md)
+
+## Performance closeout, 2026-12-11
+
+The user accepted the measured performance and requested final eval, test
+and benchmark verification. The retained standard runtime is the
+Matching-to-History connection pool on master. The opt-in compact
+SQLite package at `cbfaef1cf` remains the measured low-footprint option.
+The 3,899/s research target is unachieved.
+
+The tuned compact LLVM PGO experiment saved 24.0% server CPU per echo
+and 25.1% per ten-activity workflow at the median. Installed and compressed
+size grew 15.74% and 19.13%, and the worst activity p99 rose 37.2%.
+The package stays archived. The History inline continuation experiment
+also stays archived because a synchronous persistence poll can return
+after the transport deadline under inline polling.
+[PGO results](evidence/compact-llvm-pgo-sizing-20261211.md) ·
+[History continuation audit](evidence/history-inline-continuation-20261211.md)
+
+The final hosted pass launched against
+`e092ede11a15be34d673b1fe82f06595ab3ed7c9`, Rust tree
+`2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`. The compact comparison
+reuses its original package and frozen MySQL archives.
+[Clean workspace](https://github.com/auenkr/cadence-rust/actions/runs/48727283520) ·
+[Go/Rust SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48727283624) ·
+[SQLite and v0.5.0 reopen](https://github.com/auenkr/cadence-rust/actions/runs/48727283463) ·
+[Matching mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48727391765) ·
+[Frontend-only mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48727483492) ·
+[History socket recovery](https://github.com/auenkr/cadence-rust/actions/runs/48727391801) ·
+[Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48727392107) ·
+[Canary](https://github.com/auenkr/cadence-rust/actions/runs/48727283477) ·
+[Advanced canary](https://github.com/auenkr/cadence-rust/actions/runs/48727283737) ·
+[Compact comparison replay](https://github.com/auenkr/cadence-rust/actions/runs/48673832392/attempts/2)
