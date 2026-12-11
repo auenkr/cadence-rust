@@ -112,12 +112,12 @@ RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
         esac; \
         case ",$COMPACT_FEATURES," in \
           *,remote-sql,*) grep -E '^(mysql|mysql_async|postgres) v' /tmp/compact-tree.txt ;; \
-          *) reject="$reject|mysql|mysql_async|mysql_common|postgres|postgres-openssl|tokio-postgres" ;; \
+          *) reject="$reject|mysql|mysql_async|mysql_common|postgres|postgres-openssl|tokio-postgres|hyper-tls|tokio-native-tls|native-tls|openssl|openssl-sys" ;; \
         esac; \
         if grep -E "^($reject) v" /tmp/compact-tree.txt; then \
             echo 'Excluded backend client retained in SQLite deployment' >&2; exit 1; \
         fi; \
-        grep -E '^(libsqlite3-sys|rusqlite|openssl|openssl-sys|native-tls) v' /tmp/compact-tree.txt; \
+        grep -E '^(libsqlite3-sys|rusqlite|hyper-rustls|rustls-native-certs) v' /tmp/compact-tree.txt; \
         echo "Excluded backend packages absent from normal dependency tree: $reject"; \
         ;; \
     esac; \
