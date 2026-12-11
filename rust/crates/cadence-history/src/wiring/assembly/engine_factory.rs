@@ -56,8 +56,13 @@ impl HistoryEventNotifier for NotifierAdapter {
             .watch_history_event(identifier(domain_id, execution))
             .map_err(|e| HistoryError::internal(e.to_string()))?;
         let (tx, out) = tokio::sync::mpsc::unbounded_channel();
+        crate::decision_trace!("notifier_watch", execution.workflow_id, execution.run_id);
+        let trace_id = crate::decision_trace::enabled().then(|| identifier(domain_id, execution));
         // Ends when `unwatch_history_event` drops the notifier's sender.
         tokio::spawn(async move {
+            if let Some(id) = &trace_id {
+                crate::decision_trace!("notifier_forward_start", id.workflow_id, id.run_id);
+            }
             while let Some(n) = rx.recv().await {
                 let converted = HistoryNotification {
                     domain_id: n.id.domain_id.clone(),
@@ -70,9 +75,20 @@ impl HistoryEventNotifier for NotifierAdapter {
                     workflow_close_state: n.workflow_close_state,
                     version_histories: n.version_histories.clone().unwrap_or_default(),
                 };
-                if tx.send(converted).is_err() {
+                let sent = tx.send(converted).is_ok();
+                crate::decision_trace!(
+                    "notifier_forward",
+                    n.id.workflow_id,
+                    n.id.run_id,
+                    "sent={}",
+                    u8::from(sent)
+                );
+                if !sent {
                     break;
                 }
+            }
+            if let Some(id) = &trace_id {
+                crate::decision_trace!("notifier_forward_stop", id.workflow_id, id.run_id);
             }
         });
         Ok((subscriber, out))

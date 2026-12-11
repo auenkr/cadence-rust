@@ -240,6 +240,7 @@ impl HistoryEngine {
                 tokio::select! {
                     event = channel.recv() => {
                         let event = event.ok_or(HistoryError::Canceled)?;
+                        crate::decision_trace!("notifier_poll_receive", execution.workflow_id, execution.run_id);
                         state.last_first_event_id = event.last_first_event_id; state.next_event_id = event.next_event_id;
                         state.is_workflow_running = event.workflow_close_state == WORKFLOW_CLOSE_STATUS_NONE;
                         state.previous_started_event_id = Some(event.previous_started_event_id);
