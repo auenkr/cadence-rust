@@ -53,6 +53,21 @@ jobs:
           PY
           (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/cadence-benchmark" ./benchmark)
           sha256sum "$RUNNER_TEMP/cadence-benchmark" > out/sdk-reference.sha256
+      - name: Compile the optimized diagnostic
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.preflight }}
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          (cd rust && rustc -vV) > out/rustc.txt
+          (cd rust && cargo fmt -p cadence-frontend)
+          git diff -- rust/crates/cadence-frontend > out/format.patch
+          status=0
+          (cd rust && cargo test --locked -p cadence-frontend --release --lib --no-run --message-format=json) > "$RUNNER_TEMP/build.jsonl" 2> out/build.log || status=$?
+          echo "$status" > out/build.exit
+          jq -r 'select(.reason == "compiler-message") | .message.rendered' "$RUNNER_TEMP/build.jsonl" >> out/build.log
+          tail -80 out/build.log
+          test "$status" -eq 0
+          jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_frontend" and .executable != null) | .executable' "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
+          sha256sum "$(cat "$RUNNER_TEMP/test-bin")" > out/frontend-binary.sha256
       - uses: actions/upload-artifact@v5
         if: always()
         with:

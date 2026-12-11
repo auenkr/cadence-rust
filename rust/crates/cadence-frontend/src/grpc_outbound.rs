@@ -132,6 +132,26 @@ fn thrift_err<E: std::fmt::Debug>(what: &str, e: E) -> CadenceError {
     internal(format!("invalid {what}: {e:?}"))
 }
 
+// In tests only, exchange the same typed requests and replies with a deterministic
+// peer without scheduling the generated gRPC transport.
+#[cfg(test)]
+macro_rules! peer_rpc {
+    ($client:ident, $rpc:ident, $method:expr, $request:expr) => {{
+        let request = $request;
+        match crate::frontend_budget::direct_peer($method, &request).await {
+            Some(reply) => reply,
+            None => $client.$rpc(request).await,
+        }
+    }};
+}
+
+#[cfg(not(test))]
+macro_rules! peer_rpc {
+    ($client:ident, $rpc:ident, $method:expr, $request:expr) => {
+        $client.$rpc($request).await
+    };
+}
+
 impl GrpcOutbound {
     pub fn new(
         enabled: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -335,9 +355,7 @@ impl GrpcOutbound {
         match method {
             "StartWorkflowExecution" => {
                 let msg = start_workflow_request(env, domain_id)?;
-                let resp = client
-                    .start_workflow_execution(r!(msg))
-                    .await
+                let resp = peer_rpc!(client, start_workflow_execution, method, r!(msg))
                     .map_err(st_err)?
                     .into_inner();
                 Ok(start_workflow_response(resp))
@@ -452,9 +470,7 @@ impl GrpcOutbound {
                     request: Some(cv::respond_activity_completed_request_out(req)),
                     domain_id,
                 };
-                client
-                    .respond_activity_task_completed(r!(msg))
-                    .await
+                peer_rpc!(client, respond_activity_task_completed, method, r!(msg))
                     .map_err(st_err)?;
                 Ok(Struct::default())
             }
@@ -502,18 +518,12 @@ impl GrpcOutbound {
                 get_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "PollMutableState" => {
-                let reply = client
-                    .poll_mutable_state(r!(poll_mutable_state_request(env, domain_id)?))
-                    .await
+                let reply = peer_rpc!(client, poll_mutable_state, method, r!(poll_mutable_state_request(env, domain_id)?))
                     .map_err(st_err)?;
                 poll_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "RespondDecisionTaskCompleted" => {
-                let reply = client
-                    .respond_decision_task_completed(r!(decision_completed_request(
-                        env, domain_id
-                    )?))
-                    .await
+                let reply = peer_rpc!(client, respond_decision_task_completed, method, r!(decision_completed_request(env, domain_id)?))
                     .map_err(st_err)?;
                 decision_completed_response(reply.into_inner()).map_err(st_err)
             }
@@ -568,9 +578,7 @@ impl GrpcOutbound {
                         .map_or(0, |t| t + 1),
                     task_list: task_list.map(convert::task_list_out),
                 };
-                client
-                    .cancel_outstanding_poll(r!(msg))
-                    .await
+                peer_rpc!(client, cancel_outstanding_poll, method, r!(msg))
                     .map_err(st_err)?;
                 Ok(Struct::default())
             }
@@ -640,16 +648,12 @@ impl GrpcOutbound {
                     .to_thrift())
             }
             "PollForDecisionTask" => {
-                let reply = client
-                    .poll_for_decision_task(r!(poll_decision_request(env)?))
-                    .await
+                let reply = peer_rpc!(client, poll_for_decision_task, method, r!(poll_decision_request(env)?))
                     .map_err(st_err)?;
                 poll_decision_response(reply.into_inner()).map_err(st_err)
             }
             "PollForActivityTask" => {
-                let reply = client
-                    .poll_for_activity_task(r!(poll_activity_request(env)?))
-                    .await
+                let reply = peer_rpc!(client, poll_for_activity_task, method, r!(poll_activity_request(env)?))
                     .map_err(st_err)?;
                 poll_activity_response(reply.into_inner()).map_err(st_err)
             }

@@ -1,0 +1,514 @@
+//! Hosted-only Frontend envelope diagnostic. No fixture is linked into the service.
+use std::{
+    any::Any,
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        Arc, OnceLock,
+    },
+    time::{Duration, Instant},
+};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use cadence_api::{service_types as st, tasks as tk, types as ty};
+use cadence_persistence::history_reader::{HistoryNodeRow, HistoryNodeStore};
+use cadence_proto::{admin, convert as cv, history as h, matching as m, shared};
+use cadence_service_core::handlers::AppState;
+use cadence_thrift::{
+    protocol::{Reader, Writer},
+    value::{read_struct, write_struct, FromThrift, Struct, ToThrift, Value},
+};
+use serde::Deserialize;
+use tonic::{Request, Response, Status};
+
+const DOMAIN: &str = "frontend-budget";
+const DOMAIN_ID: &str = "8312c604-efb5-4bc8-b59d-8af45f96e229";
+const CALLER: &str = "cadence-benchmark";
+const STAGE: &str = "frontend-budget-stage";
+const PRIMARY_PORT: u16 = 17933;
+const PEER_PORT: u16 = 17834;
+
+type Responses = HashMap<(String, &'static str), Box<dyn Any + Send + Sync>>;
+
+struct Fixture {
+    responses: Responses,
+    direct: bool,
+    calls: AtomicUsize,
+    pending_polls: AtomicUsize,
+    cancelled_polls: AtomicUsize,
+}
+
+static FIXTURE: OnceLock<Arc<Fixture>> = OnceLock::new();
+
+pub(super) async fn direct_peer<A, B: Clone + Send + Sync + 'static>(
+    method: &'static str,
+    request: &Request<A>,
+) -> Option<Result<Response<B>, Status>> {
+    let fixture = FIXTURE.get().filter(|f| f.direct)?;
+    Some(fixture.reply(method, request).await)
+}
+
+impl Fixture {
+    async fn reply<A, B: Clone + Send + Sync + 'static>(
+        &self,
+        method: &'static str,
+        request: &Request<A>,
+    ) -> Result<Response<B>, Status> {
+        let metadata = request.metadata();
+        assert_eq!(metadata.get("rpc-caller").unwrap(), "cadence-frontend");
+        assert_eq!(metadata.get("rpc-encoding").unwrap(), "proto");
+        assert!(metadata.get("grpc-timeout").is_some());
+        let stage = metadata.get(STAGE).map_or("sdk", |s| s.to_str().unwrap());
+        self.calls.fetch_add(1, Relaxed);
+        if method == "PollForDecisionTask" && stage == "stall" {
+            struct Pending<'a>(&'a AtomicUsize);
+            impl Drop for Pending<'_> {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Relaxed);
+                }
+            }
+            self.pending_polls.fetch_add(1, Relaxed);
+            let _pending = Pending(&self.pending_polls);
+            return std::future::pending().await;
+        }
+        if method == "CancelOutstandingPoll" {
+            self.cancelled_polls.fetch_add(1, Relaxed);
+            return Ok(Response::new(
+                (Box::new(m::CancelOutstandingPollResponse {}) as Box<dyn Any>)
+                    .downcast::<B>()
+                    .map(|value| *value)
+                    .unwrap(),
+            ));
+        }
+        let response = self
+            .responses
+            .get(&(stage.to_owned(), method))
+            .and_then(|value| value.downcast_ref::<B>())
+            .unwrap_or_else(|| panic!("unexpected peer call {stage}/{method}"));
+        Ok(Response::new(response.clone()))
+    }
+}
+
+#[derive(Clone)]
+struct Peer(Arc<Fixture>);
+
+macro_rules! peer_rpc {
+    ($name:ident, $method:literal, $input:ty, $output:ty) => {
+        async fn $name(&self, request: Request<$input>) -> Result<Response<$output>, Status> {
+            self.0.reply($method, &request).await
+        }
+    };
+}
+
+macro_rules! peer_impl {
+    ($api:path, $($name:ident, $method:literal, $input:ty, $output:ty);+ $(;)?) => {
+        #[tonic::async_trait]
+        impl $api for Peer {
+            $(peer_rpc!($name, $method, $input, $output);)+
+        }
+    };
+}
+
+peer_impl!(
+    h::history_api_server::HistoryApi,
+    start_workflow_execution, "StartWorkflowExecution", h::StartWorkflowExecutionRequest, h::StartWorkflowExecutionResponse;
+    respond_decision_task_completed, "RespondDecisionTaskCompleted", h::RespondDecisionTaskCompletedRequest, h::RespondDecisionTaskCompletedResponse;
+    respond_activity_task_completed, "RespondActivityTaskCompleted", h::RespondActivityTaskCompletedRequest, h::RespondActivityTaskCompletedResponse;
+    poll_mutable_state, "PollMutableState", h::PollMutableStateRequest, h::PollMutableStateResponse;
+);
+
+peer_impl!(
+    m::matching_api_server::MatchingApi,
+    poll_for_decision_task, "PollForDecisionTask", m::PollForDecisionTaskRequest, m::PollForDecisionTaskResponse;
+    poll_for_activity_task, "PollForActivityTask", m::PollForActivityTaskRequest, m::PollForActivityTaskResponse;
+    cancel_outstanding_poll, "CancelOutstandingPoll", m::CancelOutstandingPollRequest, m::CancelOutstandingPollResponse;
+);
+
+#[derive(Deserialize)]
+struct CapturedNode {
+    id: i64,
+    encoding: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct Capture {
+    workflow_id: String,
+    run_id: String,
+    nodes: Vec<CapturedNode>,
+    sdk_history: Vec<serde_json::Value>,
+}
+
+#[derive(Debug)]
+struct CapturedStore(HashMap<[u8; 16], Vec<HistoryNodeRow>>);
+
+impl HistoryNodeStore for CapturedStore {
+    fn select_nodes(
+        &self,
+        _shard_id: i32,
+        tree_id: [u8; 16],
+        branch_id: [u8; 16],
+        min_node: i64,
+        max_node: i64,
+        limit: i64,
+    ) -> Result<Vec<HistoryNodeRow>, cadence_persistence::history_reader::HistoryReadError> {
+        assert_eq!(tree_id, branch_id);
+        Ok(self.0[&tree_id]
+            .iter()
+            .filter(|row| (min_node..max_node).contains(&row.node_id))
+            .take(limit as usize)
+            .cloned()
+            .collect())
+    }
+}
+
+#[derive(Clone)]
+struct Call {
+    method: &'static str,
+    stage: String,
+    request: Vec<u8>,
+}
+
+impl Call {
+    fn new<T: ToThrift>(method: &'static str, stage: String, request: &T) -> Self {
+        let mut writer = Writer::new();
+        write_struct(
+            &mut writer,
+            &Struct { fields: vec![(1, Value::Struct(request.to_thrift()))] },
+        );
+        Self { method, stage, request: writer.into_bytes() }
+    }
+
+    fn headers(&self) -> Vec<(String, String)> {
+        vec![
+            (STAGE.into(), self.stage.clone()),
+            ("cadence-client-name".into(), "uber-go".into()),
+            ("cadence-client-library-version".into(), "1.3.0".into()),
+            ("cadence-client-feature-version".into(), "1.7.0".into()),
+        ]
+    }
+
+    async fn via_socket(&self) -> (Struct, bool) {
+        let reply = cadence_service_core::tchannel_json_client::call_thrift(
+            &format!("127.0.0.1:{PRIMARY_PORT}"),
+            "cadence-frontend",
+            &format!("WorkflowService::{}", self.method),
+            CALLER,
+            &self.headers(),
+            &self.request,
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap();
+        (
+            read_struct(&mut Reader::new(&reply.body)).unwrap(),
+            reply.application_error,
+        )
+    }
+
+    async fn dispatch(&self, state: &AppState) -> (Struct, bool) {
+        let headers = self.headers().into_iter().chain([
+            ("cn".into(), CALLER.into()),
+            ("as".into(), "thrift".into()),
+        ]).collect();
+        let request = read_struct(&mut Reader::new(&self.request)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (result, error) = tokio::time::timeout_at(
+            deadline.into(),
+            cadence_service_core::yarpc::dispatch_with_headers(
+                state, self.method, &request, deadline, headers,
+            ),
+        ).await.unwrap().unwrap();
+        let mut writer = Writer::new();
+        write_struct(&mut writer, &result);
+        (read_struct(&mut Reader::new(&writer.into_bytes())).unwrap(), error.is_some())
+    }
+}
+
+struct Echo {
+    calls: Vec<Call>,
+    events: Vec<serde_json::Value>,
+    payload: Vec<u8>,
+}
+
+fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
+    let capture: HashMap<String, Capture> =
+        serde_json::from_str(include_str!("../tests/fixtures/echo-history.json")).unwrap();
+    let mut responses: Responses = HashMap::new();
+    let mut rows = HashMap::new();
+    let mut echoes = Vec::new();
+    for route in ["local", "matching"] {
+        let case = &capture[route];
+        let stage = |name| format!("{route}-{name}");
+        let execution = ty::WorkflowExecution {
+            workflow_id: case.workflow_id.clone(),
+            run_id: case.run_id.clone(),
+        };
+        let branch = cadence_persistence::history_branch::new_token(&case.run_id, &case.run_id);
+        rows.insert(
+            *uuid::Uuid::parse_str(&case.run_id).unwrap().as_bytes(),
+            case.nodes.iter().map(|node| HistoryNodeRow {
+                node_id: node.id,
+                txn_id: 1,
+                data: STANDARD.decode(&node.data).unwrap(),
+                encoding: node.encoding.clone(),
+            }).collect(),
+        );
+        let events = &case.sdk_history;
+        let start = &events[0]["workflowExecutionStartedEventAttributes"];
+        let activity = &events[4]["activityTaskScheduledEventAttributes"];
+        let completed = &events[3]["decisionTaskCompletedEventAttributes"];
+        let payload = STANDARD.decode(events[10]["workflowExecutionCompletedEventAttributes"]["result"].as_str().unwrap()).unwrap();
+        assert_eq!(serde_json::from_slice::<String>(&payload).unwrap(), "x".repeat(1024));
+        let identity = completed["identity"].as_str().unwrap().to_owned();
+        let checksum = completed["binaryChecksum"].as_str().unwrap().to_owned();
+        let list: ty::TaskList = serde_json::from_value(start["taskList"].clone()).unwrap();
+        let workflow_type = cadence_proto::api::WorkflowType { name: "main.flow".into() };
+        let token = |schedule_id| cadence_api::tasktoken::JsonTaskTokenSerializer::serialize(
+            &cadence_api::tasktoken::TaskToken {
+                domain_id: DOMAIN_ID.into(),
+                workflow_id: case.workflow_id.clone(),
+                run_id: case.run_id.clone(),
+                schedule_id,
+                ..Default::default()
+            }
+        ).unwrap();
+        let timestamp = |i: usize| {
+            let value = chrono::DateTime::parse_from_rfc3339(events[i]["timestamp"].as_str().unwrap()).unwrap();
+            cv::timestamp_nanos(value.timestamp_nanos_opt().unwrap())
+        };
+        let mut schedule: tk::ScheduleActivityTaskDecisionAttributes = serde_json::from_value(activity.clone()).unwrap();
+        schedule.request_local_dispatch = true;
+
+        macro_rules! response {
+            ($stage:expr, $method:literal, $response:expr) => {
+                assert!(responses.insert(($stage, $method), Box::new($response)).is_none());
+            };
+        }
+        let start_reply = h::StartWorkflowExecutionResponse { run_id: case.run_id.clone() };
+        let history = h::PollMutableStateResponse {
+            workflow_execution: Some(cv::execution_out(execution.clone())),
+            workflow_type: Some(workflow_type.clone()),
+            next_event_id: 12,
+            previous_started_event_id: Some(9),
+            last_first_event_id: 10,
+            task_list: Some(cv::task_list_out(list.clone())),
+            current_branch_token: branch.clone(),
+            version_histories: Some(shared::VersionHistories {
+                current_version_history_index: 0,
+                histories: vec![admin::VersionHistory {
+                    branch_token: branch.clone(),
+                    items: vec![admin::VersionHistoryItem {
+                        event_id: 11,
+                        version: events[10]["version"].as_i64().unwrap_or(-24),
+                    }],
+                }],
+            }),
+            workflow_state: shared::WorkflowState::Completed as i32,
+            workflow_close_state: cadence_proto::api::WorkflowExecutionCloseStatus::Completed as i32,
+            ..Default::default()
+        };
+        response!(stage("start"), "StartWorkflowExecution", start_reply.clone());
+        response!(format!("sdk-{}", case.workflow_id), "StartWorkflowExecution", start_reply);
+        response!(stage("close"), "PollMutableState", history.clone());
+        response!(stage("history"), "PollMutableState", history.clone());
+        response!(format!("sdk-{}", case.workflow_id), "PollMutableState", history);
+        for (name, scheduled, started, previous) in [
+            ("first", 2, 3, None),
+            ("second", 8, 9, Some(3)),
+        ] {
+            response!(stage(name), "PollForDecisionTask", m::PollForDecisionTaskResponse {
+                task_token: token(scheduled),
+                workflow_execution: Some(cv::execution_out(execution.clone())),
+                workflow_type: Some(workflow_type.clone()),
+                previous_started_event_id: previous,
+                started_event_id: started,
+                next_event_id: started + 1,
+                workflow_execution_task_list: Some(cv::task_list_out(list.clone())),
+                event_store_version: 2,
+                branch_token: branch.clone(),
+                scheduled_time: Some(timestamp((scheduled - 1) as usize)),
+                started_time: Some(timestamp((started - 1) as usize)),
+                total_history_bytes: case.nodes.iter().filter(|node| node.id <= started)
+                    .map(|node| STANDARD.decode(&node.data).unwrap().len() as i64).sum(),
+                ..Default::default()
+            });
+        }
+        let mut dispatched = HashMap::new();
+        if route == "local" {
+            dispatched.insert("0".into(), cadence_proto::api::ActivityLocalDispatchInfo {
+                activity_id: "0".into(),
+                scheduled_time: Some(timestamp(4)),
+                started_time: Some(timestamp(5)),
+                scheduled_time_of_this_attempt: Some(timestamp(4)),
+                task_token: token(5),
+            });
+        }
+        response!(stage("schedule"), "RespondDecisionTaskCompleted", h::RespondDecisionTaskCompletedResponse {
+            activities_to_dispatch_locally: dispatched,
+            ..Default::default()
+        });
+        response!(stage("complete"), "RespondDecisionTaskCompleted", h::RespondDecisionTaskCompletedResponse::default());
+        response!(stage("activity"), "PollForActivityTask", m::PollForActivityTaskResponse {
+            task_token: token(5),
+            workflow_execution: Some(cv::execution_out(execution.clone())),
+            activity_id: "0".into(),
+            activity_type: Some(cadence_proto::api::ActivityType { name: "main.echo".into() }),
+            input: cv::payload(schedule.input.clone()),
+            scheduled_time: Some(timestamp(4)),
+            started_time: Some(timestamp(5)),
+            scheduled_time_of_this_attempt: Some(timestamp(4)),
+            schedule_to_close_timeout: Some(cv::duration(60)),
+            start_to_close_timeout: Some(cv::duration(60)),
+            workflow_type: Some(workflow_type),
+            workflow_domain: DOMAIN.into(),
+            ..Default::default()
+        });
+        response!(stage("activity-complete"), "RespondActivityTaskCompleted", h::RespondActivityTaskCompletedResponse::default());
+        let start_request = ty::StartWorkflowExecutionRequest {
+            domain: DOMAIN.into(),
+            workflow_id: case.workflow_id.clone(),
+            workflow_type: serde_json::from_value(start["workflowType"].clone()).unwrap(),
+            task_list: Some(list.clone()),
+            input: STANDARD.decode(start["input"].as_str().unwrap()).unwrap(),
+            execution_start_to_close_timeout_seconds: Some(60),
+            task_start_to_close_timeout_seconds: Some(10),
+            identity: start["identity"].as_str().unwrap().into(),
+            request_id: start["requestId"].as_str().unwrap().into(),
+            workflow_id_reuse_policy: Some(cadence_api::enums::WorkflowIDReusePolicy::AllowDuplicateFailedOnly),
+            header: Some(ty::Header::default()),
+            ..Default::default()
+        };
+        let poll = tk::PollForDecisionTaskRequest {
+            domain: DOMAIN.into(),
+            task_list: Some(list.clone()),
+            identity: identity.clone(),
+            binary_checksum: checksum.clone(),
+        };
+        let decision = |schedule, value| tk::RespondDecisionTaskCompletedRequest {
+            task_token: token(schedule),
+            decisions: vec![value],
+            identity: identity.clone(),
+            binary_checksum: checksum.clone(),
+            return_new_decision_task: true,
+            ..Default::default()
+        };
+        let mut calls = vec![
+            Call::new("StartWorkflowExecution", stage("start"), &start_request),
+            Call::new("PollForDecisionTask", stage("first"), &poll),
+            Call::new("RespondDecisionTaskCompleted", stage("schedule"), &decision(2, tk::Decision {
+                decision_type: Some(cadence_api::enums::DecisionType::ScheduleActivityTask),
+                schedule_activity_task_decision_attributes: Some(schedule),
+                ..Default::default()
+            })),
+        ];
+        if route == "matching" {
+            calls.push(Call::new("PollForActivityTask", stage("activity"), &tk::PollForActivityTaskRequest {
+                domain: DOMAIN.into(),
+                task_list: Some(list.clone()),
+                identity: identity.clone(),
+                task_list_metadata: Some(ty::TaskListMetadata { max_tasks_per_second: Some(100_000.0) }),
+            }));
+        }
+        calls.extend([
+            Call::new("RespondActivityTaskCompleted", stage("activity-complete"), &tk::RespondActivityTaskCompletedRequest {
+                task_token: token(5),
+                result: payload.clone(),
+                identity: identity.clone(),
+            }),
+            Call::new("PollForDecisionTask", stage("second"), &poll),
+            Call::new("RespondDecisionTaskCompleted", stage("complete"), &decision(8, tk::Decision {
+                decision_type: Some(cadence_api::enums::DecisionType::CompleteWorkflowExecution),
+                complete_workflow_execution_decision_attributes: Some(tk::CompleteWorkflowExecutionDecisionAttributes { result: payload.clone() }),
+                ..Default::default()
+            })),
+            Call::new("GetWorkflowExecutionHistory", stage("close"), &st::GetWorkflowExecutionHistoryRequest {
+                domain: DOMAIN.into(),
+                execution: Some(execution.clone()),
+                wait_for_new_event: true,
+                history_event_filter_type: Some(cadence_api::HistoryEventFilterType::CloseEvent),
+                ..Default::default()
+            }),
+            Call::new("GetWorkflowExecutionHistory", stage("history"), &st::GetWorkflowExecutionHistoryRequest {
+                domain: DOMAIN.into(),
+                execution: Some(execution),
+                ..Default::default()
+            }),
+        ]);
+        echoes.push(Echo { calls, events: events.clone(), payload });
+    }
+    (
+        Arc::new(Fixture {
+            responses,
+            direct,
+            calls: AtomicUsize::new(0),
+            pending_polls: AtomicUsize::new(0),
+            cancelled_polls: AtomicUsize::new(0),
+        }),
+        CapturedStore(rows),
+        echoes,
+    )
+}
+
+async fn serve_peer(fixture: Arc<Fixture>) {
+    tonic::transport::Server::builder()
+        .add_service(h::history_api_server::HistoryApiServer::new(Peer(fixture.clone())))
+        .add_service(m::matching_api_server::MatchingApiServer::new(Peer(fixture)))
+        .serve(([127, 0, 0, 1], PEER_PORT).into())
+        .await
+        .unwrap();
+}
+
+fn frontend(store: CapturedStore) -> AppState {
+    use cadence_service_core::config::{Config, RpcConfig, ServiceConfig};
+
+    let config = Config {
+        services: ["history", "matching"].into_iter().map(|role| (
+            role.into(),
+            ServiceConfig {
+                rpc: RpcConfig { grpc_port: PEER_PORT, ..Default::default() },
+                ..Default::default()
+            },
+        )).collect(),
+        ..Default::default()
+    };
+    let mut state = AppState {
+        history_node_store: Some(Arc::new(store)),
+        ..Default::default()
+    };
+    state.domains.create(
+        ty::DomainInfo {
+            name: DOMAIN.into(),
+            status: Some(cadence_api::enums::DomainStatus::Registered),
+            uuid: DOMAIN_ID.into(),
+            ..Default::default()
+        },
+        ty::DomainConfiguration::default(),
+        ty::DomainReplicationConfiguration {
+            active_cluster_name: "cluster0".into(),
+            ..Default::default()
+        },
+        false,
+    ).unwrap();
+    state.workflow_api = Some(crate::workflow_backend::build_workflow_api(
+        cadence_matching::launcher::FrontendHookContext {
+            state: state.clone(),
+            config,
+        }
+    ).unwrap());
+    state
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "hosted fixture server"]
+async fn frontend_budget_server() {
+    let direct = std::env::var("FRONTEND_BUDGET_PEER").unwrap() == "direct";
+    let (fixture, rows, _) = load(direct);
+    FIXTURE.set(fixture.clone()).ok().unwrap();
+    if !direct {
+        tokio::spawn(serve_peer(fixture));
+    }
+    cadence_matching::tchannel::serve(([127, 0, 0, 1], PRIMARY_PORT).into(), frontend(rows))
+        .await
+        .unwrap();
+}
