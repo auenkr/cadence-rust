@@ -15,6 +15,9 @@ RPCS = {
     "activity_started": "record_activity_task_started",
     "activity_completed": "respond_activity_task_completed",
 }
+TAGGED_RPC = re.compile(
+    r"^cadence_history::wiring::server::grpc::transition_([a-z_]+)(?:::\{closure#\d+\})?::poll"
+)
 FALLBACK_RPC = re.compile(r"(?:grpc_g[12]::|GrpcHistory as .*?HistoryApi>::|HistoryEngine>::)")
 RESPONSE_NAMES = {
     cls: "".join(part.capitalize() for part in method.split("_")) + "Response"
@@ -84,16 +87,20 @@ def disk_delta(resources):
 
 
 def classify_rpc(frames, tagged):
+    if tagged:
+        for frame in frames:
+            match = TAGGED_RPC.match(frame)
+            if match:
+                return match[1]
+        return "outside_tagged_rpc"
     for cls, method in RPCS.items():
-        if any(f"transition_{cls}::poll" in frame for frame in frames):
-            return cls
-        if not tagged and method and any(
+        if method and any(
             (FALLBACK_RPC.search(frame) and f"::{method}" in frame)
             or (DETACHED_TASK.search(frame) and RESPONSE_NAMES[cls] in frame)
             for frame in frames
         ):
             return "decision_completed_including_terminal" if cls == "decision_completed" else cls
-    return "outside_tagged_rpc" if tagged else "unclassified_rpc"
+    return "unclassified_rpc"
 
 
 @lru_cache(maxsize=16384)
@@ -122,6 +129,9 @@ def profile(cell, total_history_ms, completed, tagged):
             inclusive[bucket].update({name: count for name in PHASES if name in hits})
             exclusive[bucket][nearest] += count
             leaves[bucket][frames[0]] += count
+
+    if tagged:
+        assert set(RPCS) <= rpc_samples.keys(), "tagged profile is missing an RPC class"
 
     def estimate(count):
         return {
