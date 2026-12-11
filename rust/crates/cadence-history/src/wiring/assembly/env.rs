@@ -349,22 +349,30 @@ impl HistoryEnv {
             None => (shard_rows, executions),
         };
         #[cfg(feature = "workflow-replay-eval")]
-        let (shard_rows, executions) =
-            if std::env::var("CADENCE_HISTORY_VOLATILE_EXECUTION_EVAL").as_deref() == Ok("1") {
-                anyhow::ensure!(
-                    config.number_of_shards == 1
-                        && stores.history_sql_backend.as_ref().is_some_and(|db| db.is_sqlite()),
-                    "volatile execution evaluation requires exactly one History shard and SQLite"
-                );
-                let memory = Arc::new(super::replay_execution_store::MemExecutions::with_shared_shard_lease());
-                eprintln!("History evaluation: volatile shard, execution and task rows; SQLite event history");
-                (
-                    memory.clone() as Arc<dyn RowShardStore>,
-                    memory as Arc<dyn GoExecutionStore>,
-                )
-            } else {
-                (shard_rows, executions)
-            };
+        let (shard_rows, executions) = if std::env::var("CADENCE_HISTORY_VOLATILE_EXECUTION_EVAL")
+            .as_deref()
+            == Ok("1")
+        {
+            anyhow::ensure!(
+                config.number_of_shards == 1
+                    && stores
+                        .history_sql_backend
+                        .as_ref()
+                        .is_some_and(|db| db.is_sqlite()),
+                "volatile execution evaluation requires exactly one History shard and SQLite"
+            );
+            let memory =
+                Arc::new(super::replay_execution_store::MemExecutions::with_shared_shard_lease());
+            eprintln!(
+                "History evaluation: volatile shard, execution and task rows; SQLite event history"
+            );
+            (
+                memory.clone() as Arc<dyn RowShardStore>,
+                memory as Arc<dyn GoExecutionStore>,
+            )
+        } else {
+            (shard_rows, executions)
+        };
         let visibility = super::visibility_wiring::build_visibility_writer(
             visibility,
             &advanced_visibility_store,

@@ -46,12 +46,12 @@ pub mod queue_v2_wiring;
 pub mod queues;
 #[cfg(test)]
 pub mod real_engine_harness;
-#[cfg(any(test, feature = "workflow-replay-eval"))]
-mod replay_execution_store;
 #[cfg(test)]
 mod real_engine_tests;
 #[cfg(test)]
 mod real_engine_v2_tests;
+#[cfg(any(test, feature = "workflow-replay-eval"))]
+mod replay_execution_store;
 pub mod replication;
 pub mod replication_builders;
 pub mod resender;

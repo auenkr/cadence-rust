@@ -295,7 +295,6 @@ impl MemExecutions {
         self.inner.lock().unwrap().queue_index.is_some()
     }
 
-
     fn check_shard_range(
         inner: &Inner,
         shard_id: i32,
@@ -871,9 +870,17 @@ impl pc::GoExecutionStore for MemExecutions {
     async fn complete_replication_task(&self, _: i32, _: i64) -> Result<(), PersistenceError> {
         Ok(())
     }
-    async fn get_replication_dlq_size(&self, _shard_id: i32, _: String) -> Result<i64, PersistenceError> {
+    async fn get_replication_dlq_size(
+        &self,
+        _shard_id: i32,
+        _: String,
+    ) -> Result<i64, PersistenceError> {
         #[cfg(test)]
-        self.inner.lock().unwrap().dlq_calls.push(("size", _shard_id));
+        self.inner
+            .lock()
+            .unwrap()
+            .dlq_calls
+            .push(("size", _shard_id));
         Ok(0)
     }
     async fn delete_replication_task_from_dlq(
@@ -891,7 +898,11 @@ impl pc::GoExecutionStore for MemExecutions {
         _: pc::ReplicationTask,
     ) -> Result<(), PersistenceError> {
         #[cfg(test)]
-        self.inner.lock().unwrap().dlq_calls.push(("put", _shard_id));
+        self.inner
+            .lock()
+            .unwrap()
+            .dlq_calls
+            .push(("put", _shard_id));
         Ok(())
     }
     async fn get_replication_tasks_from_dlq(
@@ -1142,4 +1153,3 @@ impl RowShardStore for MemExecutions {
         Ok(())
     }
 }
-

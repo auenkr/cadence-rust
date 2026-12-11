@@ -25,7 +25,6 @@ jobs:
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_RELEASE_LTO: thin
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 4
-      CARGO_TARGET_DIR: ${{ runner.temp }}/history-volatile-target
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,6 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out "$RUNNER_TEMP/tools" "$RUNNER_TEMP/peers"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/history-volatile-target" >> "$GITHUB_ENV"
           gh run download 48669912655 --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -D "$RUNNER_TEMP/peers"
           cd "$RUNNER_TEMP/peers"
           printf '%s  %s\n' ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222 cadence-compact-relr-linux-amd64.tar.xz | sha256sum -c
