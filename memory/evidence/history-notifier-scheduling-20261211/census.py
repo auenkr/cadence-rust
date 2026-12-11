@@ -7,6 +7,7 @@ import sys
 import zipfile
 
 SDK_SHA256 = "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+REQUESTS = {"echo": 1000, "activities": 350}
 
 
 def read_run(path, metadata):
@@ -32,14 +33,25 @@ def read_run(path, metadata):
             "rustc": read_text("rustc-vV.txt"), "conditions": read_json("conditions.json"),
             "cells": {},
         }
+        build_hashes = {name: sha for sha, name in (
+            line.split() for line in read_text("diagnostic.sha256").splitlines())}
         for cell in read_json("summary.json"):
             name = cell["cell"]
+            shape = cell["shape"]
+            if shape in result["cells"] or cell["requests"] != REQUESTS[shape]:
+                raise RuntimeError("Unexpected fixed SDK cell")
+            command = read_json(f"{name}/sdk-command.json")
             sdk = read_json(f"{name}/driver.json")
-            if sdk["sha256"] != SDK_SHA256 or cell["failed"]:
+            if sdk["sha256"] != SDK_SHA256 or "-sticky=false" not in command or cell["failed"]:
                 raise RuntimeError("Fixed SDK identity or completion mismatch")
             runtimes = {phase: read_json(f"{name}/{phase}-runtime.json")
                         for phase in ("initial", "measured", "recovered")}
             live_hashes = {role: runtime["sha256"] for role, runtime in runtimes["initial"].items()}
+            for role, executable in (("history", "cadence-history"),
+                                     ("frontend", "cadence-server-real"),
+                                     ("matching", "cadence-server-real")):
+                if live_hashes[role] != build_hashes[executable]:
+                    raise RuntimeError(f"{name} {role} does not match the built executable")
             for phase, roles in runtimes.items():
                 if {role: runtime["sha256"] for role, runtime in roles.items()} != live_hashes:
                     raise RuntimeError(f"{name} {phase} live binary mismatch")
@@ -53,12 +65,12 @@ def read_run(path, metadata):
             before = read_json(f"{name}/before-kill-history.json")
             if before != read_json(f"{name}/after-kill-history.json"):
                 raise RuntimeError(f"{name} recovered history changed")
-            result["cells"][cell["shape"]] = {
+            result["cells"][shape] = {
                 **cell, "live_hashes": {**live_hashes, "sdk": sdk["sha256"]},
-                "sdk_command": read_json(f"{name}/sdk-command.json"),
+                "sdk_command": command,
                 "database_identity": databases, "recovered_history_matches": True,
             }
-        if set(result["cells"]) != {"echo", "activities"}:
+        if result["cells"].keys() != REQUESTS.keys():
             raise RuntimeError("Both fixed shapes must complete")
         return result
 

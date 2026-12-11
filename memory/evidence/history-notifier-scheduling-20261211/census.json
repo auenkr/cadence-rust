@@ -1,0 +1,740 @@
+[
+  {
+    "id": 48685962330,
+    "html_url": "https://github.com/auenkr/cadence-rust/actions/runs/48685962330",
+    "head_sha": "155885fb194504cfc6d35dd3aa1451ca07da2862",
+    "conclusion": "success",
+    "artifact": {
+      "digest": "sha256:c8b4bc93df8ba14a1de07a3906e63e4e8494ddf5b67459c28f3a5c07f6853e25",
+      "id": 16477810758,
+      "name": "notifier-audit-evidence",
+      "size_in_bytes": 52977
+    },
+    "source_trees": [
+      "6a1fee367c4cc3556a27fcb537d078abdcfa38e8",
+      "1942827eba428917911824b8b701d0ff9861fb73",
+      "1d104a2efe6ef478c8a9d0f5e9844d57e3195d9d",
+      "ca0ec6f7d537265aa50349cf03075e7f05963d88"
+    ],
+    "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-musl\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "conditions": {
+      "mount": {
+        "target": "/",
+        "source": "/dev/nvme0n1p1",
+        "fstype": "ext4",
+        "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+      },
+      "cpus": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cells": {
+      "echo": {
+        "cell": "echo-fixed",
+        "shape": "echo",
+        "requests": 1000,
+        "failed": 0,
+        "wp_s": 155.4749916867483,
+        "latency_ms": {
+          "p50": 731.058634,
+          "p95": 1424.294508,
+          "p99": 1470.349988
+        },
+        "middle_half_wp_s": 160.7383814080143,
+        "stack_cpu_ms": 9.670544,
+        "cpu_ms": {
+          "frontend": {
+            "usage": 2.926788,
+            "user": 2.0775729999999997,
+            "system": 0.849215
+          },
+          "history": {
+            "usage": 5.3581959999999995,
+            "user": 3.409709,
+            "system": 1.9484860000000002
+          },
+          "matching": {
+            "usage": 1.364635,
+            "user": 0.9775,
+            "system": 0.38713600000000004
+          },
+          "worker": {
+            "usage": 0.020925,
+            "user": 0.005646,
+            "system": 0.015278
+          }
+        },
+        "stack_cpu_ceiling_at_observed_cost": 206.813598076799,
+        "stack_cpu_cores": 1.5035277480063334,
+        "sdk_cpu_ms": 1.3,
+        "sdk_cpu_share": 0.1010587445963864,
+        "peak_cgroup_bytes": {
+          "frontend": 33509376,
+          "history": 155459584,
+          "matching": 37322752,
+          "worker": 72171520
+        },
+        "peak_tmpfs_bytes": 0,
+        "peak_stack_bytes": 289579008,
+        "peak_stack_plus_tmpfs_upper_bound_bytes": 289579008,
+        "peak_stack_excluding_shmem_plus_tmpfs_bytes": 289579008,
+        "operations": {
+          "totals": {
+            "subscriptions": 1000,
+            "forward_tasks_spawned": 1000,
+            "forward_tasks_started": 1000,
+            "forward_tasks_stopped": 1000,
+            "subscriber_channels": 1000,
+            "adapter_channels": 1000,
+            "dispatches": 5080,
+            "dispatches_without_subscribers": 0,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 5080,
+            "subscriber_messages": 5080,
+            "adapter_receive_messages": 5080,
+            "adapter_messages": 5080,
+            "poll_received_messages": 5080
+          },
+          "all_process_since_boot": {
+            "subscriptions": 1200,
+            "forward_tasks_spawned": 1200,
+            "forward_tasks_started": 1200,
+            "forward_tasks_stopped": 1200,
+            "subscriber_channels": 1200,
+            "adapter_channels": 1200,
+            "dispatches": 6084,
+            "dispatches_without_subscribers": 0,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 6084,
+            "subscriber_messages": 6084,
+            "adapter_receive_messages": 6084,
+            "adapter_messages": 6084,
+            "poll_received_messages": 6084
+          },
+          "per_workflow": {
+            "subscriptions": 1.0,
+            "forward_tasks_spawned": 1.0,
+            "forward_tasks_started": 1.0,
+            "forward_tasks_stopped": 1.0,
+            "subscriber_channels": 1.0,
+            "adapter_channels": 1.0,
+            "dispatches": 5.08,
+            "dispatches_without_subscribers": 0.0,
+            "global_enqueue_attempts": 0.0,
+            "subscriber_send_attempts": 5.08,
+            "subscriber_messages": 5.08,
+            "adapter_receive_messages": 5.08,
+            "adapter_messages": 5.08,
+            "poll_received_messages": 5.08
+          },
+          "delivery_wakes_upper_bound": 10160,
+          "adapter_initial_schedules": 1000,
+          "adapter_input_close_wakes_upper_bound": 1000,
+          "dispatches_per_workflow_histogram": {
+            "5": 920,
+            "6": 80
+          }
+        },
+        "live_hashes": {
+          "frontend": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "history": "038876948fe82c0b953be7dcde355b65d2171ab99bdfdb5f9588864a713a65e7",
+          "matching": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+        },
+        "sdk_command": [
+          "taskset",
+          "-c",
+          "2,3",
+          "/home/runner/work/_temp/bundle/cadence-benchmark",
+          "-endpoint",
+          "127.0.0.1:7933",
+          "-domain",
+          "benchmark",
+          "-label",
+          "echo",
+          "-shape",
+          "echo",
+          "-payload-bytes",
+          "1024",
+          "-sticky=false",
+          "-concurrency",
+          "128",
+          "-warmup",
+          "200",
+          "-requests",
+          "1000",
+          "-measurement-start-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/start",
+          "-collector-ready-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/ready",
+          "-measurement-end-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/end",
+          "-output",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/sdk.json"
+        ],
+        "database_identity": {
+          "cadence.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 66305,
+            "inode": 9282622
+          },
+          "cadence_visibility.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 66305,
+            "inode": 9282625
+          }
+        },
+        "recovered_history_matches": true
+      },
+      "activities": {
+        "cell": "activities-fixed",
+        "shape": "activities",
+        "requests": 350,
+        "failed": 0,
+        "wp_s": 32.462563783053994,
+        "latency_ms": {
+          "p50": 3558.696715,
+          "p95": 4996.466612,
+          "p99": 5392.095149
+        },
+        "middle_half_wp_s": 35.15948386887059,
+        "stack_cpu_ms": 46.167402857142854,
+        "cpu_ms": {
+          "frontend": {
+            "usage": 14.303445714285713,
+            "user": 10.345979999999999,
+            "system": 3.9574657142857146
+          },
+          "history": {
+            "usage": 23.772042857142857,
+            "user": 15.381568571428572,
+            "system": 8.390474285714287
+          },
+          "matching": {
+            "usage": 7.9748,
+            "user": 5.530328571428571,
+            "system": 2.4444742857142856
+          },
+          "worker": {
+            "usage": 0.11711428571428571,
+            "user": 0.04899142857142857,
+            "system": 0.06812285714285714
+          }
+        },
+        "stack_cpu_ceiling_at_observed_cost": 43.320608832787464,
+        "stack_cpu_cores": 1.4987122599479492,
+        "sdk_cpu_ms": 7.771428571428571,
+        "sdk_cpu_share": 0.1261402478427241,
+        "peak_cgroup_bytes": {
+          "frontend": 34615296,
+          "history": 149159936,
+          "matching": 50122752,
+          "worker": 72863744
+        },
+        "peak_tmpfs_bytes": 0,
+        "peak_stack_bytes": 295600128,
+        "peak_stack_plus_tmpfs_upper_bound_bytes": 295600128,
+        "peak_stack_excluding_shmem_plus_tmpfs_bytes": 295600128,
+        "operations": {
+          "totals": {
+            "subscriptions": 350,
+            "forward_tasks_spawned": 350,
+            "forward_tasks_started": 350,
+            "forward_tasks_stopped": 350,
+            "subscriber_channels": 350,
+            "adapter_channels": 350,
+            "dispatches": 10362,
+            "dispatches_without_subscribers": 0,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 10362,
+            "subscriber_messages": 10362,
+            "adapter_receive_messages": 10362,
+            "adapter_messages": 10362,
+            "poll_received_messages": 10362
+          },
+          "all_process_since_boot": {
+            "subscriptions": 450,
+            "forward_tasks_spawned": 450,
+            "forward_tasks_started": 450,
+            "forward_tasks_stopped": 450,
+            "subscriber_channels": 450,
+            "adapter_channels": 450,
+            "dispatches": 13413,
+            "dispatches_without_subscribers": 0,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 13413,
+            "subscriber_messages": 13413,
+            "adapter_receive_messages": 13413,
+            "adapter_messages": 13413,
+            "poll_received_messages": 13413
+          },
+          "per_workflow": {
+            "subscriptions": 1.0,
+            "forward_tasks_spawned": 1.0,
+            "forward_tasks_started": 1.0,
+            "forward_tasks_stopped": 1.0,
+            "subscriber_channels": 1.0,
+            "adapter_channels": 1.0,
+            "dispatches": 29.605714285714285,
+            "dispatches_without_subscribers": 0.0,
+            "global_enqueue_attempts": 0.0,
+            "subscriber_send_attempts": 29.605714285714285,
+            "subscriber_messages": 29.605714285714285,
+            "adapter_receive_messages": 29.605714285714285,
+            "adapter_messages": 29.605714285714285,
+            "poll_received_messages": 29.605714285714285
+          },
+          "delivery_wakes_upper_bound": 20724,
+          "adapter_initial_schedules": 350,
+          "adapter_input_close_wakes_upper_bound": 350,
+          "dispatches_per_workflow_histogram": {
+            "29": 86,
+            "33": 4,
+            "30": 77,
+            "28": 53,
+            "32": 28,
+            "27": 35,
+            "31": 60,
+            "35": 3,
+            "34": 4
+          }
+        },
+        "live_hashes": {
+          "frontend": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "history": "038876948fe82c0b953be7dcde355b65d2171ab99bdfdb5f9588864a713a65e7",
+          "matching": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+        },
+        "sdk_command": [
+          "taskset",
+          "-c",
+          "2,3",
+          "/home/runner/work/_temp/bundle/cadence-benchmark",
+          "-endpoint",
+          "127.0.0.1:7933",
+          "-domain",
+          "benchmark",
+          "-label",
+          "activities",
+          "-shape",
+          "activities",
+          "-payload-bytes",
+          "1024",
+          "-sticky=false",
+          "-concurrency",
+          "128",
+          "-warmup",
+          "100",
+          "-requests",
+          "350",
+          "-measurement-start-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/start",
+          "-collector-ready-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/ready",
+          "-measurement-end-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/end",
+          "-output",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/sdk.json"
+        ],
+        "database_identity": {
+          "cadence.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 66305,
+            "inode": 9282634
+          },
+          "cadence_visibility.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 66305,
+            "inode": 9282637
+          }
+        },
+        "recovered_history_matches": true
+      }
+    }
+  },
+  {
+    "id": 48686328693,
+    "html_url": "https://github.com/auenkr/cadence-rust/actions/runs/48686328693",
+    "head_sha": "9936f821b6168fa979fd33859a623cbd9e61a227",
+    "conclusion": "success",
+    "artifact": {
+      "digest": "sha256:9cd9f75c172868d605325a4401e9a306dfc8e7f5bb4b7796ee3c8f62d4dffbbc",
+      "id": 16477941473,
+      "name": "notifier-audit-evidence",
+      "size_in_bytes": 53374
+    },
+    "source_trees": [
+      "6ddaa1f14bdeee822155edb4ac8939fd7493ed5b",
+      "1942827eba428917911824b8b701d0ff9861fb73",
+      "1d104a2efe6ef478c8a9d0f5e9844d57e3195d9d",
+      "ca0ec6f7d537265aa50349cf03075e7f05963d88"
+    ],
+    "cpu_model": "Intel(R) Xeon(R) 6975P-C",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-musl\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "conditions": {
+      "mount": {
+        "target": "/",
+        "source": "/dev/mapper/cow-root",
+        "fstype": "ext4",
+        "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+      },
+      "cpus": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "cells": {
+      "echo": {
+        "cell": "echo-fixed",
+        "shape": "echo",
+        "requests": 1000,
+        "failed": 0,
+        "wp_s": 172.92262609985045,
+        "latency_ms": {
+          "p50": 743.976076,
+          "p95": 1073.157892,
+          "p99": 1102.4800050000001
+        },
+        "middle_half_wp_s": 172.00048329659,
+        "stack_cpu_ms": 9.722328000000001,
+        "cpu_ms": {
+          "frontend": {
+            "usage": 2.987091,
+            "user": 2.422993,
+            "system": 0.564099
+          },
+          "history": {
+            "usage": 5.251901,
+            "user": 3.88086,
+            "system": 1.371041
+          },
+          "matching": {
+            "usage": 1.46419,
+            "user": 1.170507,
+            "system": 0.29368299999999997
+          },
+          "worker": {
+            "usage": 0.019146,
+            "user": 0.008383,
+            "system": 0.010763
+          }
+        },
+        "stack_cpu_ceiling_at_observed_cost": 205.71204756720817,
+        "stack_cpu_cores": 1.681210489564107,
+        "sdk_cpu_ms": 1.7,
+        "sdk_cpu_share": 0.1469842321848729,
+        "peak_cgroup_bytes": {
+          "frontend": 33357824,
+          "history": 154972160,
+          "matching": 31408128,
+          "worker": 71856128
+        },
+        "peak_tmpfs_bytes": 0,
+        "peak_stack_bytes": 278978560,
+        "peak_stack_plus_tmpfs_upper_bound_bytes": 278978560,
+        "peak_stack_excluding_shmem_plus_tmpfs_bytes": 278978560,
+        "operations": {
+          "totals": {
+            "subscriptions": 1000,
+            "forward_tasks_spawned": 1000,
+            "forward_tasks_started": 1000,
+            "forward_tasks_stopped": 1000,
+            "subscriber_channels": 1000,
+            "adapter_channels": 1000,
+            "dispatches": 5074,
+            "dispatches_without_subscribers": 2,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 5072,
+            "subscriber_messages": 5072,
+            "adapter_receive_messages": 5072,
+            "adapter_messages": 5072,
+            "poll_received_messages": 5072,
+            "forward_receiver_wake_callbacks": 6072,
+            "poll_receiver_wake_callbacks": 5072
+          },
+          "all_process_since_boot": {
+            "subscriptions": 1200,
+            "forward_tasks_spawned": 1200,
+            "forward_tasks_started": 1200,
+            "forward_tasks_stopped": 1200,
+            "subscriber_channels": 1200,
+            "adapter_channels": 1200,
+            "dispatches": 6074,
+            "dispatches_without_subscribers": 2,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 6072,
+            "subscriber_messages": 6072,
+            "adapter_receive_messages": 6072,
+            "adapter_messages": 6072,
+            "poll_received_messages": 6072,
+            "forward_receiver_wake_callbacks": 7272,
+            "poll_receiver_wake_callbacks": 6072
+          },
+          "per_workflow": {
+            "subscriptions": 1.0,
+            "forward_tasks_spawned": 1.0,
+            "forward_tasks_started": 1.0,
+            "forward_tasks_stopped": 1.0,
+            "subscriber_channels": 1.0,
+            "adapter_channels": 1.0,
+            "dispatches": 5.074,
+            "dispatches_without_subscribers": 0.002,
+            "global_enqueue_attempts": 0.0,
+            "subscriber_send_attempts": 5.072,
+            "subscriber_messages": 5.072,
+            "adapter_receive_messages": 5.072,
+            "adapter_messages": 5.072,
+            "poll_received_messages": 5.072,
+            "forward_receiver_wake_callbacks": 6.072,
+            "poll_receiver_wake_callbacks": 5.072
+          },
+          "delivery_wakes_upper_bound": 10144,
+          "adapter_initial_schedules": 1000,
+          "adapter_input_close_wakes_upper_bound": 1000,
+          "dispatches_per_workflow_histogram": {
+            "5": 926,
+            "6": 74
+          }
+        },
+        "live_hashes": {
+          "frontend": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "history": "594db5949f6c398cf5f4a2d30401818234bbae49a61033ba2de2df71eb4f49ad",
+          "matching": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+        },
+        "sdk_command": [
+          "taskset",
+          "-c",
+          "2,3",
+          "/home/runner/work/_temp/bundle/cadence-benchmark",
+          "-endpoint",
+          "127.0.0.1:7933",
+          "-domain",
+          "benchmark",
+          "-label",
+          "echo",
+          "-shape",
+          "echo",
+          "-payload-bytes",
+          "1024",
+          "-sticky=false",
+          "-concurrency",
+          "128",
+          "-warmup",
+          "200",
+          "-requests",
+          "1000",
+          "-measurement-start-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/start",
+          "-collector-ready-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/ready",
+          "-measurement-end-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/end",
+          "-output",
+          "/home/runner/work/cadence-rust/cadence-rust/out/echo-fixed/sdk.json"
+        ],
+        "database_identity": {
+          "cadence.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 64512,
+            "inode": 4032000
+          },
+          "cadence_visibility.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 64512,
+            "inode": 4085457
+          }
+        },
+        "recovered_history_matches": true
+      },
+      "activities": {
+        "cell": "activities-fixed",
+        "shape": "activities",
+        "requests": 350,
+        "failed": 0,
+        "wp_s": 37.66035377554861,
+        "latency_ms": {
+          "p50": 3073.984179,
+          "p95": 4217.523869,
+          "p99": 4443.5726669999995
+        },
+        "middle_half_wp_s": 41.69203321146007,
+        "stack_cpu_ms": 44.443394285714284,
+        "cpu_ms": {
+          "frontend": {
+            "usage": 13.901074285714285,
+            "user": 11.333037142857144,
+            "system": 2.56804
+          },
+          "history": {
+            "usage": 22.436645714285714,
+            "user": 17.021117142857143,
+            "system": 5.415531428571429
+          },
+          "matching": {
+            "usage": 8.028248571428572,
+            "user": 6.483648571428572,
+            "system": 1.5446
+          },
+          "worker": {
+            "usage": 0.07742571428571429,
+            "user": 0.04818,
+            "system": 0.029245714285714285
+          }
+        },
+        "stack_cpu_ceiling_at_observed_cost": 45.0010633108388,
+        "stack_cpu_cores": 1.6737539517861952,
+        "sdk_cpu_ms": 9.228571428571428,
+        "sdk_cpu_share": 0.17377563242146,
+        "peak_cgroup_bytes": {
+          "frontend": 34611200,
+          "history": 145096704,
+          "matching": 35205120,
+          "worker": 72364032
+        },
+        "peak_tmpfs_bytes": 0,
+        "peak_stack_bytes": 279560192,
+        "peak_stack_plus_tmpfs_upper_bound_bytes": 279560192,
+        "peak_stack_excluding_shmem_plus_tmpfs_bytes": 279560192,
+        "operations": {
+          "totals": {
+            "subscriptions": 350,
+            "forward_tasks_spawned": 350,
+            "forward_tasks_started": 350,
+            "forward_tasks_stopped": 350,
+            "subscriber_channels": 350,
+            "adapter_channels": 350,
+            "dispatches": 10434,
+            "dispatches_without_subscribers": 1,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 10433,
+            "subscriber_messages": 10432,
+            "adapter_receive_messages": 10432,
+            "adapter_messages": 10432,
+            "poll_received_messages": 10432,
+            "forward_receiver_wake_callbacks": 10782,
+            "poll_receiver_wake_callbacks": 10431
+          },
+          "all_process_since_boot": {
+            "subscriptions": 450,
+            "forward_tasks_spawned": 450,
+            "forward_tasks_started": 450,
+            "forward_tasks_stopped": 450,
+            "subscriber_channels": 450,
+            "adapter_channels": 450,
+            "dispatches": 13427,
+            "dispatches_without_subscribers": 1,
+            "global_enqueue_attempts": 0,
+            "subscriber_send_attempts": 13426,
+            "subscriber_messages": 13425,
+            "adapter_receive_messages": 13425,
+            "adapter_messages": 13425,
+            "poll_received_messages": 13425,
+            "forward_receiver_wake_callbacks": 13875,
+            "poll_receiver_wake_callbacks": 13424
+          },
+          "per_workflow": {
+            "subscriptions": 1.0,
+            "forward_tasks_spawned": 1.0,
+            "forward_tasks_started": 1.0,
+            "forward_tasks_stopped": 1.0,
+            "subscriber_channels": 1.0,
+            "adapter_channels": 1.0,
+            "dispatches": 29.81142857142857,
+            "dispatches_without_subscribers": 0.002857142857142857,
+            "global_enqueue_attempts": 0.0,
+            "subscriber_send_attempts": 29.80857142857143,
+            "subscriber_messages": 29.805714285714284,
+            "adapter_receive_messages": 29.805714285714284,
+            "adapter_messages": 29.805714285714284,
+            "poll_received_messages": 29.805714285714284,
+            "forward_receiver_wake_callbacks": 30.805714285714284,
+            "poll_receiver_wake_callbacks": 29.802857142857142
+          },
+          "delivery_wakes_upper_bound": 20864,
+          "adapter_initial_schedules": 350,
+          "adapter_input_close_wakes_upper_bound": 350,
+          "dispatches_per_workflow_histogram": {
+            "30": 69,
+            "32": 34,
+            "31": 49,
+            "27": 20,
+            "28": 61,
+            "29": 90,
+            "33": 20,
+            "34": 6,
+            "35": 1
+          }
+        },
+        "live_hashes": {
+          "frontend": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "history": "594db5949f6c398cf5f4a2d30401818234bbae49a61033ba2de2df71eb4f49ad",
+          "matching": "d01bf50fbc117fe3925d0ffb6d808bea4850acf22a6a47d4825fad84cb1fa62b",
+          "worker": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "sdk": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970"
+        },
+        "sdk_command": [
+          "taskset",
+          "-c",
+          "2,3",
+          "/home/runner/work/_temp/bundle/cadence-benchmark",
+          "-endpoint",
+          "127.0.0.1:7933",
+          "-domain",
+          "benchmark",
+          "-label",
+          "activities",
+          "-shape",
+          "activities",
+          "-payload-bytes",
+          "1024",
+          "-sticky=false",
+          "-concurrency",
+          "128",
+          "-warmup",
+          "100",
+          "-requests",
+          "350",
+          "-measurement-start-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/start",
+          "-collector-ready-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/ready",
+          "-measurement-end-file",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/end",
+          "-output",
+          "/home/runner/work/cadence-rust/cadence-rust/out/activities-fixed/sdk.json"
+        ],
+        "database_identity": {
+          "cadence.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 64512,
+            "inode": 4085463
+          },
+          "cadence_visibility.db": {
+            "journal": "wal",
+            "schema": "0.1",
+            "dev": 64512,
+            "inode": 4085467
+          }
+        },
+        "recovered_history_matches": true
+      }
+    }
+  }
+]

@@ -236,19 +236,10 @@ impl HistoryEngine {
             }
             if expiration.is_zero() { return Ok(state); }
             let timer = tokio::time::sleep(expiration); tokio::pin!(timer);
-            let mut wake_probe = crate::decision_trace::ReceiverWakeProbe::new(
-                &execution.workflow_id,
-                &execution.run_id,
-                "notifier_poll_wake",
-            );
             loop {
                 tokio::select! {
-                    event = std::future::poll_fn(|cx| match wake_probe.as_mut() {
-                        Some(probe) => probe.poll(cx, |cx| channel.poll_recv(cx)),
-                        None => channel.poll_recv(cx),
-                    }) => {
+                    event = channel.recv() => {
                         let event = event.ok_or(HistoryError::Canceled)?;
-                        crate::decision_trace!("notifier_poll_receive", execution.workflow_id, execution.run_id);
                         state.last_first_event_id = event.last_first_event_id; state.next_event_id = event.next_event_id;
                         state.is_workflow_running = event.workflow_close_state == WORKFLOW_CLOSE_STATUS_NONE;
                         state.previous_started_event_id = Some(event.previous_started_event_id);

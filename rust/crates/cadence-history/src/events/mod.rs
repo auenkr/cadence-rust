@@ -438,27 +438,15 @@ impl Notifier {
     }
     pub fn dispatch_history_event_notification(&self, event: Arc<Notification>) {
         let started = Instant::now();
-        let mut subscribers = 0;
-        let mut sent = 0;
         if let Some(subs) = self.subscribers.lock().unwrap().get(&event.id) {
-            subscribers = subs.len();
             for tx in subs.values() {
-                sent += usize::from(tx.try_send(event.clone()).is_ok());
+                let _ = tx.try_send(event.clone());
             }
         }
         self.observer.fanout_latency(started.elapsed());
-        crate::decision_trace!(
-            "notifier_dispatch",
-            event.id.workflow_id,
-            event.id.run_id,
-            "subscribers={} sent={}",
-            subscribers,
-            sent
-        );
     }
     pub fn enqueue_history_event_notification(&self, mut event: Notification) {
         event.timestamp_unix_millis = self.observer.now_unix_millis();
-        crate::decision_trace!("notifier_enqueue", event.id.workflow_id, event.id.run_id);
         if self.events_tx.try_send(Arc::new(event)).is_err() {
             self.observer.fail_delivery();
         }

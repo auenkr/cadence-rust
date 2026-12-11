@@ -1444,3 +1444,7 @@ Frontend request-path attribution. The latter covers public TChannel
 handling, request conversion, ownership routing and internal RPC. The
 existing profile bounds the entire Frontend branch-read path at about
 1.1% of stack CPU for echo, making that path a lower priority.
+
+### History notifier and long-poll scheduling
+
+Archived this lane after two hosted fixed-SDK censuses and stock CPU attribution. Per successful workflow the notifier created one forwarding task and two channels. The channel receivers produced 11.144 wake callbacks per echo and 60.609 per ten-activity run. Across the censuses, only three dispatches lacked a subscriber. The forwarding task represented 0.10% and 0.16% of stock server CPU respectively. Reading the one-slot channel directly would also change admission when the relay can drain it before the RPC resumes. [Hosted counts, binary hashes, recovery, and source audit](evidence/history-notifier-scheduling-20261211.md)

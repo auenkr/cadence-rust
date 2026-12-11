@@ -25,3 +25,42 @@ A direct read from the original Rust receiver changes effective buffering. The f
 
 The detached task represents 0.10% and 0.16% of cgroup stack CPU. The broader 0.51% and 0.57% group includes the full named RPC paths, which would still execute after collapsing a channel. A deliberately generous sensitivity case assigns ten times that entire broad group to removable CPU. Even with that assumption, the two-CPU ceilings rise only from 132 to 139 echoes/s and from 30.1 to 31.9 ten-activity workflows/s at the stock cgroup cost. This is a sensitivity bound for the sampled paths. Sampling can miss short frames and unlabeled scheduler, allocator, or kernel work. Waking a task can also affect wall latency independently of its sampled CPU. The reported p95 and p99 are stock measurements, with no candidate comparison.
 
+## Hosted operation census
+
+The [operation census](https://github.com/auenkr/cadence-rust/actions/runs/48685962330) succeeded at `155885fb194504cfc6d35dd3aa1451ca07da2862`. The runner rebuilt release History, Frontend, and Matching at the audit base with notifier tracing in History, then verified the running executables and pinned SDK against their SHA-256 digests. The [artifact](https://github.com/auenkr/cadence-rust/actions/runs/48685962330/artifacts/16477810758) matched GitHub's published SHA-256. The census groups by the exact workflow and run IDs returned by the SDK. Warmup and unrelated traffic are excluded from the cohort counts and remain available in the process totals.
+
+| Whole operations per success | Echo (1,000) | Ten activities (350) |
+| --- | ---: | ---: |
+| Subscriptions | 1 | 1 |
+| Forwarding tasks spawned, started, and stopped, each | 1 | 1 |
+| One-slot subscriber channels created | 1 | 1 |
+| Unbounded adapter channels created | 1 | 1 |
+| Notification dispatches | 5.080 | 29.606 |
+| Dispatches with no subscriber | 0 | 0 |
+| Global queue enqueue attempts | 0 | 0 |
+| Successful message sends per channel | 5.080 | 29.606 |
+| Messages received per channel | 5.080 | 29.606 |
+
+The operation census saw no subscriber-mailbox send failures and no no-subscriber dispatches, including warmup. Each dispatch was received by the forwarder and then by the poller. The global queue had no traffic, consistent with the assembly source. The forwarding task was initially scheduled once per subscription, apart from later receiver wakes.
+
+The [wake census](https://github.com/auenkr/cadence-rust/actions/runs/48686328693) succeeded at `9936f821b6168fa979fd33859a623cbd9e61a227`. It wrapped each channel's receiver waker and recorded actual callbacks with the measured workflow and run IDs. A callback can signal a message, closure, or cooperative rescheduling, and Tokio may coalesce callbacks into one task poll. The probe covers the two receiver wakers. Task spawn and timer wakes are outside that measurement. [Verified wake artifact](https://github.com/auenkr/cadence-rust/actions/runs/48686328693/artifacts/16477941473) · [Both census reductions, CPU timings, and executable hashes](history-notifier-scheduling-20261211/census.json)
+
+| Wake census per successful workflow | Echo (1,000) | Ten activities (350) |
+| --- | ---: | ---: |
+| Dispatches | 5.074 | 29.811 |
+| Dispatches without a subscriber | 0.002 | 0.003 |
+| Messages delivered per channel | 5.072 | 29.806 |
+| Forwarder receiver wake callbacks | 6.072 | 30.806 |
+| RPC receiver wake callbacks | 5.072 | 29.803 |
+| Both receivers' wake callbacks | 11.144 | 60.609 |
+| Initial forwarder task schedules | 1 | 1 |
+
+The forwarder received exactly one more callback per workflow than it received messages, consistent with its sender being dropped on unwatch. The RPC received one callback per echo message and one fewer callback than messages across the ten-activity cohort. The latter also recorded one unsuccessful subscriber send among 10,433 attempts, exercising why the drop boundary matters. Across both shapes the wake census had 3 dispatches with no subscriber among 15,508, or 0.019%. The operation census found zero. The probes add diagnostic overhead and the runners used different CPU models, so the timing differences between censuses do not estimate an optimization effect.
+
+Both hosted censuses completed all workflows without failures. Each cell SIGKILLed the four services, restarted them on the same two SQLite WAL database inodes, and verified the completed history and expected activity count for a sampled run. The harness verifies live binaries and the built-in WAL synchronous FULL default. The ext4 mount used `nobarrier`, so these checks cover process-loss recovery. The SDK SHA-256 was `e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970` across the stock profile and both censuses. Release History SHA-256 was `038876948fe82c0b953be7dcde355b65d2171ab99bdfdb5f9588864a713a65e7` for the operation census and `594db5949f6c398cf5f4a2d30401818234bbae49a61033ba2de2df71eb4f49ad` for the wake census.
+
+## Disposition and reproduction
+
+Archive at attribution. Removing the measured forwarding task CPU would save about 0.015 and 0.109 CPU-ms per successful workflow. Even the broader CPU attribution is small against the stack's measured cost, and directly replacing the relay can change which notifications the RPC receives. The no-subscriber path had three potential hits across both censuses. This branch retains the report and verified reductions. The release comparison, Go peer gates and fresh uncached workspace Clippy and tests were conditional on retaining a production candidate.
+
+The [operation census source](https://github.com/auenkr/cadence-rust/tree/155885fb194504cfc6d35dd3aa1451ca07da2862/evals/benchmark/notifier-audit) and [wake census source](https://github.com/auenkr/cadence-rust/tree/9936f821b6168fa979fd33859a623cbd9e61a227/evals/benchmark/notifier-audit) contain the exact harness. Their [hosted workflow](https://github.com/auenkr/cadence-rust/blob/9936f821b6168fa979fd33859a623cbd9e61a227/.github/workflows/notifier-audit.yml) rebuilds the diagnostic binaries on standard Ubuntu. Use the same pinned [media bundle workflow](https://github.com/auenkr/cadence-rust/blob/b1a99c65a7d29914e82874ee1e85133b7677628b/.github/workflows/sqlite-media-wait.yml) to regenerate the runtime bundle after expiry. Supply its new run ID to the census workflow and preserve the bundle hash and source-tree verification. [CPU reducer](history-notifier-scheduling-20261211/profile.py) · [Census reducer](history-notifier-scheduling-20261211/census.py)
