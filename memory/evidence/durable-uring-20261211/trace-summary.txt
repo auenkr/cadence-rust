@@ -1,0 +1,2 @@
+Both arms verified O_DSYNC, two individual 4096-byte writes and zero per-operation fdatasync calls.
+Candidate used plain IORING_OP_WRITE, per-operation CQE and registered two-CPU io-wq affinity.

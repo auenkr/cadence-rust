@@ -1,0 +1,7 @@
+4224  io_uring_setup(64, {flags=IORING_SETUP_NO_SQARRAY, sq_thread_cpu=0, sq_thread_idle=0, sq_entries=64, cq_entries=128, features=IORING_FEAT_SINGLE_MMAP|IORING_FEAT_NODROP|IORING_FEAT_SUBMIT_STABLE|IORING_FEAT_RW_CUR_POS|IORING_FEAT_CUR_PERSONALITY|IORING_FEAT_FAST_POLL|IORING_FEAT_POLL_32BITS|IORING_FEAT_SQPOLL_NONFIXED|IORING_FEAT_EXT_ARG|IORING_FEAT_NATIVE_WORKERS|IORING_FEAT_RSRC_TAGS|IORING_FEAT_CQE_SKIP|IORING_FEAT_LINKED_FILE|IORING_FEAT_REG_REG_RING|IORING_FEAT_RECVSEND_BUNDLE|IORING_FEAT_MIN_TIMEOUT|IORING_FEAT_RW_ATTR|IORING_FEAT_NO_IOWAIT, sq_off={head=0, tail=4, ring_mask=16, ring_entries=24, flags=36, dropped=32, array=0, user_addr=0}, cq_off={head=8, tail=12, ring_mask=20, ring_entries=28, overflow=44, cqes=64, flags=40, user_addr=0}}) = 3<anon_inode:[io_uring]>
+4224  io_uring_register(3<anon_inode:[io_uring]>, IORING_REGISTER_IOWQ_AFF, [0 1], 128) = 0
+4227  fcntl(4</home/runner/work/_temp/uring-replay-data.T0OpwT/trace/trace-uring_odsync>, F_GETFL) = 0x9002 (flags O_RDWR|O_DSYNC|O_LARGEFILE)
+4227  fcntl(4</home/runner/work/_temp/uring-replay-data.T0OpwT/trace/trace-uring_odsync>, F_GETFL) = 0x9802 (flags O_RDWR|O_NONBLOCK|O_DSYNC|O_LARGEFILE)
+4227  fcntl(4</home/runner/work/_temp/uring-replay-data.T0OpwT/trace/trace-uring_odsync>, F_GETFL) = 0x9002 (flags O_RDWR|O_DSYNC|O_LARGEFILE)
+4224  io_uring_enter(3<anon_inode:[io_uring]>, 1, 1, IORING_ENTER_GETEVENTS, NULL, 8) = 1
+4224  io_uring_enter(3<anon_inode:[io_uring]>, 1, 1, IORING_ENTER_GETEVENTS, NULL, 8) = 1

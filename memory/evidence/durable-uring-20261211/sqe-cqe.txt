@@ -1,0 +1,7 @@
+io_uring init requested_flags=0 registered io-wq affinity=0,1,
+uring_odsync F_GETFL=0x9002 O_DSYNC=0x1000
+SQE id=1 opcode=WRITE fd=4 flags=0 rw_flags=0 offset=0 bytes=4096
+CQE id=1 result=4096
+SQE id=2 opcode=WRITE fd=4 flags=0 rw_flags=0 offset=4096 bytes=4096
+CQE id=2 result=4096
+uring_odsync records=2 bytes=8192 operation_fdatasyncs=0 reopened_exact=true
