@@ -64,6 +64,7 @@ pub struct MemExecutions {
     pub inner: Mutex<Inner>,
     pub update_pause: Mutex<Option<PersistencePause>>,
     pub create_pause: Mutex<Option<PersistencePause>>,
+    pub create_committed_pause: Mutex<Option<PersistencePause>>,
 }
 
 fn merge_keyed<K: Clone + Ord>(
@@ -224,6 +225,7 @@ impl pc::GoExecutionStore for MemExecutions {
             entered.notify_one();
             resume.notified().await;
         }
+        let out = {
         let mut g = self.inner.lock().unwrap();
         let mode_name = match r.mode {
             pc::CreateWorkflowMode::BrandNew => "BrandNew",
@@ -288,6 +290,13 @@ impl pc::GoExecutionStore for MemExecutions {
             ),
             s,
         );
+        out
+        };
+        let pause = self.create_committed_pause.lock().unwrap().take();
+        if let Some((entered, resume)) = pause {
+            entered.notify_one();
+            resume.notified().await;
+        }
         Ok(out)
     }
     async fn get_workflow_execution(
@@ -808,6 +817,7 @@ impl pc::GoExecutionStore for MemExecutions {
 pub struct MemHistory {
     pub nodes: Mutex<Vec<pc::HistoryBranchRequest>>,
     pub append_pause: Mutex<Option<PersistencePause>>,
+    pub new_branch_append_pause: Mutex<Option<PersistencePause>>,
 }
 
 #[async_trait]
@@ -816,12 +826,15 @@ impl pc::GoHistoryV2Store for MemHistory {
         &self,
         r: pc::HistoryBranchRequest,
     ) -> Result<(), PersistenceError> {
-        if !r.is_new_branch {
-            let pause = self.append_pause.lock().unwrap().take();
-            if let Some((entered, resume)) = pause {
-                entered.notify_one();
-                resume.notified().await;
-            }
+        let pause = if r.is_new_branch {
+            &self.new_branch_append_pause
+        } else {
+            &self.append_pause
+        };
+        let pause = pause.lock().unwrap().take();
+        if let Some((entered, resume)) = pause {
+            entered.notify_one();
+            resume.notified().await;
         }
         self.nodes.lock().unwrap().push(r);
         Ok(())

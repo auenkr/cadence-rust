@@ -6,12 +6,92 @@
 use super::{errors, ServerState};
 use cadence_proto::history as pb;
 use cadence_proto::history::history_api_server::{HistoryApi, HistoryApiServer};
+use futures_util::FutureExt as _;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
+use std::sync::OnceLock;
+use std::task::{Context, Poll};
 use tokio::net::TcpListener;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tonic::{Request, Response, Status};
 
 pub struct GrpcHistory {
     pub state: ServerState,
+}
+
+/// The request owns the only pointer to the mutation until it either finishes or is dropped.
+/// Moving the pointer to a Tokio task keeps the future pinned. The new task's first poll lets
+/// pending operations replace the request waker even if the old waker has already fired.
+struct ContinueOnDrop<F: Future + Send + 'static> {
+    work: Option<Pin<Box<F>>>,
+    runtime: Handle,
+}
+
+impl<F: Future + Send + 'static> Future for ContinueOnDrop<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        let work = this.work.as_mut().expect("polled after completion");
+        let result = std::task::ready!(work.as_mut().poll(cx));
+        drop(this.work.take());
+        tracing::trace!(target: "history_grpc_mutation_handoff", "inline completed");
+        Poll::Ready(result)
+    }
+}
+
+impl<F: Future + Send + 'static> Drop for ContinueOnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(work) = self.work.take() {
+            tracing::trace!(target: "history_grpc_mutation_handoff", "spawn on drop");
+            // Use the original runtime even if cancellation drops this future on another thread.
+            // Runtime shutdown can discard the continuation, as it can discard the original task.
+            self.runtime.spawn(async move { drop(work.await) });
+        }
+    }
+}
+
+pub(crate) async fn continue_inline<T: Send + 'static>(
+    deadline: Option<std::time::Instant>,
+    work: impl Future<Output = Result<T, Status>> + Send + 'static,
+) -> Result<T, Status> {
+    use cadence_service_core::header_forwarding::{INBOUND_DEADLINE, INBOUND_HEADERS};
+    // The original spawn starts without the transport layer's inbound context. Preserve the
+    // resulting persistence priority and outbound headers/TTL on both sides of the handoff.
+    let work = cadence_persistence::caller_type::without_caller(INBOUND_HEADERS.scope(
+        Default::default(),
+        INBOUND_DEADLINE.scope(None, with_deadline(deadline, work)),
+    ));
+    let result = ContinueOnDrop {
+        work: Some(Box::pin(AssertUnwindSafe(work).catch_unwind())),
+        runtime: Handle::current(),
+    }
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+            Err(Status::internal(match message {
+                Some(message) => format!("history handler task failed: task panicked with message {message:?}"),
+                None => "history handler task failed: task panicked".to_owned(),
+            }))
+        }
+    }
+}
+
+async fn with_deadline<T>(
+    deadline: Option<std::time::Instant>,
+    work: impl Future<Output = T>,
+) -> T {
+    match deadline {
+        Some(deadline) => crate::min_timeout::CALL_DEADLINE.scope(deadline, work).await,
+        None => work.await,
+    }
 }
 
 /// Go `ensureMinContextTimeout` + unknown-outcome handling: a state-changing RPC keeps running to completion
@@ -22,13 +102,14 @@ async fn detached<T: Send + 'static>(
     deadline: Option<std::time::Instant>,
     work: impl std::future::Future<Output = Result<T, Status>> + Send + 'static,
 ) -> Result<T, Status> {
-    let work = async move {
-        match deadline {
-            Some(d) => crate::min_timeout::CALL_DEADLINE.scope(d, work).await,
-            None => work.await,
-        }
-    };
-    match tokio::spawn(work).await {
+    static INLINE_MUTATIONS: OnceLock<bool> = OnceLock::new();
+    if *INLINE_MUTATIONS.get_or_init(|| {
+        std::env::var("CADENCE_HISTORY_GRPC_INLINE_MUTATIONS").as_deref() == Ok("1")
+    }) {
+        return continue_inline(deadline, work).await;
+    }
+    tracing::trace!(target: "history_grpc_mutation_handoff", "spawn on entry");
+    match tokio::spawn(with_deadline(deadline, work)).await {
         Ok(result) => result,
         Err(error) => Err(Status::internal(format!(
             "history handler task failed: {error}"
@@ -691,6 +772,77 @@ pub async fn serve(
     };
     if let Err(e) = result {
         tracing::error!("history gRPC server stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod continuation_tests {
+    use super::*;
+    use cadence_persistence::caller_type;
+    use cadence_service_core::header_forwarding::{INBOUND_DEADLINE, INBOUND_HEADERS};
+    use std::time::{Duration, Instant};
+    use tokio::sync::oneshot;
+
+    #[tokio::test]
+    async fn timeout_transfers_the_registered_wait_and_original_deadline() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (resume_tx, resume_rx) = oneshot::channel();
+        let (finished_tx, finished_rx) = oneshot::channel();
+        let check_context = move || {
+            assert_eq!(crate::min_timeout::CALL_DEADLINE.with(|d| *d), deadline);
+            assert_eq!(caller_type::current(), "unknown");
+            assert_eq!(caller_type::outbound_internal_default(false), Some("internal"));
+            assert!(INBOUND_HEADERS.with(|headers| headers.is_empty()));
+            assert!(INBOUND_DEADLINE.with(|d| d.is_none()));
+        };
+        let request = caller_type::scope(
+            "sdk".into(),
+            INBOUND_HEADERS.scope(
+                [("caller".into(), "sdk".into())].into(),
+                INBOUND_DEADLINE.scope(
+                    Some(deadline),
+                    tokio::time::timeout(
+                        Duration::from_millis(50),
+                        continue_inline(Some(deadline), async move {
+                            check_context();
+                            entered_tx.send(()).unwrap();
+                            resume_rx.await.unwrap();
+                            check_context();
+                            finished_tx.send(()).unwrap();
+                            Ok(())
+                        }),
+                    ),
+                ),
+            ),
+        );
+        assert!(request.await.is_err());
+        entered_rx.await.unwrap();
+        // Release after the timeout dropped the original waker. The next poll can happen either
+        // before or after this send and must complete in both cases.
+        resume_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), finished_rx)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn result_status_and_panic_are_confined_to_the_mutation() {
+        let error = continue_inline(None, async { Err::<(), _>(Status::aborted("conflict")) })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Aborted);
+        assert_eq!(error.message(), "conflict");
+        let panic = continue_inline::<()>(None, async {
+            tokio::task::yield_now().await;
+            panic!("history mutation panic");
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(panic.code(), tonic::Code::Internal);
+        assert!(panic.message().contains("history mutation panic"));
+        assert_eq!(continue_inline(None, async { Ok(42) }).await.unwrap(), 42);
     }
 }
 

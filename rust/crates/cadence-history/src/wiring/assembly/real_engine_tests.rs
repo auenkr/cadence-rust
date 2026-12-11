@@ -2604,6 +2604,66 @@ mod write_cancel_guard {
         (Arc::new(Notify::new()), Arc::new(Notify::new()))
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelled_grpc_start_publishes_once_across_persistence_boundaries() {
+        use crate::wiring::server::grpc::continue_inline;
+        use std::time::{Duration, Instant};
+
+        // Compare with the exact tasks and notifications from an uninterrupted real engine start.
+        let (baseline, baseline_transfer, baseline_timer) = harness();
+        start(&baseline).await;
+        for (appended, committed) in [(false, false), (true, false), (true, true)] {
+            let (h, transfer, timer) = harness();
+            let (entered, resume) = pause();
+            let slot = match (appended, committed) {
+                (_, true) => &h.execs.create_committed_pause,
+                (true, false) => &h.execs.create_pause,
+                (false, false) => &h.history.new_branch_append_pause,
+            };
+            *slot.lock().unwrap() = Some((entered.clone(), resume.clone()));
+            let engine = h.engine.clone();
+            let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(continue_inline(
+                Some(Instant::now() + Duration::from_secs(30)),
+                async move {
+                    let started = engine.start_workflow_execution(&start_req("start-req")).await;
+                    finished_tx.send(started.map(|result| result.run_id)).unwrap();
+                    Ok(())
+                },
+            ));
+            tokio::time::timeout(Duration::from_secs(5), entered.notified())
+                .await
+                .expect("reached persistence pause");
+            assert_eq!(!h.history.nodes.lock().unwrap().is_empty(), appended);
+            assert_eq!(!h.execs.transfer_types().is_empty(), committed);
+            assert!(transfer.0.lock().unwrap().is_empty());
+            assert!(timer.0.lock().unwrap().is_empty());
+
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+            assert!(transfer.0.lock().unwrap().is_empty());
+            resume.notify_one();
+            let run = tokio::time::timeout(Duration::from_secs(5), finished_rx)
+                .await
+                .expect("continuation completed")
+                .expect("continuation returned a result")
+                .expect("workflow started");
+            assert!(!run.is_empty());
+            assert_eq!(h.execs.inner.lock().unwrap().create_calls.len(), 1);
+            assert_eq!(h.history.nodes.lock().unwrap().len(), 1);
+            assert_eq!(h.execs.transfer_types(), baseline.execs.transfer_types());
+            assert_eq!(*transfer.0.lock().unwrap(), *baseline_transfer.0.lock().unwrap());
+            assert_eq!(*timer.0.lock().unwrap(), *baseline_timer.0.lock().unwrap());
+            let read_level = |h: &Harness| {
+                h.core.shard.update_if_needed_and_get_queue_max_read_level(
+                    crate::shard_context::HistoryTaskCategory::Transfer,
+                    CLUSTER,
+                )
+            };
+            assert_eq!(read_level(&h), read_level(&baseline));
+        }
+    }
+
     /// Update path: abort while the write is in flight -> woken once with persistence_error, nothing stored;
     /// retry lands the tasks exactly once.
     #[tokio::test]

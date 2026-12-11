@@ -18,7 +18,12 @@ pub const CALLER_TYPE_INTERNAL: &str = "internal";
 
 tokio::task_local! {
     /// `(parsed caller type, header was present on the inbound request)`.
-    static CALLER_TYPE: (String, bool);
+    static CALLER_TYPE: Option<(String, bool)>;
+}
+
+/// Run inline work with the caller context of a newly spawned task.
+pub async fn without_caller<F: Future>(future: F) -> F::Output {
+    CALLER_TYPE.scope(None, future).await
 }
 
 /// Go `types.ParseCallerType`: empty is `unknown`.
@@ -33,7 +38,9 @@ pub fn parse(value: &str) -> String {
 /// Go `GetCallerInfoFromContext(ctx).GetCallerType()`.
 pub fn current() -> String {
     CALLER_TYPE
-        .try_with(|(value, _)| value.clone())
+        .try_with(|caller| caller.as_ref().map(|(value, _)| value.clone()))
+        .ok()
+        .flatten()
         .unwrap_or_else(|_| CALLER_TYPE_UNKNOWN.to_owned())
 }
 
@@ -48,13 +55,13 @@ pub async fn scope_from_headers<F: Future>(
 /// Scope from the raw (possibly absent) inbound header value.
 pub async fn scope_from_header<F: Future>(raw: Option<&str>, future: F) -> F::Output {
     CALLER_TYPE
-        .scope((parse(raw.unwrap_or("")), raw.is_some()), future)
+        .scope(Some((parse(raw.unwrap_or("")), raw.is_some())), future)
         .await
 }
 
 /// Run `future` with `caller_type` as the request's caller type.
 pub async fn scope<F: Future>(caller_type: String, future: F) -> F::Output {
-    CALLER_TYPE.scope((caller_type, true), future).await
+    CALLER_TYPE.scope(Some((caller_type, true)), future).await
 }
 
 /// Go `CallerBypass.ShouldBypass`: true when the context caller type equals a
@@ -78,17 +85,19 @@ pub fn outbound_header(existing_has_header: bool) -> Option<String> {
     if existing_has_header {
         return None;
     }
-    match CALLER_TYPE.try_with(|(value, present)| present.then(|| value.clone())) {
-        Ok(forwarded) => forwarded,
-        Err(_) => Some(CALLER_TYPE_INTERNAL.to_owned()),
-    }
+    CALLER_TYPE
+        .try_with(|caller| match caller {
+            Some((value, present)) => present.then(|| value.clone()),
+            None => Some(CALLER_TYPE_INTERNAL.to_owned()),
+        })
+        .unwrap_or_else(|_| Some(CALLER_TYPE_INTERNAL.to_owned()))
 }
 
 /// Only Go's `CallerInfoOutboundMiddleware` half: `internal` when the request
 /// has no caller-type header and no inbound call is in scope. Used where header
 /// forwarding is already applied by configured rules.
 pub fn outbound_internal_default(existing_has_header: bool) -> Option<&'static str> {
-    if existing_has_header || CALLER_TYPE.try_with(|_| ()).is_ok() {
+    if existing_has_header || CALLER_TYPE.try_with(Option::is_some).unwrap_or(false) {
         None
     } else {
         Some(CALLER_TYPE_INTERNAL)
