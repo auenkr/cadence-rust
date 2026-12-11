@@ -16,7 +16,7 @@ use cadence_proto::{admin, convert as cv, history as h, matching as m, shared};
 use cadence_service_core::handlers::AppState;
 use cadence_thrift::{
     protocol::{Reader, Writer},
-    value::{read_struct, write_struct, FromThrift, Struct, ToThrift, Value},
+    value::{read_struct, write_struct, Struct, ToThrift, Value},
 };
 use serde::Deserialize;
 use tonic::{Request, Response, Status};
@@ -40,7 +40,7 @@ struct Fixture {
 
 static FIXTURE: OnceLock<Arc<Fixture>> = OnceLock::new();
 
-pub(super) async fn direct_peer<A, B: Clone + Send + Sync + 'static>(
+pub(super) async fn direct_peer<A: Sync + 'static, B: Clone + Send + Sync + 'static>(
     method: &'static str,
     request: &Request<A>,
 ) -> Option<Result<Response<B>, Status>> {
@@ -49,7 +49,7 @@ pub(super) async fn direct_peer<A, B: Clone + Send + Sync + 'static>(
 }
 
 impl Fixture {
-    async fn reply<A, B: Clone + Send + Sync + 'static>(
+    async fn reply<A: Sync + 'static, B: Clone + Send + Sync + 'static>(
         &self,
         method: &'static str,
         request: &Request<A>,
@@ -58,7 +58,31 @@ impl Fixture {
         assert_eq!(metadata.get("rpc-caller").unwrap(), "cadence-frontend");
         assert_eq!(metadata.get("rpc-encoding").unwrap(), "proto");
         assert!(metadata.get("grpc-timeout").is_some());
-        let stage = metadata.get(STAGE).map_or("sdk", |s| s.to_str().unwrap());
+        if method == "CancelOutstandingPoll" {
+            self.calls.fetch_add(1, Relaxed);
+            self.cancelled_polls.fetch_add(1, Relaxed);
+            return Ok(Response::new(
+                (Box::new(m::CancelOutstandingPollResponse {}) as Box<dyn Any>)
+                    .downcast::<B>()
+                    .map(|value| *value)
+                    .unwrap(),
+            ));
+        }
+        let sdk_stage;
+        let stage = if let Some(value) = metadata.get(STAGE) {
+            value.to_str().unwrap()
+        } else {
+            let body = request.get_ref() as &dyn Any;
+            let workflow = match method {
+                "StartWorkflowExecution" => &body.downcast_ref::<h::StartWorkflowExecutionRequest>().unwrap()
+                    .request.as_ref().unwrap().workflow_id,
+                "PollMutableState" => &body.downcast_ref::<h::PollMutableStateRequest>().unwrap()
+                    .workflow_execution.as_ref().unwrap().workflow_id,
+                _ => panic!("unexpected untagged RPC {method}"),
+            };
+            sdk_stage = format!("sdk-{workflow}");
+            &sdk_stage
+        };
         self.calls.fetch_add(1, Relaxed);
         if method == "PollForDecisionTask" && stage == "stall" {
             struct Pending<'a>(&'a AtomicUsize);
@@ -70,15 +94,6 @@ impl Fixture {
             self.pending_polls.fetch_add(1, Relaxed);
             let _pending = Pending(&self.pending_polls);
             return std::future::pending().await;
-        }
-        if method == "CancelOutstandingPoll" {
-            self.cancelled_polls.fetch_add(1, Relaxed);
-            return Ok(Response::new(
-                (Box::new(m::CancelOutstandingPollResponse {}) as Box<dyn Any>)
-                    .downcast::<B>()
-                    .map(|value| *value)
-                    .unwrap(),
-            ));
         }
         let response = self
             .responses
@@ -162,10 +177,11 @@ impl HistoryNodeStore for CapturedStore {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize)]
 struct Call {
     method: &'static str,
     stage: String,
+    #[serde(serialize_with = "cadence_api::b64::serialize_bytes")]
     request: Vec<u8>,
 }
 
@@ -185,6 +201,8 @@ impl Call {
             ("cadence-client-name".into(), "uber-go".into()),
             ("cadence-client-library-version".into(), "1.3.0".into()),
             ("cadence-client-feature-version".into(), "1.7.0".into()),
+            ("cadence-caller-type".into(), "sdk".into()),
+            ("cadence-client-feature-flags".into(), "{}".into()),
         ]
     }
 
@@ -206,7 +224,7 @@ impl Call {
         )
     }
 
-    async fn dispatch(&self, state: &AppState) -> (Struct, bool) {
+    async fn dispatch(&self, state: &AppState) -> (Vec<u8>, bool) {
         let headers = self.headers().into_iter().chain([
             ("cn".into(), CALLER.into()),
             ("as".into(), "thrift".into()),
@@ -221,7 +239,7 @@ impl Call {
         ).await.unwrap().unwrap();
         let mut writer = Writer::new();
         write_struct(&mut writer, &result);
-        (read_struct(&mut Reader::new(&writer.into_bytes())).unwrap(), error.is_some())
+        (writer.into_bytes(), error.is_some())
     }
 }
 
@@ -490,6 +508,20 @@ fn frontend(store: CapturedStore) -> AppState {
         },
         false,
     ).unwrap();
+    // Keep the admission path active while preventing fixture load from
+    // consuming the production default token bucket between timing blocks.
+    for key in ["frontend.rps", "frontend.domainrps", "frontend.tasklistrps"] {
+        state.admin.dynamic_config.lock().unwrap().update(false, key, vec![
+            cadence_api::admin::DynamicConfigValue {
+                value: Some(ty::DataBlob {
+                    data: b"1000000".to_vec(),
+                    encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+                    ..Default::default()
+                }),
+                filters: Vec::new(),
+            }
+        ]);
+    }
     state.workflow_api = Some(crate::workflow_backend::build_workflow_api(
         cadence_matching::launcher::FrontendHookContext {
             state: state.clone(),
@@ -506,9 +538,218 @@ async fn frontend_budget_server() {
     let (fixture, rows, _) = load(direct);
     FIXTURE.set(fixture.clone()).ok().unwrap();
     if !direct {
-        tokio::spawn(serve_peer(fixture));
+        tokio::spawn(serve_peer(fixture.clone()));
     }
+    let observed = fixture.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let path = line.unwrap();
+            std::fs::write(path, serde_json::to_vec(&serde_json::json!({
+                "calls": observed.calls.load(Relaxed),
+                "pending_polls": observed.pending_polls.load(Relaxed),
+                "cancelled_polls": observed.cancelled_polls.load(Relaxed),
+            })).unwrap()).unwrap();
+        }
+    });
     cadence_matching::tchannel::serve(([127, 0, 0, 1], PRIMARY_PORT).into(), frontend(rows))
         .await
         .unwrap();
+}
+
+fn measured_echo(index: usize, echoes: &[Echo]) -> &Echo {
+    // Exact census proportions in each 1,000 workflows, evenly interleaved.
+    let matching = (index % 1000 + 1) * 78 / 1000 != (index % 1000) * 78 / 1000;
+    &echoes[usize::from(matching)]
+}
+
+async fn run_dispatch(state: Arc<AppState>, echoes: Arc<Vec<Echo>>, count: usize, concurrency: usize) {
+    let index = Arc::new(AtomicUsize::new(0));
+    let mut workers = tokio::task::JoinSet::new();
+    for _ in 0..concurrency {
+        let (state, echoes, index) = (state.clone(), echoes.clone(), index.clone());
+        workers.spawn(async move {
+            loop {
+                let offset = index.fetch_add(1, Relaxed);
+                if offset >= count {
+                    break;
+                }
+                let calls = &measured_echo(offset, &echoes).calls;
+                // The original timing driver only asks for close events.
+                for call in &calls[..calls.len() - 1] {
+                    let (reply, error) = call.dispatch(&state).await;
+                    assert!(!error, "{} {}", call.method, call.stage);
+                    std::hint::black_box(reply);
+                }
+            }
+        });
+    }
+    while let Some(thread) = workers.join_next().await {
+        thread.unwrap();
+    }
+}
+
+fn verify_event_list(history: &st::History, events: &[serde_json::Value]) {
+    assert_eq!(history.events.len(), events.len());
+    for (observed, expected) in history.events.iter().zip(events) {
+        assert_eq!(observed.event_id, expected["eventId"].as_i64().unwrap());
+        assert_eq!(observed.event_type.unwrap().to_string(), expected["eventType"].as_str().unwrap());
+        assert_eq!(observed.timestamp.unwrap(), chrono::DateTime::parse_from_rfc3339(
+            expected["timestamp"].as_str().unwrap(),
+        ).unwrap().timestamp_nanos_opt().unwrap());
+    }
+}
+
+async fn verify(state: Option<&AppState>, echoes: &[Echo]) {
+    for echo in echoes {
+        for call in &echo.calls {
+            let (result, error) = if let Some(state) = state {
+                let (bytes, error) = call.dispatch(state).await;
+                (read_struct(&mut Reader::new(&bytes)).unwrap(), error)
+            } else {
+                call.via_socket().await
+            };
+            assert!(!error, "{} {} {result:?}", call.method, call.stage);
+            match call.method {
+                "PollForDecisionTask" => {
+                    let reply = result.opt_struct::<tk::PollForDecisionTaskResponse>(0).unwrap().unwrap();
+                    assert!(!reply.task_token.is_empty());
+                    let end = if call.stage.ends_with("-first") { 3 } else { 9 };
+                    verify_event_list(&reply.history.unwrap(), &echo.events[..end]);
+                }
+                "RespondDecisionTaskCompleted" => {
+                    let reply = result.opt_struct::<tk::RespondDecisionTaskCompletedResponse>(0).unwrap().unwrap();
+                    assert!(reply.decision_task.is_none());
+                    let expected_local = call.stage == "local-schedule";
+                    assert_eq!(reply.activities_to_dispatch_locally.len(), usize::from(expected_local));
+                    if expected_local {
+                        assert!(!reply.activities_to_dispatch_locally["0"].task_token.is_empty());
+                    }
+                }
+                "PollForActivityTask" => {
+                    let reply = result.opt_struct::<tk::PollForActivityTaskResponse>(0).unwrap().unwrap();
+                    assert_eq!(reply.input, echo.payload);
+                    assert_eq!(reply.activity_id, "0");
+                }
+                "GetWorkflowExecutionHistory" => {
+                    let reply = result.opt_struct::<st::GetWorkflowExecutionHistoryResponse>(0).unwrap().unwrap();
+                    assert!(reply.next_page_token.is_empty());
+                    let history = reply.history.unwrap();
+                    let expected = if call.stage.ends_with("-close") { &echo.events[10..] } else { &echo.events };
+                    verify_event_list(&history, expected);
+                    assert_eq!(history.events.last().unwrap().workflow_execution_completed_event_attributes.as_ref().unwrap().result, echo.payload);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "hosted dispatch budget"]
+async fn frontend_budget_dispatch() {
+    let direct = std::env::var("FRONTEND_BUDGET_PEER").unwrap() == "direct";
+    let root = std::path::PathBuf::from(std::env::var_os("FRONTEND_BUDGET_OUT").unwrap());
+    let count = std::env::var("FRONTEND_BUDGET_COUNT").unwrap().parse::<usize>().unwrap();
+    let concurrency = std::env::var("FRONTEND_BUDGET_CONCURRENCY").unwrap().parse().unwrap();
+    let (fixture, rows, echoes) = load(direct);
+    FIXTURE.set(fixture.clone()).ok().unwrap();
+    if !direct {
+        tokio::spawn(serve_peer(fixture.clone()));
+        await_peer().await;
+    }
+    let state = Arc::new(frontend(rows));
+    verify(Some(&state), &echoes).await;
+    let echoes = Arc::new(echoes);
+    run_dispatch(state.clone(), echoes.clone(), 1000, concurrency).await;
+    std::fs::write(root.join("ready"), "").unwrap();
+    while !root.join("go").exists() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let before = fixture.calls.load(Relaxed);
+    run_dispatch(state, echoes, count, concurrency).await;
+    let calls = fixture.calls.load(Relaxed) - before;
+    std::fs::write(root.join("result"), format!("{calls}\n")).unwrap();
+    while !root.join("stop").exists() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+async fn await_peer() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tokio::net::TcpStream::connect(("127.0.0.1", PEER_PORT)).await.is_err() {
+        assert!(Instant::now() < deadline, "peer failed to bind");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "hosted public wire oracle"]
+async fn frontend_budget_verify_socket() {
+    let (_, _, echoes) = load(false);
+    verify(None, &echoes).await;
+    let bad_poll = tk::PollForDecisionTaskRequest {
+        domain: DOMAIN.into(),
+        task_list: Some(ty::TaskList { name: "fixture".into(), ..Default::default() }),
+        identity: "x".repeat(1001),
+        binary_checksum: String::new(),
+    };
+    let call = Call::new("PollForDecisionTask", "policy".into(), &bad_poll);
+    let (error, application_error) = call.via_socket().await;
+    assert!(application_error && exception_message(&error) == "Identity length exceeds limit.");
+    let poll = Call::new("PollForDecisionTask", "stall".into(), &tk::PollForDecisionTaskRequest {
+        identity: "fixture".into(),
+        ..bad_poll
+    });
+    let addr = format!("127.0.0.1:{PRIMARY_PORT}");
+    let headers = poll.headers();
+    let short = cadence_service_core::tchannel_json_client::call_thrift(
+        &addr, "cadence-frontend", "WorkflowService::PollForDecisionTask", CALLER,
+        &headers, &poll.request, Duration::from_secs(1),
+    ).await.unwrap();
+    assert!(short.application_error);
+    let error = read_struct(&mut Reader::new(&short.body)).unwrap();
+    assert!(exception_message(&error) == "Context timeout is too short.");
+}
+
+fn exception_message(reply: &Struct) -> String {
+    match &reply.fields[0].1 {
+        Value::Struct(error) => error.opt_string(1).unwrap().unwrap(),
+        _ => panic!("missing Thrift exception"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "hosted cancellation oracle"]
+async fn frontend_budget_cancel_poll() {
+    let poll = Call::new("PollForDecisionTask", "stall".into(), &tk::PollForDecisionTaskRequest {
+        domain: DOMAIN.into(),
+        task_list: Some(ty::TaskList { name: "fixture".into(), ..Default::default() }),
+        identity: "fixture".into(),
+        binary_checksum: String::new(),
+    });
+    let task = tokio::spawn(async move { poll.via_socket().await });
+    let root = std::path::PathBuf::from(std::env::var_os("FRONTEND_BUDGET_OUT").unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !root.join("cancel").exists() {
+        assert!(Instant::now() < deadline, "pending poll was not observed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+}
+
+#[test]
+#[ignore = "hosted plan export"]
+fn frontend_budget_export_plan() {
+    let (_, _, echoes) = load(false);
+    let cases: Vec<_> = echoes.iter().map(|echo| {
+        serde_json::json!({
+            "calls": &echo.calls[..echo.calls.len() - 1],
+            "headers": echo.calls[0].headers().into_iter().skip(1).collect::<HashMap<_, _>>(),
+        })
+    }).collect();
+    std::fs::write(
+        std::env::var_os("FRONTEND_BUDGET_PLAN").unwrap(),
+        serde_json::to_vec(&cases).unwrap(),
+    ).unwrap();
 }

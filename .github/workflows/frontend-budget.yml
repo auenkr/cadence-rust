@@ -1,8 +1,5 @@
 name: Frontend CPU budget
 on:
-  push:
-    branches: [t3/frontend-cpu-budget]
-    paths: [.github/workflows/frontend-budget.yml]
   workflow_dispatch:
     inputs:
       preflight:
@@ -68,6 +65,21 @@ jobs:
           test "$status" -eq 0
           jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_frontend" and .executable != null) | .executable' "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
           sha256sum "$(cat "$RUNNER_TEMP/test-bin")" > out/frontend-binary.sha256
+      - name: Verify and measure the four fixture cells
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.preflight }}
+        run: |
+          gofmt -d evals/benchmark/frontend-budget/sdk.go > out/go-format.patch
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$RUNNER_TEMP/frontend-sdk" ../../benchmark/frontend-budget/sdk.go)
+          sha256sum "$RUNNER_TEMP/frontend-sdk" > out/sdk-fixture-binary.sha256
+          sha256sum evals/benchmark/frontend-budget/{run.py,sdk.go} > out/harness.sha256
+          status=0
+          python3 -u evals/benchmark/frontend-budget/run.py "$(cat "$RUNNER_TEMP/test-bin")" "$RUNNER_TEMP/frontend-sdk" "$PWD/out" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -80 out/runner.log
+          if (( status != 0 )); then
+            find out -mindepth 2 -name '*.log' -print -exec tail -25 {} \;
+          fi
+          test "$status" -eq 0
       - uses: actions/upload-artifact@v5
         if: always()
         with:
