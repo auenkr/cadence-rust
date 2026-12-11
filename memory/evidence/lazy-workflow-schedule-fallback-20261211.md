@@ -58,3 +58,14 @@ The workflow and lane exit codes were zero. The downloaded
 [evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787278428/artifacts/16525250195)
 matched its published SHA-256
 `09d2dd887d9fb9298657e72f79b1b0634bdd81e56749ce68d3cc40268b7cb114`.
+
+The [fresh workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48787278353)
+concluded **success** at `b285f4689955422a076825ae7b2134ef4000c98b`.
+Formatting passed, then Clippy and the workspace tests ran in the
+dedicated runner-local target. All 59 workspace test summaries
+reported 4,094 passed, zero failed and 45 ignored. The separate
+Worker SQL housekeeping test also passed. All three recorded Clippy
+and test exit codes were zero. The
+[workspace evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48787278353/artifacts/16524664667)
+matched SHA-256
+`5baedbe5a9c042bd5542de677d22634029bb2a9af29ef5d47acd878304e6cc26`.
