@@ -73,7 +73,7 @@ for name in ("cadence.db", "cadence_visibility.db"):
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
         journal = db.execute("pragma journal_mode").fetchone()[0]
         schema = db.execute("select curr_version from schema_version").fetchone()[0]
-    assert journal == "wal" and schema != "0.0", (name, journal, schema)
+    assert journal == "wal" and schema == "0.1", (name, journal, schema)
     identity = path.stat()
     print(name, identity.st_dev, identity.st_ino, journal, schema)
 PY

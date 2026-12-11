@@ -258,10 +258,10 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         memory_peak = max(memory_peak, int((cgroup / "memory.current").read_text()))
         time.sleep(0.1)
     after = extra_snapshot(selected)[container]
-    transport_after = transport_snapshot(roles["server"], cell, "after")
-    transport = verify_transport(cell, transport_before, transport_after)
     for process in samples.values():
         process.sample()
+    transport_after = transport_snapshot(roles["server"], cell, "after")
+    transport = verify_transport(cell, transport_before, transport_after)
     delta = {k: after[k] - before[k] for k in ("usage_usec", "user_usec", "system_usec", "nr_throttled")}
     assert delta["nr_throttled"] == 0, delta
     data = {
@@ -347,6 +347,27 @@ def report(out):
     (out / "report.json").write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
     print("\n‡ Counts use cgroup perf when available. Sampled thread counters are lower bounds when threads exit between samples. "
           "Runnable counts are sample averages. † Sum of per-process peaks includes Tokio blocking threads.")
+
+    if len(rows) == 4:
+        metrics = {
+            "full_workflows_per_second": "Full throughput",
+            "middle_half_workflows_per_second": "Middle-half throughput",
+            "stack_cpu_ms_per_success": "Stack CPU",
+            "stack_system_cpu_ms_per_success": "System CPU",
+            "p95_ms": "p95 latency",
+            "p99_ms": "p99 latency",
+        }
+        print("\n| Order | " + " | ".join(metrics.values()) + " |")
+        print("| --- | " + " | ".join(["---:"] * len(metrics)) + " |")
+        pairs = []
+        for first, second in zip(list(rows)[::2], list(rows)[1::2]):
+            cells = {cell.split("-", 1)[1]: cell for cell in (first, second)}
+            control, candidate = (rows[cells[arm]] for arm in ("tcp", "memory"))
+            changes = {metric: 100 * (candidate[metric] / control[metric] - 1) for metric in metrics}
+            pairs.append({"control": cells["tcp"], "candidate": cells["memory"], "percent_change": changes})
+            order = " → ".join(cell.split("-", 1)[1] for cell in (first, second))
+            print(f"| {order} | " + " | ".join(f"{change:+.2f}%" for change in changes.values()) + " |")
+        (out / "pairs.json").write_text(json.dumps(pairs, indent=2, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":
