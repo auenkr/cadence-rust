@@ -1586,3 +1586,20 @@ shorter captured frames to disjoint initialized slots. Separately,
 audit whether independent SQLite workflow files can remove History WAL
 writer serialization in the live SDK path, including every reader,
 ownership fence and recovery route. [Depth results and device data](evidence/shard-owner-depth-20261211.md)
+
+The live SQLite audit found that per-shard workflow transactions can
+keep their shard row, execution state and tasks together, but Frontend
+reads and Worker scans also need explicit routing. The history scavenger
+performs a globally ordered cross-shard scan today. The stock two-CPU
+echo spent 3.59 CPU-ms per success outside History. At fixed peer cost,
+even eliminating all History CPU implies at most about 557 echoes/s.
+The audit ended before a striped runtime or recovery benchmark. This
+bound does not measure the effect of striping. [Routing and baseline evidence](evidence/history-sqlite-striping-20261211.md)
+
+Build a capture-derived Frontend replay using the real public TChannel
+and handler path with deterministic downstream replies. The earlier
+stock profile left roughly 90% of CPU samples unassigned to an RPC
+route. This diagnostic aims to measure public ingress and handler CPU
+separately from internal calls and scheduling on the fixed SDK sequence.
+Use the result to choose a structural Frontend change, and require a
+durable SDK benchmark before claiming end-to-end speedup.
