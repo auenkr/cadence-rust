@@ -88,3 +88,18 @@ on its AMD EPYC 9V74 runner. The ten-activity pairs ran on an AMD EPYC
 [Activities artifact](https://github.com/auenkr/cadence-rust/actions/runs/48750196050/artifacts/16503562036) ·
 [Echo cells](compact-native-roots-rustls-20261211/echo.json) ·
 [Activity cells](compact-native-roots-rustls-20261211/activities.json)
+
+## Workspace and disposition
+
+Hosted formatting, uncached workspace Clippy and workspace tests
+passed at `3af48b00d78afa66e13d71c3c0c799b477f5ee17`. The Rust tree
+matches the packaged candidate. The test step reported 4,094 passed,
+zero failed, and 45 ignored. The separate Worker SQL housekeeping and
+PostgreSQL contention checks each passed one test.
+[Workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48751418494) ·
+[Logs artifact](https://github.com/auenkr/cadence-rust/actions/runs/48751418494/artifacts/16504173819)
+
+The smaller package remains an evaluation because the HTTPS client
+backend changed and the outbound HTTPS compatibility matrix remains
+unverified. Echo throughput stayed near the baseline and one echo
+pair had a substantial tail-latency regression.
