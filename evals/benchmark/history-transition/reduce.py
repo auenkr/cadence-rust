@@ -14,7 +14,15 @@ RPCS = {
     "activity_started": "record_activity_task_started",
     "activity_completed": "respond_activity_task_completed",
 }
-FALLBACK_RPC = re.compile(r"(grpc_g[12]|GrpcHistory as .*?HistoryApi|HistoryEngine)::")
+FALLBACK_RPC = re.compile(r"(?:grpc_g[12]::|GrpcHistory as .*?HistoryApi>::|HistoryEngine>::)")
+RESPONSE_NAMES = {
+    cls: "".join(part.capitalize() for part in method.split("_")) + "Response"
+    for cls, method in RPCS.items() if method
+}
+DETACHED_TASK = re.compile(r"grpc::detached(?:<|::)")
+EXECUTION_CLASS = re.compile(
+    r"SqlWorkflowStore.*?::(?:update|create|update_workflow_execution|create_workflow_execution|apply_mutation_tx|apply_snapshot_tx)(?:::|$|\s)"
+)
 PHASES = {
     "vfs_sync": r"unixSync|full_fsync|fdatasync|\bfsync\b|vfs_fsync",
     "vfs_pwrite": r"unixWrite|robust_pwrite|\bpwrite64\b|vfs_write",
@@ -27,13 +35,14 @@ PHASES = {
         r"EngineMutableState|engine_close::|mutable_state_bridge::|engine_activity::"
         r"|engine_decision::.*(?:apply|mutate|complete)|decision::handler::.*apply"
     ),
+    "mutable_state_load": r"EngineExecutionContext.*(?:load_state|load_cached_state|reload_state)",
     "history_append": r"SqlHistoryV2Store.*append_history_nodes",
-    "execution_transaction": r"SqlWorkflowStore.*(?:create|update|apply_mutation_tx|apply_snapshot_tx)",
+    "execution_transaction": EXECUTION_CLASS.pattern,
     "execution_conditions": r"SqlWorkflowStore.*(?:lock_condition|lock_shard|assert_current|current_tx)",
     "execution_current_write": r"SqlWorkflowStore.*current_write",
     "execution_row_write": r"SqlWorkflowStore.*execution_write",
-    "execution_maps": r"SqlWorkflowStore.*(?:maps|signals)",
-    "execution_tasks": r"SqlWorkflowStore.*tasks",
+    "execution_maps": r"SqlWorkflowStore.*?::(?:maps|signals)(?:::|$|\s)",
+    "execution_tasks": r"SqlWorkflowStore.*?::tasks(?:::|$|\s)",
     "sql_adapter": r"SqliteTx|rusqlite::|SqlitePool.*(?:autocommit|transaction)",
     "sqlite_vm": r"sqlite3_step|sqlite3VdbeExec|sqlite3Btree|sqlite3Pager|sqlite3Wal",
     "sqlite_prepare": r"sqlite3LockAndPrepare|sqlite3RunParser|sqlite3Prepare|sqlite3_prepare_v[23]",
@@ -77,7 +86,9 @@ def classify_rpc(frames, tagged):
         if any(f"transition_{cls}::poll" in frame for frame in frames):
             return cls
         if not tagged and method and any(
-            FALLBACK_RPC.search(frame) and f"::{method}" in frame for frame in frames
+            (FALLBACK_RPC.search(frame) and f"::{method}" in frame)
+            or (DETACHED_TASK.search(frame) and RESPONSE_NAMES[cls] in frame)
+            for frame in frames
         ):
             return "decision_completed_including_terminal" if cls == "decision_completed" else cls
     return "outside_tagged_rpc" if tagged else "unclassified_rpc"
@@ -92,8 +103,9 @@ def profile(cell, total_history_ms, completed, tagged):
         cls = classify_rpc(frames, tagged)
         # C VFS can unwind through an optimized SQLite/libc frame. A recognizable
         # VFS frame is stronger evidence than a generic kernel/scheduler leaf.
+        symbols = [frame.split(" (", 1)[0].split("+0x", 1)[0].split("::<", 1)[0] for frame in frames]
         hits = {
-            name: next((i for i, frame in enumerate(frames) if term.search(frame)), len(frames))
+            name: next((i for i, symbol in enumerate(symbols) if term.search(symbol)), len(symbols))
             for name, term in COMPILED.items()
         }
         present = [name for name, depth in hits.items() if depth < len(frames)]
