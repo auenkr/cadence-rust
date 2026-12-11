@@ -1,0 +1,490 @@
+{
+  "artifact": "https://github.com/auenkr/cadence-rust/actions/runs/48774824670/artifacts/16520815207",
+  "artifact_digest": "sha256:9f8cb7205c0242ed28f3bdd0c0f629841852aa530379f2bc4323eb8b29458088",
+  "live_executable_checks": 64,
+  "sdk_and_cli_digests": "af38d1fa5ee75b2e83f66a20433b530a17a1a935f37e5b8751b194216de465ca  out/cadence-benchmark\n549d9223523c8ff2f83b57a4d9c1af4ce705e27e102d6bd234ec79d1bad510d7  out/cadence-cli\n",
+  "filesystem": "TARGET SOURCE         FSTYPE OPTIONS\n/      /dev/nvme0n1p1 ext4   rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback\n",
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           48 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               AuthenticAMD\nModel name:                              AMD EPYC 9V74 80-Core Processor\nCPU family:                              25\nModel:                                   17\nThread(s) per core:                      2\nCore(s) per socket:                      2\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                5192.30\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves user_shstk avx512_bf16 clzero xsaveerptr rdpru arat npt nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid fsrm\nVirtualization:                          AMD-V\nHypervisor vendor:                       Microsoft\nVirtualization type:                     full\nL1d cache:                               64 KiB (2 instances)\nL1i cache:                               64 KiB (2 instances)\nL2 cache:                                2 MiB (2 instances)\nL3 cache:                                32 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode\nVulnerability Spec store bypass:         Vulnerable\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Vulnerable: No microcode\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "successful": 48000,
+  "pairs_pct": [
+    {
+      "full_rate": -1.8814044302179034,
+      "middle_half_rate": -23.970920646170523,
+      "cpu_ms": 0.47290331126144114,
+      "p95_ms": -1.1680790243497552,
+      "p99_ms": -11.728092241910105,
+      "rss_bytes": 5.330392627855174
+    },
+    {
+      "full_rate": -4.08100664966603,
+      "middle_half_rate": 7.109287635354478,
+      "cpu_ms": 3.635984680438842,
+      "p95_ms": 13.988033556738966,
+      "p99_ms": -7.615593007968668,
+      "rss_bytes": 5.213186033098194
+    },
+    {
+      "full_rate": -14.91100165929592,
+      "middle_half_rate": -27.32272334048368,
+      "cpu_ms": 3.617132964402847,
+      "p95_ms": 24.104373777757072,
+      "p99_ms": 26.292802993094444,
+      "rss_bytes": 1.927304548267994
+    },
+    {
+      "full_rate": 8.454322991572827,
+      "middle_half_rate": 31.19701952842957,
+      "cpu_ms": -8.07976340521691,
+      "p95_ms": -11.805823602616394,
+      "p99_ms": 1.5423345756652829,
+      "rss_bytes": 2.8871591094659976
+    }
+  ],
+  "median_pct": {
+    "full_rate": -2.981205539941967,
+    "middle_half_rate": -8.430816505408023,
+    "cpu_ms": 2.045018137832144,
+    "p95_ms": 6.4099772661946055,
+    "p99_ms": -3.0366292161516926,
+    "rss_bytes": 4.050172571282095
+  },
+  "fastest_candidate": {
+    "repetition": 2,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 64.89392984,
+    "full_workflows_per_second": 92.45857069826671,
+    "middle_half_workflows_per_second": 97.38556428165651,
+    "latency_ms": {
+      "p50": 1239.088835,
+      "p95": 2858.7187480000002,
+      "p99": 3672.242741
+    },
+    "cpu_s_per_1000": {
+      "frontend": 3.7708164999999996,
+      "matching": 1.7308413333333332,
+      "history": 6.714422833333334,
+      "worker": 0.03406166666666667,
+      "sdk": 1.5860808333333332
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 650,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 650,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 649,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 324,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 388530176
+  },
+  "packages": {
+    "control": {
+      "package-run.json": "{\"conclusion\":\"success\",\"headSha\":\"1ce78b5c00d24b274110abe2758ef1850697cbb4\",\"url\":\"https://github.com/auenkr/cadence-rust/actions/runs/48746950259\"}\n",
+      "package-source.txt": "1ce78b5c00d24b274110abe2758ef1850697cbb4\nb009dbdf94a1ac96600abc64ca42fbd5bac1ab2b\n441619806f35e596030bf0ad10ece4e9ed0710a5e335b4b68124c23a2aa2fb59  rust/Cargo.lock\nContainer build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind\n",
+      "package-sizes.txt": "Unique installed ELF bytes 41688336\nTool-free tar.xz bytes 12777988\nInstalled ELF budget bytes 35578183\nInstalled ELF bytes over budget 6110153 (negative means under)\n",
+      "package.sha256": "dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0  /home/runner/work/_temp/compact/cadence-server-real\nb7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11  /home/runner/work/_temp/cadence-compact-relr-linux-amd64.tar.xz\n"
+    },
+    "rust": {
+      "package-run.json": "{\"conclusion\":\"success\",\"headSha\":\"3c6045776162ff022efc0f39ff726dda101f8ab9\",\"url\":\"https://github.com/auenkr/cadence-rust/actions/runs/48774159749\"}\n",
+      "package-source.txt": "3c6045776162ff022efc0f39ff726dda101f8ab9\n24088491b954f506c3583dca7a946add1924b37e\n441619806f35e596030bf0ad10ece4e9ed0710a5e335b4b68124c23a2aa2fb59  rust/Cargo.lock\nContainer build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only,cadence-proto/shared-unary-eval, panic=unwind\n",
+      "package-sizes.txt": "Unique installed ELF bytes 40516880\nTool-free tar.xz bytes 12484920\nInstalled ELF budget bytes 35578183\nInstalled ELF bytes over budget 4938697 (negative means under)\n",
+      "package.sha256": "768cb0936e797c0f9418f60037cff4404fb59cd98792f1d60096b80c6ff14c98  /home/runner/work/_temp/compact/cadence-server-real\n7eaa290c61851c6a38973c18db5072d91f6bb553ade14782e2a8a1cbe43f9389  /home/runner/work/_temp/cadence-compact-relr-linux-amd64.tar.xz\n"
+    }
+  },
+  "cells": [
+    {
+      "repetition": 1,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 70.552462377,
+      "full_workflows_per_second": 85.04309839589655,
+      "middle_half_workflows_per_second": 100.43387911835717,
+      "latency_ms": {
+        "p50": 1486.181814,
+        "p95": 3397.1586829999997,
+        "p99": 4731.290056
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.750452166666667,
+        "matching": 1.7773908333333335,
+        "history": 6.762414333333333,
+        "worker": 0.0371745,
+        "sdk": 1.590623
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 695,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 702,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 706,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 361,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 375144448
+    },
+    {
+      "repetition": 1,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 71.905291721,
+      "full_workflows_per_second": 83.44309377508158,
+      "middle_half_workflows_per_second": 76.35895365302494,
+      "latency_ms": {
+        "p50": 1509.4246620000001,
+        "p95": 3357.477185,
+        "p99": 4176.399993999999
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.7273446666666668,
+        "matching": 1.743239,
+        "history": 6.877111833333332,
+        "worker": 0.038033166666666667,
+        "sdk": 1.5458891666666668
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 714,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 715,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 719,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 372,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 395141120
+    },
+    {
+      "repetition": 2,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 64.89392984,
+      "full_workflows_per_second": 92.45857069826671,
+      "middle_half_workflows_per_second": 97.38556428165651,
+      "latency_ms": {
+        "p50": 1239.088835,
+        "p95": 2858.7187480000002,
+        "p99": 3672.242741
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.7708164999999996,
+        "matching": 1.7308413333333332,
+        "history": 6.714422833333334,
+        "worker": 0.03406166666666667,
+        "sdk": 1.5860808333333332
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 650,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 650,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 649,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 324,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 388530176
+    },
+    {
+      "repetition": 2,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 62.245604248,
+      "full_workflows_per_second": 96.39234886522586,
+      "middle_half_workflows_per_second": 90.92168049254362,
+      "latency_ms": {
+        "p50": 1304.62098,
+        "p95": 2507.9112769999997,
+        "p99": 3974.959477
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.6453520000000004,
+        "matching": 1.6921011666666668,
+        "history": 6.449461333333333,
+        "worker": 0.0334415,
+        "sdk": 1.529689
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 621,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 623,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 623,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 325,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 369278976
+    },
+    {
+      "repetition": 3,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 55.902601794,
+      "full_workflows_per_second": 107.3295304234655,
+      "middle_half_workflows_per_second": 114.38865817779836,
+      "latency_ms": {
+        "p50": 1066.826713,
+        "p95": 2221.106613,
+        "p99": 2454.926073
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.5818163333333337,
+        "matching": 1.6581363333333332,
+        "history": 6.2243295,
+        "worker": 0.029572333333333332,
+        "sdk": 1.511393
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 559,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 559,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 560,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 290,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 383819776
+    },
+    {
+      "repetition": 3,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 65.698977405,
+      "full_workflows_per_second": 91.32562236110805,
+      "middle_half_workflows_per_second": 83.13456157098696,
+      "latency_ms": {
+        "p50": 1344.347927,
+        "p95": 2756.490453,
+        "p99": 3100.394949
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.679768166666667,
+        "matching": 1.689651166666667,
+        "history": 6.50603,
+        "worker": 0.034153166666666665,
+        "sdk": 1.5315306666666668
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 656,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 656,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 657,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 342,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 391217152
+    },
+    {
+      "repetition": 4,
+      "database": "sqlite",
+      "arm": "rust",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 66.320417313,
+      "full_workflows_per_second": 90.4698770468064,
+      "middle_half_workflows_per_second": 98.59086058723511,
+      "latency_ms": {
+        "p50": 1417.409396,
+        "p95": 2908.973745,
+        "p99": 4812.924496
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.657636833333333,
+        "matching": 1.6793335,
+        "history": 6.514477,
+        "worker": 0.03317666666666666,
+        "sdk": 1.5099698333333333
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 660,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 660,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 664,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 338,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 387100672
+    },
+    {
+      "repetition": 4,
+      "database": "sqlite",
+      "arm": "control",
+      "concurrency": 128,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "elapsed_seconds": 71.927359602,
+      "full_workflows_per_second": 83.41749277604742,
+      "middle_half_workflows_per_second": 75.1471801277247,
+      "latency_ms": {
+        "p50": 1448.81153,
+        "p95": 3298.373956,
+        "p99": 4739.8206040000005
+      },
+      "cpu_s_per_1000": {
+        "frontend": 3.9512581666666664,
+        "matching": 1.916215166666667,
+        "history": 7.021204666666667,
+        "worker": 0.04060116666666667,
+        "sdk": 1.7053493333333332
+      },
+      "cpu_quota_counters": {
+        "frontend": {
+          "nr_periods": 720,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "matching": {
+          "nr_periods": 719,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "history": {
+          "nr_periods": 720,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        },
+        "worker": {
+          "nr_periods": 406,
+          "nr_throttled": 0,
+          "throttled_usec": 0
+        }
+      },
+      "peak_total_sampled_cgroup_memory_bytes": 376238080
+    }
+  ]
+}

@@ -82,3 +82,38 @@ database inodes were preserved, and all 20 follow-up echoes completed.
 The initial and restarted role executable hashes matched the sealed
 ELF.
 [Feature logs](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16518460449) · [Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48774159749/artifacts/16518078636)
+
+## Durable SDK crossover
+
+Run [48774824670](https://github.com/auenkr/cadence-rust/actions/runs/48774824670)
+concluded **success** at `d02e6fabd99949515d2a7d214c9c674111afbd83`,
+Rust tree `24088491b954f506c3583dca7a946add1924b37e`. The four jobs
+completed 120,000 timed workflows with zero errors and verified all
+256 live role executable digests. The signed measurement unit below
+is the median paired percentage change for inline relative to the
+named control. Each column includes four pairs.
+
+| Metric | Stock echo | Stock ten activities | Boxed echo | Boxed ten activities |
+| --- | ---: | ---: | ---: | ---: |
+| Full throughput | −2.98% | +7.60% | +0.99% | −1.00% |
+| Middle-half throughput | −8.43% | +16.02% | +2.18% | +11.87% |
+| Server CPU per completion | +2.05% | +0.01% | +0.26% | −2.29% |
+| p99 | −3.04% | −6.43% | +8.41% | +1.25% |
+| Sampled peak stack memory | +4.05% | +4.75% | +2.41% | +6.09% |
+
+The fastest inline cell reached 175.96 echoes/s and used 9.43
+server CPU-ms per completion. That was the boxed crossover on an AMD
+EPYC 9V45 runner. The fastest inline cell in the stock crossover on
+an EPYC 9V74 reached 92.46/s. The difference between runners is larger
+than any of the matched echo changes.
+
+The saved package bytes relative to boxed are small. Inline messages
+did not resolve the tail tradeoff. Echo p99 rose in three boxed
+pairs, and sampled peak memory rose at the median in every comparison.
+The deployment remains the qualified compact SQLite package. The inline
+implementation stays on the evaluation branch. The 3,899 durable
+echoes/s target remains open.
+
+Each reduced result preserves the per-cell measurements, exact runner
+and package identities, paired deltas and verified raw ZIP SHA-256.
+[Stock echo](compact-inline-unary-20261211/stock-echo.json) · [Stock ten activities](compact-inline-unary-20261211/stock-activities.json) · [Boxed echo](compact-inline-unary-20261211/boxed-echo.json) · [Boxed ten activities](compact-inline-unary-20261211/boxed-activities.json)
