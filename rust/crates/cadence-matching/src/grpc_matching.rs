@@ -4142,6 +4142,10 @@ async fn serve_with_listener_tls_inner(
     tls: Option<tonic::transport::ServerTlsConfig>,
     no_identity: Option<std::sync::Arc<rustls::ServerConfig>>,
 ) -> anyhow::Result<()> {
+    let memory = cadence_service_core::memory_grpc::incoming(
+        listener.local_addr()?,
+        tls.is_some() || no_identity.is_some(),
+    )?;
     let limit = matching.frontend.state.grpc_max_message_size;
     // Go runs a per-bucket liveness timer; a shared ticker unloads idle
     // semaphore buckets so a quiet host does not keep them forever.
@@ -4161,22 +4165,22 @@ async fn serve_with_listener_tls_inner(
         .with_service_name("uber.cadence.api.v1.MetaAPI")
         .build_v1()?;
     let native = matching.native_service().cloned();
-    let server = crate::grpc_tls::server_builder(tls)?
-        .layer(tower::layer::layer_fn(CallerTypeScope))
-        .add_service(reflection)
+    let mut server =
+        crate::grpc_tls::server_builder(tls)?.layer(tower::layer::layer_fn(CallerTypeScope));
+    let routes = tonic::service::Routes::new(reflection)
         .add_service(
             p::meta_api_server::MetaApiServer::new(matching.clone())
                 .max_decoding_message_size(limit),
         );
-    let server = if let Some(native) = native {
-        server.add_service(crate::matching_native_status::RawStatusService::new(
+    let routes = if let Some(native) = native {
+        routes.add_service(crate::matching_native_status::RawStatusService::new(
             cadence_proto::native_service::matching_api_server::MatchingApiServer::new(
                 crate::matching_transport_native::SharedNativeMatching(native),
             )
             .max_decoding_message_size(limit),
         ))
     } else {
-        server.add_service(
+        routes.add_service(
             m::matching_api_server::MatchingApiServer::new(matching)
                 .max_decoding_message_size(limit),
         )
@@ -4184,7 +4188,7 @@ async fn serve_with_listener_tls_inner(
     if let Some(config) = no_identity {
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         let incoming = no_identity_tls_incoming(listener, acceptor);
-        server.serve_with_incoming(incoming).await?;
+        server.add_routes(routes).serve_with_incoming(incoming).await?;
     } else {
         use tokio_stream::StreamExt as _;
         let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener).map(|s| {
@@ -4192,7 +4196,13 @@ async fn serve_with_listener_tls_inner(
                 let _ = sock.set_nodelay(true);
             })
         });
-        server.serve_with_incoming(incoming).await?;
+        if let Some(memory) = memory {
+            let local = server.add_routes(routes.clone()).serve_with_incoming(memory);
+            let tcp = server.add_routes(routes).serve_with_incoming(incoming);
+            tokio::try_join!(tcp, local)?;
+            return Ok(());
+        }
+        server.add_routes(routes).serve_with_incoming(incoming).await?;
     }
     Ok(())
 }
@@ -4224,6 +4234,7 @@ where
     }
 
     fn call(&mut self, request: axum::http::Request<B>) -> Self::Future {
+        cadence_service_core::memory_grpc::record_request(request.extensions());
         let caller_type = request
             .headers()
             .get(cadence_persistence::caller_type::CALLER_TYPE_HEADER)

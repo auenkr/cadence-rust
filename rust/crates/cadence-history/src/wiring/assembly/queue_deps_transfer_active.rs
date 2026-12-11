@@ -774,9 +774,10 @@ impl TransferActiveDepsImpl {
                 owner.address
             ))));
         }
-        let channel = cadence_service_core::grpc_tls::endpoint_channel(
+        let channel = cadence_service_core::grpc_tls::local_peer_channel(
             &owner.grpc_address,
             crate::client_tls::history_client_tls().as_ref(),
+            "history",
         )
         .map_err(|e| ForwardError::Task(TaskError::InternalService(e.to_string())))?;
         Ok(cadence_proto::history::history_api_client::HistoryApiClient::new(channel))

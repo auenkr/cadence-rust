@@ -215,6 +215,24 @@ pub fn endpoint_channel(
     address: &str,
     tls: Option<&ClientTls>,
 ) -> Result<Channel, tonic::transport::Error> {
+    endpoint_channel_for_peer(address, tls, None)
+}
+
+/// Dial an already-resolved internal owner. Only the explicitly provisioned
+/// plaintext peers in the same supervisor can use a memory stream.
+pub fn local_peer_channel(
+    address: &str,
+    tls: Option<&ClientTls>,
+    source: &'static str,
+) -> Result<Channel, tonic::transport::Error> {
+    endpoint_channel_for_peer(address, tls, Some(source))
+}
+
+fn endpoint_channel_for_peer(
+    address: &str,
+    tls: Option<&ClientTls>,
+    source: Option<&'static str>,
+) -> Result<Channel, tonic::transport::Error> {
     let uri = if address.contains("://") {
         address.to_owned()
     } else {
@@ -222,7 +240,7 @@ pub fn endpoint_channel(
     };
     let endpoint = Endpoint::from_shared(uri)?;
     Ok(match tls {
-        None => endpoint.connect_lazy(),
+        None => plaintext_channel(endpoint, source),
         Some(tls) => {
             let tls = tls.clone();
             endpoint.connect_with_connector_lazy(tower::service_fn(move |uri| {
@@ -231,6 +249,16 @@ pub fn endpoint_channel(
             }))
         }
     })
+}
+
+/// Keep the Endpoint's origin, connection settings and lazy channel behavior.
+pub fn plaintext_channel(endpoint: Endpoint, source: Option<&'static str>) -> Channel {
+    if let Some(source) = source {
+        if let Some(connector) = crate::memory_grpc::connector(&endpoint, source) {
+            return connector;
+        }
+    }
+    endpoint.connect_lazy()
 }
 
 /// Build the tonic server, applying TLS when configured.

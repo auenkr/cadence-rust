@@ -1,3 +1,6 @@
+#[cfg(feature = "runtime-scheduling-probe")]
+mod scheduling_probe;
+
 #[cfg(all(feature = "heap-profile", not(feature = "system-allocator")))]
 mod heap_profile;
 
@@ -58,10 +61,19 @@ fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(run(arena_cap_applied))
+    #[cfg(feature = "runtime-scheduling-probe")]
+    let probe = scheduling_probe::Probe::from_env()?;
+    runtime.block_on(async {
+        configure_process(arena_cap_applied);
+        #[cfg(feature = "runtime-scheduling-probe")]
+        if let Some(probe) = &probe {
+            return probe.run().await;
+        }
+        run().await
+    })
 }
 
-async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
+fn configure_process(_arena_cap_applied: bool) {
     #[cfg(all(feature = "heap-profile", not(feature = "system-allocator")))]
     heap_profile::start();
     #[cfg(feature = "system-heap-profile")]
@@ -97,7 +109,9 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
         }
         system_allocator::start_periodic_trim();
     }
+}
 
+async fn run() -> anyhow::Result<()> {
     cadence_matching::launcher::run_frontend_with_hook(
         "cadence-server",
         None,

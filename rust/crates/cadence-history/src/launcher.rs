@@ -293,7 +293,7 @@ fn matching_resolver(
         if let Some(c) = cache.map.get(&host.grpc_address) {
             return Ok(c.clone());
         }
-        let c = cadence_service_core::grpc_tls::endpoint_channel(&host.grpc_address, tls.as_ref())
+        let c = cadence_service_core::grpc_tls::local_peer_channel(&host.grpc_address, tls.as_ref(), "history")
             .map_err(|e| e.to_string())?;
         cache.map.insert(host.grpc_address.clone(), c.clone());
         Ok(c)
@@ -310,8 +310,36 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
     if !matches!(Cli::parse_as(bin_name).command, Command::Start { .. }) {
         return cadence_matching::launcher::run(bin_name, Some(&[ServiceName::History])).await;
     }
+    run_start(Cli::parse_as(bin_name), None).await
+}
+
+pub struct ColocatedHistory {
+    pub ready: tokio::sync::oneshot::Sender<()>,
+    pub stop: tokio::sync::watch::Receiver<bool>,
+}
+
+pub async fn run_colocated(cli: Cli, signals: ColocatedHistory) -> anyhow::Result<()> {
+    run_start(cli, Some(signals)).await
+}
+
+async fn colocated_stop(
+    stop: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> anyhow::Result<()> {
+    match stop {
+        Some(stop) => {
+            let _ = stop.wait_for(|stopped| *stopped).await;
+            Ok(())
+        }
+        None => shutdown_signal().await,
+    }
+}
+
+async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Result<()> {
     cadence_service_core::grpc_tls::install_tls_crypto_provider();
-    let cli = Cli::parse_as(bin_name);
+    let (ready, mut stop) = match colocated {
+        Some(signals) => (Some(signals.ready), Some(signals.stop)),
+        None => (None, None),
+    };
     let Command::Start {
         services,
         history_grpc_port,
@@ -383,6 +411,21 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
         grpc_addr.port(),
     )?);
 
+    if ready.is_some() {
+        // Start the History seed before the other roles. OpenFeature owns a
+        // process-global provider, so these launchers cannot start it twice.
+        anyhow::ensure!(
+            cfg.ringpop.bootstrap_hosts.as_slice() == [provider.local_identity()],
+            "co-located History requires its advertised TChannel address as the only bootstrap host"
+        );
+        anyhow::ensure!(
+            !matches!(
+                cfg.dynamic_config_provider()?,
+                DynamicConfigProvider::OpenFeature(_)
+            ),
+            "co-located History cannot share the OpenFeature provider"
+        );
+    }
     let (client, _openfeature_guard) = dynamic_client_with_guard(&cfg, &root).await?;
     let collection = Collection::new(client.clone());
     let service_config = Arc::new(Config::new(
@@ -456,7 +499,7 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
 
     let start_result = tokio::select! {
         r = provider.start() => r.map_err(|e| anyhow::anyhow!("starting History Ringpop membership: {e}")),
-        s = shutdown_signal() => { s?; Err(anyhow::anyhow!("shutdown requested during History Ringpop bootstrap")) }
+        s = colocated_stop(&mut stop) => { s?; Err(anyhow::anyhow!("shutdown requested during History Ringpop bootstrap")) }
     };
     if let Err(e) = start_result {
         service.stop().await;
@@ -514,8 +557,11 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
         })
     };
 
+    if let Some(ready) = ready {
+        let _ = ready.send(());
+    }
     tokio::select! {
-        r = shutdown_signal() => r?,
+        r = colocated_stop(&mut stop) => r?,
         _ = service.wait_stopped() => {}
     }
     tracing::info!("History shutdown: stopping service");

@@ -1,0 +1,141 @@
+name: Same-process gRPC memory transport experiment
+on:
+  workflow_dispatch:
+    inputs:
+      shape:
+        description: Smoke the live transport links or run the release benchmark
+        type: choice
+        options: [smoke, release]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-transport-${{ github.ref }}-${{ inputs.shape }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      RUSTFLAGS: -C force-frame-pointers=yes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Collect hosted formatting and build one executable set
+        env:
+          PROFILE: ${{ inputs.shape == 'smoke' && 'dev' || 'release' }}
+        run: |
+          mkdir -p out
+          binaries="$RUNNER_TEMP/memory-transport-bin"
+          mkdir "$binaries"
+          git rev-parse HEAD > out/head.txt
+          git -C go rev-parse HEAD > out/go-head.txt
+          rustc -vV > out/rustc.txt
+          echo "$PROFILE" > out/profile.txt
+          status=0
+          cargo fmt --manifest-path rust/Cargo.toml --all || status=$?
+          echo "$status" > out/fmt.exit
+          git diff -- rust/ > out/fmt.patch
+          git restore -- rust/
+          test "$status" = 0
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/memory-transport-target"
+          test ! -e "$CARGO_TARGET_DIR"
+          cargo_output=$PROFILE
+          if [[ "$PROFILE" == dev ]]; then cargo_output=debug; fi
+          for package in cadence-server cadence-worker; do
+            features=()
+            if [ "$package" = cadence-server ]; then features=(--features jemalloc-default,runtime-scheduling-probe); fi
+            status=0
+            cargo build --locked --manifest-path rust/Cargo.toml --profile "$PROFILE" -p "$package" "${features[@]}" > "out/$package.log" 2>&1 || status=$?
+            echo "$status" > "out/$package.exit"
+            tail -50 "out/$package.log"
+            test "$status" = 0
+            cp "$CARGO_TARGET_DIR/$cargo_output/$package" "$binaries/"
+          done
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$binaries/cadence-server"
+          (cd "$binaries" && sha256sum cadence-server cadence-worker) > out/rust-binaries.sha256
+      - name: Build the pinned Go schema tool, CLI and SDK driver
+        run: |
+          binaries="$RUNNER_TEMP/memory-transport-bin"
+          (cd go && go build -trimpath -p 2 -o "$binaries/cadence-sql-tool" ./cmd/tools/sql)
+          (cd go && go build -trimpath -p 2 -o "$binaries/cadence-cli" ./cmd/tools/cli)
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$binaries/sdk" ./benchmark)
+          (cd "$binaries" && sha256sum cadence-sql-tool cadence-cli sdk) > out/go-binaries.sha256
+      - name: Run live smoke
+        if: inputs.shape == 'smoke'
+        run: |
+          bash evals/benchmark/paired/memory-transport-ci.sh smoke
+      - name: Pack stripped release binaries for same-host pairs
+        if: inputs.shape == 'release'
+        run: |
+          binaries="$RUNNER_TEMP/memory-transport-bin"
+          strip --strip-debug "$binaries/"cadence-{server,worker}
+          (cd "$binaries" && sha256sum cadence-server cadence-worker) > out/rust-binaries.sha256
+          tar -cf - -C "$RUNNER_TEMP" memory-transport-bin -C "$GITHUB_WORKSPACE" out | zstd -T2 -3 -o memory-transport.tar.zst
+          sha256sum memory-transport.tar.zst > memory-transport.tar.zst.sha256
+      - uses: actions/upload-artifact@v5
+        if: inputs.shape == 'release'
+        with:
+          name: memory-transport-binaries
+          path: memory-transport.tar.zst*
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: memory-transport-build-evidence
+          path: out/
+          retention-days: 3
+
+  paired:
+    needs: build
+    if: github.repository == 'auenkr/cadence-rust' && inputs.shape == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [echo, activities]
+        reverse: [false, true]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        with:
+          name: memory-transport-binaries
+      - name: Verify release provenance and run alternating cells
+        env:
+          WORKLOAD: ${{ matrix.workload }}
+          REVERSE: ${{ matrix.reverse }}
+        run: |
+          sha256sum -c memory-transport.tar.zst.sha256
+          tar --zstd -xf memory-transport.tar.zst -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/out" .
+          test "$(cat out/head.txt)" = "$GITHUB_SHA"
+          (cd "$RUNNER_TEMP/memory-transport-bin" && sha256sum -c "$GITHUB_WORKSPACE/out/rust-binaries.sha256" && sha256sum -c "$GITHUB_WORKSPACE/out/go-binaries.sha256")
+          cp memory-transport.tar.zst.sha256 out/
+          bash evals/benchmark/paired/memory-transport-ci.sh "$WORKLOAD"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: memory-transport-${{ matrix.workload }}-${{ matrix.reverse }}
+          path: out/
+          retention-days: 3

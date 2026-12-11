@@ -13,6 +13,7 @@ pub mod frontend_remote_grpc;
 #[allow(clippy::result_large_err)]
 pub mod grpc_shard;
 pub mod grpc_tls;
+pub mod memory_grpc;
 pub mod handlers;
 pub mod header_forwarding;
 pub mod matching_metrics;

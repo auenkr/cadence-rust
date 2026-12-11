@@ -650,11 +650,13 @@ pub async fn serve(
     mut stop: watch::Receiver<bool>,
     tls: Option<tonic::transport::ServerTlsConfig>,
     custom_tls: Option<std::sync::Arc<rustls::ServerConfig>>,
+    memory: Option<cadence_service_core::memory_grpc::Incoming>,
 ) {
     let max = state.max_message_size;
     let svc = HistoryApiServer::new(GrpcHistory { state })
         .max_decoding_message_size(max)
         .max_encoding_message_size(max);
+    let mut memory_stop = stop.clone();
     let shutdown = async move {
         let _ = stop.wait_for(|v| *v).await;
     };
@@ -665,13 +667,18 @@ pub async fn serve(
             return;
         }
     };
-    let server = builder;
-    let router = server
-        .layer(tower::layer::layer_fn(
-            cadence_matching::grpc_matching::CallerTypeScope,
-        ))
-        .add_service(svc);
-    let result = if let Some(config) = custom_tls {
+    let mut server = builder.layer(tower::layer::layer_fn(
+        cadence_matching::grpc_matching::CallerTypeScope,
+    ));
+    let local = memory.map(|memory| {
+        server
+            .add_service(svc.clone())
+            .serve_with_incoming_shutdown(memory, async move {
+                let _ = memory_stop.wait_for(|v| *v).await;
+            })
+    });
+    let router = server.add_service(svc);
+    let tcp = async { if let Some(config) = custom_tls {
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         let incoming =
             cadence_matching::grpc_matching::no_identity_tls_incoming(listener, acceptor);
@@ -688,7 +695,14 @@ pub async fn serve(
         router
             .serve_with_incoming_shutdown(incoming, shutdown)
             .await
-    };
+    } };
+    let result = tokio::try_join!(tcp, async {
+        match local {
+            Some(local) => local.await,
+            None => Ok(()),
+        }
+    })
+    .map(|_| ());
     if let Err(e) = result {
         tracing::error!("history gRPC server stopped: {e}");
     }
