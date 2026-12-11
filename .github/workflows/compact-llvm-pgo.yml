@@ -1,0 +1,51 @@
+name: Compact SQLite LLVM PGO
+
+on:
+  push:
+    branches: [t3/evaluate-llvm-pgo]
+    paths:
+      - .github/workflows/compact-llvm-pgo.yml
+      - evals/benchmark/compact-pgo/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-llvm-pgo-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPACT_SOURCE: cbfaef1cf53faf18afbe0e02f02fd96ea7f29921
+  RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
+  TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+  ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+jobs:
+  build:
+    if: github.repository == 'auenkr/cadence-rust'
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [control, train]
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - name: Build and seal compact ELF
+        env:
+          LANE: ${{ matrix.lane }}
+        run: evals/benchmark/compact-pgo/build.sh "$LANE" "$GITHUB_WORKSPACE/compact-source" "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: package-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/package/*
+            !${{ runner.temp }}/package/elf/
+          retention-days: 3
