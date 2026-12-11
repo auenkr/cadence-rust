@@ -349,10 +349,10 @@ impl HistoryEnv {
             None => (shard_rows, executions),
         };
         #[cfg(feature = "workflow-replay-eval")]
-        let (shard_rows, executions) = if std::env::var("CADENCE_HISTORY_VOLATILE_EXECUTION_EVAL")
-            .as_deref()
-            == Ok("1")
-        {
+        let use_volatile_execution =
+            std::env::var("CADENCE_HISTORY_VOLATILE_EXECUTION_EVAL").as_deref() == Ok("1");
+        #[cfg(feature = "workflow-replay-eval")]
+        let (shard_rows, executions) = if use_volatile_execution {
             anyhow::ensure!(
                 config.number_of_shards == 1
                     && stores
