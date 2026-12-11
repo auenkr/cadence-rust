@@ -11,7 +11,10 @@ per-RPC work across roles alongside improvements to durability.
 A prior cross-cluster Frontend experiment shared the unary transport
 across 45 forwarded methods and removed 503,808 installed bytes. This
 branch tests a wider seam at generated client entry points, including
-the native Matching clients used in the live SDK path.
+the native Matching clients used in the live SDK path. The pinned IDLs
+have 174 unary methods across the selected standard generated clients.
+The native Matching service adds 15 generated unary methods. The shard
+distributor streaming method retains its original transport.
 [Earlier Frontend experiment](https://github.com/auenkr/cadence-rust/blob/afdd85cdd/memory/evidence/frontend-grpc-compact-size-20261210/README.md)
 
 The opt-in proto feature leaves generated service readiness, IDL paths,
@@ -39,3 +42,33 @@ differential for reply metadata, a receive-message limit and status details.
 The native Matching transport integration and the raw wire cases against the
 pinned Go oracle also passed.
 [Feature test logs](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16512088410)
+
+The paired benchmark checks the executable in each running container
+before and after the timed workload. Its source, package, and SDK
+identities are written into the artifact alongside the raw results.
+[Paired SDK run](https://github.com/auenkr/cadence-rust/actions/runs/48766822569)
+
+## Package size
+
+| Metric | Sealed rustls control | Shared unary | Saved |
+| --- | ---: | ---: | ---: |
+| Installed ELF | 41,688,336 bytes | 40,539,664 bytes | 1,148,672 bytes (2.76%) |
+| Server archive | 12,777,988 bytes | 12,491,816 bytes | 286,172 bytes (2.24%) |
+
+The candidate static PIE retains packed relocations and unwind metadata.
+Of the reduction, 934,976 bytes are in `.text` and 193,236 bytes are
+in unwind and exception tables.
+The installed ELF SHA-256 is
+`5adb38eed9f3e9b325c7af6083a33a0da9ca9ab971eee2d2045663999f460679`.
+The server archive SHA-256 is
+`01095b4035864a7c5eacb46f2fdbc7ef729f5c8f57ba5512709cd7000a8c2651`.
+[Package build evidence](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16515770509) · [Sealed package](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16515355775)
+
+The native package gate verified loaded executables, killed all four roles,
+reopened the same SQLite workflow and visibility files, and observed the
+original SDK signal-counter advance from one to two completed decisions.
+It also passed the 20 new SDK echoes. Fresh default-feature workspace
+formatting, Clippy, and 4,094 tests passed at
+`ad5a916829944102a7e1762eb8933aad453a16f7`, with zero failures and 45
+ignored. That commit has the same Rust tree as the packaged candidate.
+[Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48766150822/artifacts/16514328196) · [Fresh workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48765633418)
