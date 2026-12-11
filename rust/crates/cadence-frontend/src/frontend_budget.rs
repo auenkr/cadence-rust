@@ -19,6 +19,7 @@ use cadence_thrift::{
     value::{read_struct, write_struct, Struct, ToThrift, Value},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
 
 const DOMAIN: &str = "frontend-budget";
@@ -463,6 +464,22 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
             "PollMutableState",
             history
         );
+        response!(
+            stage("empty"),
+            "PollForDecisionTask",
+            m::PollForDecisionTaskResponse::default()
+        );
+        response!(
+            stage("hint"),
+            "PollForDecisionTask",
+            m::PollForDecisionTaskResponse {
+                auto_config_hint: Some(cv::auto_config_hint_out(ty::AutoConfigHint {
+                    enable_auto_config: true,
+                    poller_wait_time_in_ms: 37,
+                })),
+                ..Default::default()
+            }
+        );
         for (name, scheduled, started, previous) in
             [("first", 2, 3, None), ("second", 8, 9, Some(3))]
         {
@@ -509,6 +526,28 @@ fn load(direct: bool) -> (Arc<Fixture>, CapturedStore, Vec<Echo>) {
             "RespondDecisionTaskCompleted",
             h::RespondDecisionTaskCompletedResponse {
                 activities_to_dispatch_locally: dispatched,
+                ..Default::default()
+            }
+        );
+        response!(
+            stage("returned"),
+            "RespondDecisionTaskCompleted",
+            h::RespondDecisionTaskCompletedResponse {
+                started_response: Some(h::RecordDecisionTaskStartedResponse {
+                    workflow_type: Some(workflow_type.clone()),
+                    previous_started_event_id: Some(3),
+                    scheduled_event_id: 8,
+                    started_event_id: 9,
+                    next_event_id: 10,
+                    attempt: 2,
+                    sticky_execution_enabled: true,
+                    workflow_execution_task_list: Some(cv::task_list_out(list.clone())),
+                    event_store_version: 2,
+                    branch_token: branch.clone(),
+                    scheduled_time: Some(timestamp(7)),
+                    started_time: Some(timestamp(8)),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }
         );
@@ -759,6 +798,18 @@ fn frontend(store: CapturedStore) -> AppState {
             }],
         );
     }
+    state.admin.dynamic_config.lock().unwrap().update(
+        false,
+        "frontend.decisionResultCountLimit",
+        vec![cadence_api::admin::DynamicConfigValue {
+            value: Some(ty::DataBlob {
+                data: b"1".to_vec(),
+                encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+                ..Default::default()
+            }),
+            filters: Vec::new(),
+        }],
+    );
     state.workflow_api = Some(
         crate::workflow_backend::build_workflow_api(
             cadence_matching::launcher::FrontendHookContext {
@@ -850,7 +901,20 @@ fn verify_event_list(history: &st::History, events: &[serde_json::Value]) {
     }
 }
 
-async fn verify(state: Option<&AppState>, echoes: &[Echo]) {
+type WireCases = Vec<(String, bool, String)>;
+
+fn record_wire(cases: &mut WireCases, label: &str, reply: &Struct, error: bool) {
+    let mut writer = Writer::new();
+    write_struct(&mut writer, reply);
+    cases.push((
+        label.to_owned(),
+        error,
+        format!("{:x}", Sha256::digest(writer.into_bytes())),
+    ));
+}
+
+async fn verify(state: Option<&AppState>, echoes: &[Echo]) -> WireCases {
+    let mut cases = WireCases::new();
     for echo in echoes {
         for call in &echo.calls {
             let (result, error) = if let Some(state) = state {
@@ -860,6 +924,7 @@ async fn verify(state: Option<&AppState>, echoes: &[Echo]) {
                 call.via_socket().await
             };
             assert!(!error, "{} {} {result:?}", call.method, call.stage);
+            record_wire(&mut cases, &call.stage, &result, error);
             match call.method {
                 "PollForDecisionTask" => {
                     let reply = result
@@ -924,6 +989,7 @@ async fn verify(state: Option<&AppState>, echoes: &[Echo]) {
             }
         }
     }
+    cases
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -977,7 +1043,7 @@ async fn await_peer() {
 #[ignore = "hosted public wire oracle"]
 async fn frontend_budget_verify_socket() {
     let (_, _, echoes) = load(false);
-    verify(None, &echoes).await;
+    let mut cases = verify(None, &echoes).await;
     let bad_poll = tk::PollForDecisionTaskRequest {
         domain: DOMAIN.into(),
         task_list: Some(ty::TaskList {
@@ -990,6 +1056,7 @@ async fn frontend_budget_verify_socket() {
     let call = Call::new("PollForDecisionTask", "policy".into(), &bad_poll);
     let (error, application_error) = call.via_socket().await;
     assert!(application_error && exception_message(&error) == "Identity length exceeds limit.");
+    record_wire(&mut cases, "poll-identity", &error, application_error);
     let poll = Call::new(
         "PollForDecisionTask",
         "stall".into(),
@@ -1014,6 +1081,102 @@ async fn frontend_budget_verify_socket() {
     assert!(short.application_error);
     let error = read_struct(&mut Reader::new(&short.body)).unwrap();
     assert!(exception_message(&error) == "Context timeout is too short.");
+    record_wire(&mut cases, "poll-deadline", &error, short.application_error);
+
+    let echo = &echoes[0];
+    let decode = |call: &Call| {
+        read_struct(&mut Reader::new(&call.request)).unwrap()
+    };
+    let find = |stage: &str| echo.calls.iter().find(|call| call.stage == stage).unwrap();
+    let poll = decode(find("local-first"))
+        .opt_struct::<tk::PollForDecisionTaskRequest>(1)
+        .unwrap()
+        .unwrap();
+    for (stage, with_hint) in [("local-empty", false), ("local-hint", true)] {
+        let (wire, error) = Call::new("PollForDecisionTask", stage.into(), &poll)
+            .via_socket()
+            .await;
+        assert!(!error);
+        let task = wire.opt_struct::<tk::PollForDecisionTaskResponse>(0).unwrap().unwrap();
+        assert!(task.workflow_execution.is_none());
+        assert_eq!(task.auto_config_hint.map(|hint| hint.poller_wait_time_in_ms), with_hint.then_some(37));
+        record_wire(&mut cases, stage, &wire, error);
+    }
+
+    let mut completion = decode(find("local-schedule"))
+        .opt_struct::<tk::RespondDecisionTaskCompletedRequest>(1)
+        .unwrap()
+        .unwrap();
+    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "local-returned".into(), &completion)
+        .via_socket()
+        .await;
+    assert!(!error);
+    let task = wire
+        .opt_struct::<tk::RespondDecisionTaskCompletedResponse>(0)
+        .unwrap()
+        .unwrap()
+        .decision_task
+        .unwrap();
+    assert_eq!(task.attempt, 2);
+    verify_event_list(&task.history.unwrap(), &echo.events[3..9]);
+    record_wire(&mut cases, "returned-decision", &wire, error);
+
+    completion.identity = "x".repeat(1001);
+    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "policy".into(), &completion)
+        .via_socket()
+        .await;
+    assert!(error && exception_message(&wire) == "Identity length exceeds limit.");
+    record_wire(&mut cases, "completion-identity", &wire, error);
+    completion.identity = "fixture".into();
+    completion.decisions.push(completion.decisions[0].clone());
+    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "policy".into(), &completion)
+        .via_socket()
+        .await;
+    assert!(error && exception_message(&wire) == "Decision result count exceeds limit.");
+    record_wire(&mut cases, "completion-decision-limit", &wire, error);
+    completion.identity = "x".repeat(1001);
+    completion.task_token = b"invalid-task-token".to_vec();
+    let (wire, error) = Call::new("RespondDecisionTaskCompleted", "policy".into(), &completion)
+        .via_socket()
+        .await;
+    assert!(error && exception_message(&wire) != "Identity length exceeds limit.");
+    record_wire(&mut cases, "completion-token-before-identity", &wire, error);
+
+    let mut history = decode(find("local-history"))
+        .opt_struct::<st::GetWorkflowExecutionHistoryRequest>(1)
+        .unwrap()
+        .unwrap();
+    history.maximum_page_size = 1;
+    let mut seen = Vec::new();
+    for page in 0..echo.events.len() {
+        let (wire, error) = Call::new("GetWorkflowExecutionHistory", "local-history".into(), &history)
+            .via_socket()
+            .await;
+        assert!(!error);
+        record_wire(&mut cases, &format!("history-page-{page}"), &wire, error);
+        let response = wire.opt_struct::<st::GetWorkflowExecutionHistoryResponse>(0).unwrap().unwrap();
+        seen.extend(response.history.unwrap().events);
+        history.next_page_token = response.next_page_token;
+        if history.next_page_token.is_empty() {
+            break;
+        }
+        let token = crate::handler_workflow_history::deserialize_history_token(&history.next_page_token).unwrap();
+        let run_id = &history.execution.as_ref().unwrap().run_id;
+        assert_eq!(&token.run_id, run_id);
+        assert_eq!(token.branch_token.unwrap(), cadence_persistence::history_branch::new_token(run_id, run_id));
+        assert!(token.version_history_item.is_some());
+    }
+    assert!(history.next_page_token.is_empty());
+    verify_event_list(&st::History { events: seen }, &echo.events);
+    history.next_page_token = b"invalid-page-token".to_vec();
+    let (wire, error) = Call::new("GetWorkflowExecutionHistory", "policy".into(), &history)
+        .via_socket()
+        .await;
+    assert!(error && exception_message(&wire) == "Invalid NextPageToken.");
+    record_wire(&mut cases, "history-invalid-token", &wire, error);
+
+    let path = std::env::var_os("FRONTEND_BUDGET_WIRE").unwrap();
+    std::fs::write(path, serde_json::to_vec_pretty(&cases).unwrap()).unwrap();
 }
 
 fn exception_message(reply: &Struct) -> String {

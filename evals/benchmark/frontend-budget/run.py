@@ -136,12 +136,14 @@ def verify_socket(binary, sdk, server, root, clients, peer):
     before = stats(server, root / "before-verification.json")
     with (root / "verify.log").open("w") as log:
         subprocess.run(pin(clients, *test_args(binary, "frontend_budget_verify_socket")),
-                       check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT)
-        subprocess.run(pin(clients, sdk, "-fixture", FIXTURE),
+                       check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT,
+                       env=os.environ | {"FRONTEND_BUDGET_WIRE": str(root / "wire.json")})
+        subprocess.run(pin(clients, sdk, "-fixture", FIXTURE, "-history-out", root / "sdk-history.json"),
                        check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT)
     after = stats(server, root / "after-verification.json")
-    # 8 + 9 fixture calls, two rejected policy inputs, and 3 SDK RPCs per case.
-    assert after["calls"] - before["calls"] == 23, (before, after)
+    # Base 23 calls, two empty polls, one returned decision, and a paged
+    # history lookup. Continuation pages use the captured persistence cursor.
+    assert after["calls"] - before["calls"] == 27, (before, after)
     with child(clients, test_args(binary, "frontend_budget_cancel_poll"), root / "cancel.log",
                FRONTEND_BUDGET_OUT=str(root)) as client:
         for attempt in range(50):
@@ -165,7 +167,7 @@ def verify_socket(binary, sdk, server, root, clients, peer):
     (root / "cancellation-policy.json").write_text(json.dumps({"pending": pending, "done": done}))
 
 
-def measure(binary, sdk, plan, root, ingress, handler, servers, clients, verify):
+def measure(binary, sdk, plan, root, ingress, handler, servers, clients):
     root.mkdir()
     peer = "direct"
     extra = dict(FRONTEND_BUDGET_OUT=str(root), FRONTEND_BUDGET_PEER=peer,
@@ -181,8 +183,6 @@ def measure(binary, sdk, plan, root, ingress, handler, servers, clients, verify)
             wait_for(lambda: bind_ready(17933), process, seconds=30)
             if peer == "grpc":
                 wait_for(lambda: bind_ready(17834), process, seconds=30)
-            if verify:
-                verify_socket(binary, sdk, process, root, clients, peer)
             with child(clients, [sdk, "-plan", plan, "-out", root, "-count", str(COUNT),
                                  "-concurrency", str(CONCURRENCY)], root / "client.log") as driver:
                 wait_for(lambda: True if (root / "ready").exists() else None, process, driver)
@@ -213,6 +213,23 @@ def main(binary, sdk, root):
     plan = root / "plan.json"
     subprocess.run(pin(clients, *test_args(binary, "frontend_budget_export_plan")), check=True,
                    env=os.environ | {"FRONTEND_BUDGET_PLAN": str(plan)})
+    for handler in ("control", "typed"):
+        verification = root / f"verify-{handler}"
+        verification.mkdir()
+        with child(servers, test_args(binary, "frontend_budget_server"),
+                   verification / "server.log", FRONTEND_BUDGET_PEER="direct",
+                   FRONTEND_BUDGET_HANDLER=handler) as process:
+            wait_for(lambda: bind_ready(17933), process, seconds=30)
+            verify_socket(binary, sdk, process, verification, clients, "direct")
+    for name in ("wire.json", "sdk-history.json"):
+        lhs = json.loads((root / "verify-control" / name).read_text())
+        rhs = json.loads((root / "verify-typed" / name).read_text())
+        if name == "wire.json":
+            assert len(lhs) == len(rhs), (lhs, rhs)
+            for left, right in zip(lhs, rhs):
+                assert left == right, (left, right)
+        else:
+            assert lhs == rhs, name
     cells = []
     for repeat, order in enumerate(([0, 1, 2, 3], [3, 2, 1, 0], [2, 3, 1, 0], [1, 0, 3, 2])):
         for position in order:
@@ -220,7 +237,7 @@ def main(binary, sdk, root):
             label = f"{repeat}-{ingress}-{handler}"
             print(label, flush=True)
             row = measure(binary, sdk, plan, root / label, ingress, handler,
-                          servers, clients, repeat == 0)
+                          servers, clients)
             cells.append(dict(row, repeat=repeat))
             (root / "cells.json").write_text(json.dumps(cells, indent=2))
     medians = {
@@ -243,6 +260,9 @@ def main(binary, sdk, root):
         "target_cpu_ms_per_echo": 2000 / 3899, "durable": False,
         "peer": "direct",
         "reference_counts_per_thousand": {"local": 922, "matching": 78, "public_and_peer_calls": 7078},
+        "typed_responses_per_echo": {
+            "PollForDecisionTask": 2, "RespondDecisionTaskCompleted": 2, "GetWorkflowExecutionHistory": 1,
+        },
         "median_cpu_ms_per_echo": medians,
         "paired_delta_cpu_ms_per_echo": deltas,
     }, indent=2) + "\n")

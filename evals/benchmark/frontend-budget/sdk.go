@@ -58,7 +58,7 @@ func readJSON(path string, out any) {
 	must(json.Unmarshal(data, out))
 }
 
-func verify(rpc workflowserviceclient.Interface, path string) {
+func verify(rpc workflowserviceclient.Interface, path, out string) {
 	var captures map[string]struct {
 		Workflow string  `json:"workflow_id"`
 		Run      string  `json:"run_id"`
@@ -67,6 +67,7 @@ func verify(rpc workflowserviceclient.Interface, path string) {
 	readJSON(path, &captures)
 	c := client.NewClient(rpc, domain, nil)
 	payload := strings.Repeat("x", 1024)
+	histories := make(map[string][]*shared.HistoryEvent)
 	const taskList = "benchmark-b7c1d4c6-b298-4b91-9f4b-2fcc9c67aa19"
 	for _, route := range []string{"local", "matching"} {
 		capture := captures[route]
@@ -107,8 +108,14 @@ func verify(rpc workflowserviceclient.Interface, path string) {
 			events[10].GetWorkflowExecutionCompletedEventAttributes().GetDecisionTaskCompletedEventId() != 10 {
 			panic("wrong SDK event links")
 		}
+		histories[route] = events
 		fmt.Printf("sdk route=%s run=%s events=%d payload_bytes=%d\n", route, capture.Run, len(events), len(decoded))
 		cancel()
+	}
+	if out != "" {
+		data, err := json.MarshalIndent(histories, "", "  ")
+		must(err)
+		must(os.WriteFile(out, data, 0600))
 	}
 }
 
@@ -159,6 +166,7 @@ func replay(out transport.UnaryOutbound, cases []Case, count, concurrency int) i
 
 func main() {
 	fixture := flag.String("fixture", "", "verify the original Go SDK against the captured histories")
+	historyOut := flag.String("history-out", "", "record all SDK history fields for comparison")
 	plan := flag.String("plan", "", "benchmark replay plan")
 	out := flag.String("out", "", "measurement marker directory")
 	count := flag.Int("count", 20000, "replayed workflows")
@@ -174,7 +182,7 @@ func main() {
 	defer d.Stop()
 	config := d.ClientConfig(service)
 	if *fixture != "" {
-		verify(workflowserviceclient.New(config), *fixture)
+		verify(workflowserviceclient.New(config), *fixture, *historyOut)
 		return
 	}
 	var cases []Case
