@@ -52,3 +52,21 @@ machine code alone would take a 20.5% reduction in `.text`.
 These are standalone section budgets. The two experiments are not
 combined in the hosted comparison.
 [Verified rustls sections](https://github.com/auenkr/cadence-rust/actions/runs/48746950259/artifacts/16501359640)
+
+## Built package
+
+The candidate ELF is **46,252,560 bytes (−0.92%)** and the compressed
+archive is **15,874,048 bytes (+11.86%)** against the sealed control.
+Machine outlining saved 1,966,144 bytes of `.text`. The combined
+exception and unwind sections added 1,531,336 bytes. The package
+preserved static PIE, RELR, and the three hardlinked launch names.
+Standalone recovery and durable SDK timing remain in progress. The
+archive growth misses the small-package objective for this candidate.
+
+The ELF SHA-256 is
+`1227d6fba9dbaa1c00121ba2a60ce6586b4a14c3d081db62145f6bab152e1da5`.
+The archive SHA-256 is
+`4bb657ebcc870f54e39baa91f3eed36278b9ad20ff22fa96f709ddf519703a8f`.
+The [package evidence ZIP](https://github.com/auenkr/cadence-rust/actions/runs/48786565552/artifacts/16524604273)
+matched GitHub's SHA-256
+`c2a471c25c4f249d2be5661229d1b02b4024b67e3de6fef738f23e2f1357dae3`.
