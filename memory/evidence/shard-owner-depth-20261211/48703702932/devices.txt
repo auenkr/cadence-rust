@@ -1,0 +1,6 @@
+NAME         TYPE         SIZE PKNAME  ROTA MODEL                      MAJ:MIN MOUNTPOINTS
+nvme0n1      disk 161061273600            0 MSFT NVMe Accelerator v1.0 259:0   
+├─nvme0n1p1  part 159871122944 nvme0n1    0                            259:1   /
+├─nvme0n1p13 part   1072693760 nvme0n1    0                            259:2   /boot
+├─nvme0n1p14 part      4194304 nvme0n1    0                            259:3   
+└─nvme0n1p15 part    111149056 nvme0n1    0                            259:4   /boot/efi
