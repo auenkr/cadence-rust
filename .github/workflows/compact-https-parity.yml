@@ -1,0 +1,65 @@
+name: Compact Frontend outbound HTTPS parity
+
+on:
+  push:
+    branches: [t3/compact-native-roots-rustls]
+    paths:
+      - .github/workflows/compact-https-parity.yml
+      - evals/e2e/gates/run-compact-jwks-parity.py
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: compact-https-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  jwks:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Verify and extract the two sealed compact packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          git rev-parse HEAD HEAD:rust HEAD:go > out/source.txt
+          extract() {
+            local arm=$1 run=$2 archive_hash=$3 elf_hash=$4 dir archive
+            dir="$RUNNER_TEMP/$arm"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" -n cadence-compact-relr-linux-amd64 -D "$dir"
+            archive="$dir/cadence-compact-relr-linux-amd64.tar.xz"
+            printf '%s  %s\n' "$archive_hash" "$archive" | sha256sum -c
+            tar -xf "$archive" -C "$dir"
+            printf '%s  %s\n' "$elf_hash" "$dir/cadence-server-real" | sha256sum -c
+            sha256sum "$archive" "$dir/cadence-server-real" >> out/package-hashes.txt
+          }
+          extract control 48669912655 ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222 8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57
+          extract candidate 48746950259 b7436d01318f8ee2bafdeacf5fbaa97b737eb5d148f024b9dce57633fbcc6e11 dbc711bb0d76d433b1adf087821afb277e5d903ea55c967b1ad2a724d97ca9f0
+      - name: Build the pinned SQLite schema tool
+        working-directory: go
+        run: go build -p 2 -o "$RUNNER_TEMP/cadence-sql-tool" ./cmd/tools/sql
+      - name: Compare trust and hostname validation through real Frontend startup
+        run: |
+          status=0
+          python3 evals/e2e/gates/run-compact-jwks-parity.py "$RUNNER_TEMP" out || status=$?
+          echo "$status" > out/jwks-parity.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-jwks-parity
+          path: out/
+          retention-days: 3
