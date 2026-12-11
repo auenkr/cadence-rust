@@ -2,6 +2,7 @@
 
 use std::hint::black_box;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Barrier};
 use std::time::Instant;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -23,7 +24,7 @@ use crate::engine::deps::{HResult, HistoryError};
 use crate::engine::types::*;
 
 const GROUP: usize = 32;
-const SAMPLES: usize = 6;
+const SAMPLES: usize = 8;
 const CPU_BUDGET_NS: f64 = 2e9 / 3_899.0;
 const STAGES: [&str; 7] = [
     "create", "decision_start_1", "schedule_activity", "matching_activity_start",
@@ -163,9 +164,10 @@ impl Echo {
     }
 
     fn harness(&self) -> Harness {
-        Harness::build_with_config(|_| {}, |config| {
-            config.enable_activity_local_dispatch_by_domain = std::sync::Arc::new(|_| true);
-        })
+        Harness::build_with_config(
+            |engine| engine.history_event_notifier = Arc::new(crate::engine::test_support::Nop),
+            |config| config.enable_activity_local_dispatch_by_domain = Arc::new(|_| true),
+        )
     }
 
     fn clock(&self, h: &Harness, event: usize) {
@@ -195,6 +197,10 @@ impl Echo {
     }
 
     async fn decision_complete(&self, h: &Harness, run: &str, index: usize) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
+        self.apply_decisions(h, run, index, vec![self.decisions[index].clone()]).await
+    }
+
+    async fn apply_decisions(&self, h: &Harness, run: &str, index: usize, decisions: Vec<Decision>) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
         let at = [3, 9][index];
         self.clock(h, at);
         let attrs = self.events[at].decision_task_completed_event_attributes.as_ref().unwrap();
@@ -202,7 +208,7 @@ impl Echo {
             domain_uuid: DOMAIN_ID.into(),
             complete_request: Some(RespondDecisionTaskCompletedRequest {
                 task_token: token(&self.capture.workflow_id, run, attrs.scheduled_event_id, 0),
-                decisions: vec![self.decisions[index].clone()],
+                decisions,
                 identity: attrs.identity.clone(),
                 binary_checksum: attrs.binary_checksum.clone(),
                 execution_context: attrs.execution_context.clone(),
@@ -291,8 +297,8 @@ impl Echo {
         self.decision_complete(h, &run, 1).await.unwrap();
         stage(6, &run);
         if faults {
-            assert!(self.decision_complete(h, &run, 1).await.unwrap_err().is_entity_not_exists());
-            assert!(self.activity_complete(h, &run, 0).await.unwrap_err().is_entity_not_exists());
+            assert!(self.decision_complete(h, &run, 1).await.unwrap_err().is_workflow_already_completed());
+            assert!(self.activity_complete(h, &run, 0).await.unwrap_err().is_workflow_already_completed());
         }
     }
 }
@@ -338,6 +344,11 @@ fn verify(echo: &Echo) -> Vec<WorkflowSnapshot> {
     let h = echo.harness();
     let mut snapshots = Vec::new();
     rt.block_on(echo.play(&h, |_, run| snapshots.push(h.execs.snapshot(&capture.workflow_id, run).unwrap()), false));
+    let expected_next_ids: Vec<_> = capture.nodes.iter().skip(1).map(|n| n.id)
+        .chain(std::iter::once(capture.next_event_id)).collect();
+    assert_eq!(snapshots.iter().map(|s| s.execution_info.next_event_id).collect::<Vec<_>>(), expected_next_ids);
+    assert_eq!(snapshots[2].activity_infos[0].key, 5);
+    assert_eq!(snapshots[snapshots.len() - 3].execution_info.decision_schedule_id, 8);
     let nodes = h.history.nodes.lock().unwrap();
     assert_eq!(nodes.iter().map(|n| n.node_id).collect::<Vec<_>>(), capture.nodes.iter().map(|n| n.id).collect::<Vec<_>>());
     let events: Vec<_> = nodes.iter().zip(&capture.nodes).flat_map(|(node, expected)| {
@@ -376,12 +387,64 @@ fn verify(echo: &Echo) -> Vec<WorkflowSnapshot> {
     assert!(closed.buffered_events.is_empty());
     assert_eq!(h.execs.inner.lock().unwrap().updates, nodes.len() - 1);
     assert_eq!(h.execs.transfer_types().iter().filter(|&&kind| kind == crate::task::deps::ptask_type::TRANSFER_TASK_TYPE_ACTIVITY_TASK).count(), usize::from(!echo.local));
-    rt.block_on(echo.play(&echo.harness(), |_, _| {}, true));
+    rt.block_on(async {
+        echo.play(&echo.harness(), |_, _| {}, true).await;
+        echo.verify_failed_decision().await;
+        echo.verify_stale_owner().await;
+    });
     println!("verified route={} events={} nodes={} closed={:?} and fault guards", echo.route(), events.len(), nodes.len(), state_projection(&decoded));
     snapshots
 }
 
 impl Echo {
+    async fn verify_failed_decision(&self) {
+        let h = self.harness();
+        self.clock(&h, 0);
+        let run = h.engine.start_workflow_execution(&self.start).await.unwrap().run_id;
+        self.clock(&h, 2);
+        h.engine.record_decision_task_started(&self.decision_start(&run, 2)).await.unwrap();
+        let decisions = vec![
+            self.decisions[0].clone(),
+            Decision {
+                decision_type: Some(DecisionType::CompleteWorkflowExecution),
+                ..Default::default()
+            },
+        ];
+        let response = self.apply_decisions(&h, &run, 0, decisions).await.unwrap();
+        assert!(response.activities_to_dispatch_locally.is_empty());
+        let snap = h.execs.snapshot(&self.capture.workflow_id, &run).unwrap();
+        assert!(snap.activity_infos.is_empty());
+        assert_ne!(snap.execution_info.state, self.capture.state);
+        let nodes = h.history.nodes.lock().unwrap();
+        let events: Vec<_> = nodes.iter().flat_map(|n| history_blob::decode(&thrift_blob(n.data.data.clone())).unwrap()).collect();
+        assert!(events.iter().any(|e| e.event_type == Some(EventType::DecisionTaskFailed)));
+        assert!(!events.iter().any(|e| matches!(e.event_type, Some(EventType::ActivityTaskScheduled | EventType::DecisionTaskCompleted))));
+    }
+
+    async fn verify_stale_owner(&self) {
+        let h = self.harness();
+        self.clock(&h, 0);
+        let run = h.engine.start_workflow_execution(&self.start).await.unwrap().run_id;
+        self.clock(&h, 2);
+        let range = h.core.shard.range_id();
+        h.execs.inner.lock().unwrap().update_errors.push_back(
+            PersistenceError::ShardOwnershipLost {
+                shard_id: h.core.shard.shard_id(),
+                expected_range_id: range,
+                actual_range_id: range + 1,
+            },
+        );
+        assert!(matches!(
+            h.engine.record_decision_task_started(&self.decision_start(&run, 2)).await,
+            Err(HistoryError::PersistenceShardOwnershipLost { .. })
+        ));
+        let snap = h.execs.snapshot(&self.capture.workflow_id, &run).unwrap();
+        assert_eq!(snap.execution_info.next_event_id, 3);
+        assert_eq!(snap.execution_info.decision_schedule_id, 2);
+        assert_eq!(h.execs.inner.lock().unwrap().updates, 0);
+        assert_eq!(h.history.nodes.lock().unwrap().iter().map(|n| n.node_id).collect::<Vec<_>>(), [1, 3]);
+    }
+
     fn route(&self) -> &'static str {
         if self.local { "local" } else { "matching" }
     }
@@ -410,11 +473,11 @@ fn reset(h: &Harness) {
     h.history.nodes.lock().unwrap().clear();
 }
 
-fn run_worker(echo: &Echo, snapshots: &[WorkflowSnapshot], cpu: usize, sample: usize) {
+fn run_worker(echo: &Echo, snapshots: &[WorkflowSnapshot], cpu: usize, sample: usize, barrier: &Barrier) {
     pin(cpu);
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let harnesses: Vec<_> = (0..GROUP).map(|_| echo.harness()).collect();
-    let groups = if sample % 2 == 0 { 128 } else { 256 };
+    let groups = if sample % 4 < 2 { 128 } else { 256 };
     let count = groups * GROUP;
     let route = echo.route();
     rt.block_on(async {
@@ -422,7 +485,9 @@ fn run_worker(echo: &Echo, snapshots: &[WorkflowSnapshot], cpu: usize, sample: u
             echo.play(h, |_, _| {}, false).await;
             reset(h);
         }
-        for stage_clock in [false, true] {
+        let clocked_first = sample >= SAMPLES / 2;
+        for stage_clock in [clocked_first, !clocked_first] {
+            barrier.wait();
             let mut elapsed = 0;
             let mut wall = 0;
             let mut stages = [0; STAGES.len()];
@@ -456,16 +521,19 @@ fn run_worker(echo: &Echo, snapshots: &[WorkflowSnapshot], cpu: usize, sample: u
 
     let blobs: Vec<_> = echo.capture.nodes.iter().map(|node| node.blob.history()).collect();
     let batches: Vec<_> = blobs.iter().map(|blob| history_blob::decode(blob).unwrap()).collect();
+    barrier.wait();
     time_codec(sample, route, cpu, count, "history_encode", || {
         for batch in &batches {
             black_box(history_blob::encode_slice(black_box(batch)));
         }
     });
+    barrier.wait();
     time_codec(sample, route, cpu, count, "history_decode", || {
         for blob in &blobs {
             black_box(history_blob::decode(black_box(blob)).unwrap());
         }
     });
+    barrier.wait();
     time_codec(sample, route, cpu, count, "sql_execution_encode", || {
         for snapshot in snapshots {
             black_box(snapshot_to_execution_row(black_box(snapshot), 0, Encoding::ThriftRW).unwrap());
@@ -509,11 +577,13 @@ fn echo_replay_cpu() {
     let echoes = fixtures();
     let snapshots = [verify(&echoes[0]), verify(&echoes[1])];
     println!("target_budget_ns={CPU_BUDGET_NS:.3}");
+    let barrier = Barrier::new(cpus.len());
     for sample in 0..SAMPLES {
         std::thread::scope(|scope| {
             for (index, (echo, snapshots)) in echoes.iter().zip(&snapshots).enumerate() {
                 let cpu = cpus[(index + sample) % 2];
-                scope.spawn(move || run_worker(echo, snapshots, cpu, sample));
+                let barrier = &barrier;
+                scope.spawn(move || run_worker(echo, snapshots, cpu, sample, barrier));
             }
         });
     }

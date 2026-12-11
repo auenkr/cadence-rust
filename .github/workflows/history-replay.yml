@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 75
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/history-replay-target
-      CARGO_BUILD_JOBS: 2
+      CARGO_BUILD_JOBS: 3
       CARGO_PROFILE_RELEASE_LTO: thin
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
     steps:
@@ -93,16 +93,28 @@ jobs:
           test ! -e "$CARGO_TARGET_DIR"
       - name: Record hosted formatting patch
         run: |
-          cargo fmt --manifest-path rust/Cargo.toml --package cadence-history
-          git diff -- rust/crates/cadence-history/src/wiring/assembly/history_replay.rs             rust/crates/cadence-history/src/wiring/assembly/mod.rs > out/format.patch
+          (cd rust && cargo fmt --package cadence-history)
+          git diff -- rust/crates/cadence-history/src/wiring/assembly/history_replay.rs \
+            rust/crates/cadence-history/src/wiring/assembly/mod.rs > out/format.patch
+      - uses: actions/upload-artifact@v5
+        with:
+          name: history-replay-format
+          path: out/format.patch
+          retention-days: 3
       - name: Compile the optimized History test executable
         run: |
           status=0
-          cargo test --locked --manifest-path rust/Cargo.toml -p cadence-history --release             --lib --no-run --message-format=json > "$RUNNER_TEMP/build.jsonl" 2> out/build.log || status=$?
+          (cd rust && cargo test --locked -p cadence-history --release \
+            --lib --no-run --message-format=json) > "$RUNNER_TEMP/build.jsonl" 2> out/build.log || status=$?
           echo "$status" > out/build.exit
+          if (( status != 0 )); then
+            jq -r 'select(.reason == "compiler-message") | .message.rendered' \
+              "$RUNNER_TEMP/build.jsonl" >> out/build.log
+          fi
           tail -60 out/build.log
           test "$status" -eq 0
-          jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_history" and .executable != null) | .executable'             "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
+          jq -er 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_history" and .executable != null) | .executable' \
+            "$RUNNER_TEMP/build.jsonl" > "$RUNNER_TEMP/test-bin"
           sha256sum "$(cat "$RUNNER_TEMP/test-bin")" > out/replay-binary.sha256
       - name: Verify captured history, then measure two pinned workers
         run: |
@@ -126,10 +138,12 @@ jobs:
           PY
           )
           echo "$cpus" > out/affinity.txt
-          HISTORY_REPLAY_CPUS="$cpus" taskset -c "$cpus" "$binary" echo_replay_cpu             --ignored --nocapture --test-threads=1 > out/replay.log 2>&1 || status=$?
+          HISTORY_REPLAY_CPUS="$cpus" taskset -c "$cpus" "$binary" echo_replay_cpu \
+            --ignored --nocapture --test-threads=1 > out/replay.log 2>&1 || status=$?
           echo "$status" > out/replay.exit
           tail -30 out/replay.log
-          exit "$status"
+          test "$status" -eq 0
+          python3 evals/benchmark/history-replay/summarize.py out/replay.log > out/reduced.json
       - uses: actions/upload-artifact@v5
         if: always()
         with:
