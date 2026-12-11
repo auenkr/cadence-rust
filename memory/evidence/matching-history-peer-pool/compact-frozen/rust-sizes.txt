@@ -1,0 +1,6 @@
+10035249 100253776 cadence-server-real
+10035248 108670864 cadence-history
+10035250 74192480 cadence-worker
+installed_unique_bytes=283117120
+archive_bytes=71067556
+cb6e05b2bf4aefbdb54225ab7681bc98db106538b1264558dbbebdf91f7f8bd9  /tmp/tmp.UMaoz1i7OA/server.tar.xz

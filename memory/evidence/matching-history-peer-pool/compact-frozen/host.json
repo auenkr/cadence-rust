@@ -1,0 +1,55 @@
+{
+  "runner_os": "Linux",
+  "runner_arch": "X64",
+  "github_runner": "ubuntu26",
+  "requests": 6000,
+  "warmup": 200,
+  "repetitions": 4,
+  "payload_bytes": 1024,
+  "concurrency": [
+    128
+  ],
+  "sticky_execution": false,
+  "shape": "echo",
+  "order": "alternates by repetition; each arm gets a new database",
+  "target_rate": 0,
+  "control_image": null,
+  "cpu_profile_services": [],
+  "sql_digest": false,
+  "database": {
+    "mysql": "mysql@sha256:62fb722c78b24245ddff1796a0fcee4a49cc5b87e0aaaf20c92d1da9e0a2497b",
+    "sqlite": "bundled SQLite"
+  },
+  "rust_services": [
+    "frontend",
+    "history",
+    "matching",
+    "worker"
+  ],
+  "service_images": {
+    "mysql": {
+      "frontend": "cadence-rust:ci",
+      "matching": "cadence-rust:ci",
+      "history": "cadence-rust:ci",
+      "worker": "cadence-rust:ci"
+    },
+    "compact": {
+      "frontend": "cadence-compact:ci",
+      "matching": "cadence-compact:ci",
+      "history": "cadence-compact:ci",
+      "worker": "cadence-compact:ci"
+    }
+  },
+  "transport": "TChannel",
+  "low_end_cpu_sets": {
+    "stack": [
+      0,
+      1
+    ],
+    "sdk_and_sampler": [
+      2,
+      3
+    ]
+  },
+  "cpu_memory_limits": "Two shared CPUs, no swap; MySQL control caps total 1920 MiB and SQLite caps total 896 MiB"
+}

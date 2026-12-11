@@ -1,0 +1,50 @@
+{
+  "00-mysql": {
+    "frontend": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "matching": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "history": "240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  /usr/local/bin/cadence-history",
+    "worker": "9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  /usr/local/bin/cadence-worker"
+  },
+  "00-compact": {
+    "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "history": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-history",
+    "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-worker"
+  },
+  "01-mysql": {
+    "frontend": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "matching": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "history": "240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  /usr/local/bin/cadence-history",
+    "worker": "9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  /usr/local/bin/cadence-worker"
+  },
+  "01-compact": {
+    "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "history": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-history",
+    "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-worker"
+  },
+  "02-mysql": {
+    "frontend": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "matching": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "history": "240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  /usr/local/bin/cadence-history",
+    "worker": "9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  /usr/local/bin/cadence-worker"
+  },
+  "02-compact": {
+    "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "history": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-history",
+    "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-worker"
+  },
+  "03-mysql": {
+    "frontend": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "matching": "a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae  /usr/local/bin/cadence-server-real",
+    "history": "240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132  /usr/local/bin/cadence-history",
+    "worker": "9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7  /usr/local/bin/cadence-worker"
+  },
+  "03-compact": {
+    "frontend": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "matching": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-server-real",
+    "history": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-history",
+    "worker": "8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57  /usr/local/bin/cadence-worker"
+  }
+}

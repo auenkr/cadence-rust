@@ -114,3 +114,29 @@ The compact comparison at workflow head `cd5c1f412e8229042eb834da3e443eeeb5f5e21
 | 4 | 181.20 → 184.61 | 180.51 → 183.26 | 9.381 → 9.052 | 1,631 → 1,076 | 375.9 → 366.2 |
 
 Values are control → pool. Median changes were +5.64% full throughput, +4.78% middle-half throughput, −6.60% stack CPU, −15.56% p95, −17.35% p99 and +2.84% sampled peak stack memory. Both throughput measures improved and stack CPU fell in every pair. The third pair had higher p95 and p99. The optimized compact ELF is 46,683,920 installed bytes, 15,104 bytes larger than the compact control. [Package and native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48669912655)
+
+## Compact SQLite ten activities
+
+The companion job used the same two package hashes and protocol on one Intel Xeon 6973P-C runner. All 12,000 measured SDK workflows passed. The 32 live role hashes matched the two archives and every sampled workflow and visibility database reported WAL at both boundaries. The result ZIP matched SHA-256 `c2c25e855bccdc14c5cf91f5cd8925e039eca2897a1157c64e9f1dcab605056b`. [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48670083508/artifacts/16468268936) · [Reduced activity data](matching-history-peer-pool/compact-activities/)
+
+| Pair | Full workflows/s | Middle-half workflows/s | Stack CPU-ms/workflow | p99 ms | Peak stack MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 25.35 → 27.36 | 26.73 → 27.52 | 58.13 → 50.97 | 7,812 → 7,145 | 376.2 → 382.9 |
+| 2 | 24.45 → 26.60 | 25.84 → 26.46 | 62.04 → 53.15 | 7,963 → 7,856 | 362.6 → 382.0 |
+| 3 | 24.52 → 27.20 | 25.59 → 27.25 | 61.73 → 53.16 | 8,141 → 6,965 | 367.0 → 369.4 |
+| 4 | 24.69 → 27.32 | 25.72 → 27.69 | 60.68 → 53.27 | 7,870 → 7,521 | 371.7 → 371.4 |
+
+Median paired changes were +9.73% full throughput, +4.75% middle-half throughput, −13.10% stack CPU, −5.89% p95, −6.48% p99 and +1.22% peak stack memory. Both throughput measures, stack CPU and both latency percentiles improved in all four pairs.
+
+## Compact SQLite versus the frozen MySQL deployment
+
+[Run 48673832392](https://github.com/auenkr/cadence-rust/actions/runs/48673832392) passed all 48,000 SDK echoes on one Intel Xeon Platinum 8573C at workflow head `a4b4975f9b406a81969357df2aa4acd5ce1c23d3`. Four alternating pairs used the exact frozen study binaries, the archived compact package, and the original SDK executable SHA-256 `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7`. All 32 sampled live role identities matched. Fresh MySQL volumes used durability settings `1/1/1` before and after measurement, and the SQLite databases reported WAL at both boundaries. The stacks used the same two logical CPUs, with memory caps of 1,920 MiB for the MySQL deployment and 896 MiB for SQLite. The result ZIP matched SHA-256 `ead2f698a1be907ecddb5f9a01f8275ea50358ff1317d2b9beef19fdd169ab57`. [Frozen deployment artifact](https://github.com/auenkr/cadence-rust/actions/runs/48673832392/artifacts/16468659587) · [Reduced frozen comparison data](matching-history-peer-pool/compact-frozen/)
+
+| Pair | Full echoes/s | Middle-half echoes/s | Stack CPU-ms/echo | p99 ms | Peak stack MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 46.59 → 95.01 | 46.38 → 94.60 | 40.15 → 15.50 | 3,379 → 2,600 | 1,284.1 → 355.0 |
+| 2 | 45.83 → 95.16 | 45.11 → 95.12 | 40.53 → 15.55 | 3,501 → 2,065 | 1,285.6 → 357.1 |
+| 3 | 46.74 → 93.64 | 46.63 → 93.00 | 40.38 → 15.59 | 3,372 → 2,319 | 1,284.5 → 348.1 |
+| 4 | 46.34 → 93.14 | 45.91 → 92.14 | 40.62 → 15.63 | 3,414 → 2,189 | 1,280.6 → 363.0 |
+
+Values are frozen MySQL → compact SQLite. The median paired full-throughput ratio was 2.025× (2.003× to 2.076×). Stack CPU per completion fell 61.45%, p95 fell 37.84%, p99 fell 33.56%, and peak stack memory fell 72.29% at the median. Installed server executable bytes fell from 283,117,120 to 46,683,920, and the comparable tool-free archive fell from 71,067,556 to 14,190,520. This comparison measures the whole deployment, including the persistence backend. The separate compact SQLite pairs isolate the pool. The original 38.99/s study median came from a different runner and remains the denominator for the 3,899/s goal. The fastest cell in this frozen comparison reached 95.16/s.

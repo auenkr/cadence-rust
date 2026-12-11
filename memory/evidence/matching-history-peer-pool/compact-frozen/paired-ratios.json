@@ -1,0 +1,34 @@
+[
+  {
+    "repetition": 1,
+    "concurrency": 128,
+    "compact_over_mysql_full_workflows_per_second": 2.039535752300729,
+    "compact_over_mysql_middle_half_workflows_per_second": 2.039860987770956,
+    "compact_over_mysql_total_cpu_ms_per_success": 0.38610476359204243,
+    "compact_over_mysql_peak_total_sampled_cgroup_memory_bytes": 0.27646124736102407
+  },
+  {
+    "repetition": 2,
+    "concurrency": 128,
+    "compact_over_mysql_full_workflows_per_second": 2.0763471535297766,
+    "compact_over_mysql_middle_half_workflows_per_second": 2.108317328947013,
+    "compact_over_mysql_total_cpu_ms_per_success": 0.38363169582465423,
+    "compact_over_mysql_peak_total_sampled_cgroup_memory_bytes": 0.2778012415188704
+  },
+  {
+    "repetition": 3,
+    "concurrency": 128,
+    "compact_over_mysql_full_workflows_per_second": 2.003302652650275,
+    "compact_over_mysql_middle_half_workflows_per_second": 1.9946141405944122,
+    "compact_over_mysql_total_cpu_ms_per_success": 0.38598743701819194,
+    "compact_over_mysql_peak_total_sampled_cgroup_memory_bytes": 0.27101510539104623
+  },
+  {
+    "repetition": 4,
+    "concurrency": 128,
+    "compact_over_mysql_full_workflows_per_second": 2.010014210484177,
+    "compact_over_mysql_middle_half_workflows_per_second": 2.006611686816041,
+    "compact_over_mysql_total_cpu_ms_per_success": 0.38493353643137407,
+    "compact_over_mysql_peak_total_sampled_cgroup_memory_bytes": 0.28348279648609076
+  }
+]

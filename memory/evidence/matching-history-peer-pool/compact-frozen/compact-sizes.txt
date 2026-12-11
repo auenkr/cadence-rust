@@ -1,0 +1,6 @@
+10035248 46683920 cadence-server-real
+10035248 46683920 cadence-history
+10035248 46683920 cadence-worker
+installed_unique_bytes=46683920
+archive_bytes=14190520
+ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222  /tmp/tmp.aEQjZbSVXl/server.tar.xz

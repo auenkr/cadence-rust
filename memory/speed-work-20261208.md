@@ -1356,6 +1356,17 @@ and archive SHA-256 is
 Native recovery killed all four services, kept both database inodes
 and WAL mode, resumed the original signal-counter run from one to
 two completed decisions, and then completed 20 fresh SDK echoes.
-Both compact performance comparisons are in flight.
 [Size and hashes](https://github.com/auenkr/cadence-rust/actions/runs/48669912655/artifacts/16469210915) ·
 [Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48669912655/artifacts/16469086411)
+
+The compact pool improved throughput and CPU per workflow in all
+eight SQLite-to-SQLite pairs. Median full throughput rose 5.64% for
+echo and 9.73% for ten activities. The exact frozen-control deployment
+comparison completed 48,000 echoes with zero errors. The current
+compact package delivered 2.025× median paired full throughput and
+used 61.45% less stack CPU per completion and 72.29% less sampled
+peak stack memory. The compact cells reached 93.14–95.16 echoes/s
+on that runner. The comparison includes the change from MySQL to
+SQLite. The 3,899/s goal remains open.
+[Paired results and verified identities](evidence/matching-history-peer-pool.md#compact-sqlite-versus-the-frozen-mysql-deployment) ·
+[Frozen comparison](https://github.com/auenkr/cadence-rust/actions/runs/48673832392)
