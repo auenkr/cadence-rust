@@ -105,7 +105,7 @@ RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
         set -e; \
         cargo tree --locked -p cadence-server --no-default-features --features "$COMPACT_FEATURES" \
             --edges normal --prefix none > /tmp/compact-tree.txt; \
-        reject='rdkafka|rdkafka-sys|rskafka'; \
+        reject='rdkafka|rdkafka-sys|rskafka|tikv-jemallocator|tikv-jemalloc-ctl|tikv-jemalloc-sys'; \
         case ",$COMPACT_FEATURES," in \
           *,cassandra,*) grep -E '^scylla v' /tmp/compact-tree.txt ;; \
           *) reject="$reject|scylla|scylla-cql|scylla-cql-core" ;; \
