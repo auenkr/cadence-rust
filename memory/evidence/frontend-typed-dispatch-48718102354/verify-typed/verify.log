@@ -1,0 +1,8 @@
+
+running 1 test
+test frontend_budget::frontend_budget_verify_socket ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 351 filtered out; finished in 0.01s
+
+sdk route=local run=b1432c2a-155a-41fa-b8d6-1f86dfefd096 events=11 payload_bytes=1024
+sdk route=matching run=bd15ed40-9238-49bb-8505-e0259e2c002a events=11 payload_bytes=1024
