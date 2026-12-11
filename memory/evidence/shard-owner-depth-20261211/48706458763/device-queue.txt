@@ -1,0 +1,5 @@
+nvme0n1 scheduler [none] mq-deadline
+nvme0n1 nr_requests 255
+nvme0n1 max_sectors_kb 256
+nvme0n1 logical_block_size 512
+nvme0n1 physical_block_size 4096
