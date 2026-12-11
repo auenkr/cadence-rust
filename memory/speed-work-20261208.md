@@ -1558,6 +1558,14 @@ regressing. All 60,000 release workflows and 1,137 focused Matching
 tests passed. Keep the result as an experiment because the fixed echo
 workload regressed. [Paired measurements and live binary hashes](evidence/in-process-memory-grpc-20261211.md)
 
+Archive live History SQLite striping at the routing audit. Per-shard
+transactions could use independent WALs, with shard ownership, execution
+state and queue tasks sharing the same stripe. Worker history scavenging
+still needs a globally ordered page across the stripes. The stock SDK
+cell used 3.59 CPU-ms per echo outside History, almost seven times the
+0.513 stack allowance at 3,899/s. The audit branch contains no runtime
+candidate. [Routing and hosted capacity evidence](evidence/history-sqlite-striping-20261211.md)
+
 Measure state preparation in the native replay next. Creation and the
 two decision completions account for about 65% of the clocked local
 route. Split production state and task preparation from fixture and
