@@ -164,3 +164,70 @@ The patched collector is running at
 `64d8f785e4c2f20677f32a4aca7b0be76ef18111`.
 [Tagged rerun](https://github.com/auenkr/cadence-rust/actions/runs/48686033951) ·
 [Stock rerun with Rust and C frame pointers](https://github.com/auenkr/cadence-rust/actions/runs/48686038668)
+
+## Stock release results
+
+[Run 48686038668](https://github.com/auenkr/cadence-rust/actions/runs/48686038668)
+succeeded at `64d8f785e4c2f20677f32a4aca7b0be76ef18111`.
+Its Intel Xeon 6975P-C runner completed all 15,000 measured workflows
+with zero SDK errors. The 12,635 echo samples and 13,013 ten-activity
+samples folded successfully. The downloaded artifact matched SHA-256
+`0fb433266a12ea1b5f66e9beecd4e240cf98bd33ced54a8f826c2dcad4419250`.
+[Stock artifact](https://github.com/auenkr/cadence-rust/actions/runs/48686038668/artifacts/16476720740)
+
+| Workload and recorder | Full / middle-half workflows/s | p95 / p99 ms | Stack / History CPU-ms per workflow | Stack peak / History RSS MiB | Full I/O stall, s | Device writes, GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Echo, off | 215.10 / 209.57 | 1,388 / 1,528 | 7.87 / 4.28 | 429.8 / 200.3 | 0.366 | 5.28 |
+| Echo, on | 213.40 / 213.87 | 1,195 / 1,315 | 8.11 / 4.48 | 438.5 / 198.0 | 0.329 | 5.33 |
+| Ten activities, off | 49.52 / 49.43 | 4,136 / 4,441 | 34.26 / 16.93 | 405.9 / 198.1 | 0.457 | 4.90 |
+| Ten activities, on | 47.58 / 47.57 | 3,520 / 3,815 | 35.76 / 18.18 | 400.8 / 197.5 | 0.387 | 4.92 |
+
+Both recorder-off cases kept their original file identities. The ledger
+matched 36,373 and 36,440 echo appends and 45,010 and 45,094
+ten-activity appends respectively to their closed measured executions.
+The samples include system CPU. Device bytes are cgroup I/O deltas
+for all four service roles. Full I/O stall is the cgroup pressure
+counter, and does not measure aggregate fsync waiting time.
+
+| Sampled scope | Echo inclusive / exclusive CPU-ms | Ten activities inclusive / exclusive CPU-ms |
+| --- | ---: | ---: |
+| Mutable-state apply | 0.875 / 0.376 | 3.261 / 1.400 |
+| Mutable-state load | 0.191 / 0.092 | 0.267 / 0.159 |
+| History event encoding | 0.024 / 0.024 | 0.162 / 0.162 |
+| Whole durable history append | 0.495 / 0.031 | 2.305 / 0.168 |
+| Whole SQL execution create/update | 0.841 / 0.057 | 3.894 / 0.256 |
+| Execution-row blob encode | 0.041 / 0.041 | 0.239 / 0.239 |
+| Conditions | 0.106 / 0.010 | 0.527 / 0.060 |
+| Current row write | 0.032 / 0.006 | 0.108 / 0.021 |
+| Execution maps | 0.013 / 0.005 | 0.190 / 0.043 |
+| Execution task rows | 0.074 / 0.007 | 0.236 / 0.017 |
+| Task blob encode | 0.005 / 0.005 | 0.034 / 0.034 |
+| SQLite adapter | 1.360 / 0.159 | 5.120 / 0.566 |
+| SQLite VM / B-tree / pager | 1.171 / 0.425 | 4.406 / 1.626 |
+| SQLite statement preparation | 0.090 / 0.083 | 0.250 / 0.239 |
+| VFS sync | 0.315 / 0.315 | 1.264 / 1.264 |
+| VFS positioned writes | 0.235 / 0.235 | 0.884 / 0.884 |
+| VFS positioned reads | 0.062 / 0.062 | 0.193 / 0.193 |
+| VFS locks | 0.082 / 0.082 | 0.348 / 0.348 |
+| Notification and wakeup | 0.229 / 0.128 | 1.009 / 0.580 |
+| Queue dispatch | 0.508 / 0.342 | 1.854 / 1.289 |
+| Named background tasks | 0.035 / 0.035 | 0.183 / 0.183 |
+| Transport | 0.973 / 0.827 | 3.859 / 3.596 |
+| Scheduler and residual Tokio internals | — / 1.116 | — / 4.763 |
+
+All costs are per successful SDK workflow. Inclusive buckets overlap.
+Exclusive values assign each stack to the recognized phase closest to
+its leaf, giving recognizable VFS frames precedence over generic
+kernel frames. The scheduler remainder includes samples with only
+Tokio ancestry at the selected depth, and is an upper estimate of
+scheduler work. Profile shares are scaled by History's process CPU
+delta. These are on-CPU estimates. They do not include sleeping time
+and some inlined work has no separate symbol. The recorded release did
+not rebuild with debug information or add a production tracing path.
+
+Stock live executable SHA-256s were:
+
+- History `8d532c182e599f00996bdae6ac1e2c0383f934ee1b366e415f6313784d391210`
+- Frontend and Matching `6552214fcb94eed1d85599deea052a9daa1ca9c38a6111b6b6b36547fc8a7067`
+- Worker `638a19c976f7203cc0f95af149499dddde6a3d7f54b43af27a62526d5b2cb0e0`
+- SDK `12ab3d3bcfe60f5e0d83d243c2c5b997b915983adb663851073f4833a071b5ae`
