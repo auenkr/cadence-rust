@@ -38,8 +38,8 @@ jobs:
       REQUESTS: ${{ matrix.requests }}
       WARMUP: ${{ matrix.warmup }}
       CONTROL: ${{ matrix.control }}
-      CANDIDATE_RUN: '48773456359'
-      CANDIDATE_SOURCE: 903aa0e041dcabdaaf06c170d5f1987d77c477b5
+      CANDIDATE_RUN: '48774159749'
+      CANDIDATE_SOURCE: 3c6045776162ff022efc0f39ff726dda101f8ab9
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
