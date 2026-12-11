@@ -80,3 +80,10 @@ before interpreting the CPU differences.
 · [Verified activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48786078365/artifacts/16525238764)
 · [Echo pairs and digest](compact-lazy-schedule-20261211/echo.json)
 · [Activity pairs and digest](compact-lazy-schedule-20261211/activities.json)
+
+[Matched-rate follow-up](https://github.com/auenkr/cadence-rust/actions/runs/48792509346)
+was dispatched at `d845d8cca45fec2edc7ee4abf865ddb184cf33cc` against
+the same two sealed packages. Both lanes run four alternating pairs,
+at 40 starts/s for echo and 20 starts/s for ten activities. The gate
+checks that every cell's admitted start rate is within 2% of its
+target, using the original SDK driver's per-call start timestamps.
