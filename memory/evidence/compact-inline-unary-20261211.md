@@ -89,9 +89,12 @@ Run [48774824670](https://github.com/auenkr/cadence-rust/actions/runs/4877482467
 concluded **success** at `d02e6fabd99949515d2a7d214c9c674111afbd83`,
 Rust tree `24088491b954f506c3583dca7a946add1924b37e`. The four jobs
 completed 120,000 timed workflows with zero errors and verified all
-256 live role executable digests. The signed measurement unit below
-is the median paired percentage change for inline relative to the
-named control. Each column includes four pairs.
+256 live role executable digests. Each column shows the median change
+from four paired comparisons with the named control. All four jobs
+used SDK driver SHA-256
+`af38d1fa5ee75b2e83f66a20433b530a17a1a935f37e5b8751b194216de465ca`.
+The hosted ext4 mounts used `nobarrier`. The recovery result covers
+process loss and same-file reopen.
 
 | Metric | Stock echo | Stock ten activities | Boxed echo | Boxed ten activities |
 | --- | ---: | ---: | ---: | ---: |
