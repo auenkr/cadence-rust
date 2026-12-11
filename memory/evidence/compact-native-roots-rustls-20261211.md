@@ -25,6 +25,15 @@ requires OpenSSL in builds that include its optional driver.
 - [Paired Go SDK workloads](https://github.com/auenkr/cadence-rust/actions/runs/48750196050)
   at `30ac604b57f38abe991e3b1f2ae432b6e951ac97`.
 
+## Exact package recovery
+
+The native restart job reopened the same workflow and visibility
+SQLite files in WAL mode after killing all four role processes. The
+original Go SDK signal-counter advanced from one to two completed
+decisions, and 20 subsequent TChannel SDK echoes completed without
+errors. All eight live executable digest checks matched the candidate
+ELF. [Recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48746950259/artifacts/16502104855)
+
 ## Package
 
 The candidate ELF is **41,688,336 bytes (39.76 MiB)**, down **10.70%**.
@@ -33,7 +42,9 @@ The static PIE retains packed relocations and unwind sections. The
 compact dependency graph used rustls and the native certificate loader.
 The OpenSSL and native TLS graph exclusions passed.
 The installed ELF remains 6,110,153 bytes above the earlier
-35,578,183-byte experiment budget.
+35,578,183-byte experiment budget. Compared with the sealed control,
+`.text` shrank 3,203,936 bytes, `.rodata` 623,028 bytes,
+`.eh_frame` 532,296 bytes, and `.data.rel.ro` 491,536 bytes.
 
 | File | SHA-256 |
 | --- | --- |
