@@ -4,6 +4,10 @@
 //! reader cursor, ack, GC, partition metadata, stop) but carries
 //! `TaskListKeyBytes`/`TaskDataBytes`/`TaskListDataBytes`/`AllocatedTaskBytes`
 //! end to end, never converting through the UTF-8 legacy model.
+/// Go matching/config.NewConfig RangeSize, shared with the in-memory FIFO.
+pub const TASK_ID_RANGE_SIZE: std::num::NonZeroU32 =
+    std::num::NonZeroU32::new(100_000).expect("task id range");
+
 use crate::{
     matching_blob::{PartitionConfigBytes, TaskDataBytes, TaskListDataBytes, GO_ZERO_TIME_NANOS},
     matching_native_task_store::{
@@ -657,12 +661,12 @@ impl DurableTaskQueueBytes {
             Some(provider) => self.run_garbage_collection_with_batch_provider(
                 force,
                 move || provider(),
-                std::time::Duration::from_secs(1),
+                crate::matching_gc::MAX_TIME_BETWEEN_TASK_DELETES,
             ),
             None => self.run_garbage_collection_with(
                 force,
                 NonZeroU32::new(100).unwrap(),
-                std::time::Duration::from_secs(1),
+                crate::matching_gc::MAX_TIME_BETWEEN_TASK_DELETES,
             ),
         }
     }

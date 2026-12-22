@@ -4,6 +4,9 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
+/// Go matching/config.NewConfig MaxTimeBetweenTaskDeletes.
+pub const MAX_TIME_BETWEEN_TASK_DELETES: Duration = Duration::from_secs(1);
+
 #[derive(Default)]
 struct State {
     ack: i64,

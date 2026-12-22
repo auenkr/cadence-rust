@@ -618,12 +618,12 @@ impl DurableTaskQueue {
             Some(provider) => self.run_garbage_collection_with_batch_provider(
                 force,
                 move || provider(),
-                std::time::Duration::from_secs(1),
+                crate::matching_gc::MAX_TIME_BETWEEN_TASK_DELETES,
             ),
             None => self.run_garbage_collection_with(
                 force,
                 NonZeroU32::new(100).unwrap(),
-                std::time::Duration::from_secs(1),
+                crate::matching_gc::MAX_TIME_BETWEEN_TASK_DELETES,
             ),
         }
     }

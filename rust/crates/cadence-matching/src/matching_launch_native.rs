@@ -63,7 +63,7 @@ pub async fn assemble_configured(
         deps.cache.clone(),
         &state,
         state.current_cluster_name.clone(),
-        std::num::NonZeroU32::new(100_000).expect("task id range"),
+        cadence_persistence::matching_native_queue::TASK_ID_RANGE_SIZE,
         crate::matching_fatal::native_fatal_sinks(deps.fatal),
     );
     let (registry, slot) = crate::matching_runtime_native::attach_live_native_registry(

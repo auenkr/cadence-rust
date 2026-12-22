@@ -29,8 +29,7 @@ fn set(overlay: &mut DynamicConfigOverlay, key: &str, value: Value) {
 }
 
 // Go config_test.go TestNewConfig (line 45): the same keys and values are set, then
-// read back. Rust has no single Config struct, so every matching reader that exists is
-// checked with the Go key name and the Go expected value.
+// read back through the dedicated Matching readers.
 #[test]
 fn go_new_config_readers_return_go_test_values() {
     let mut overlay = DynamicConfigOverlay::default();
@@ -94,10 +93,112 @@ fn go_new_config_readers_return_go_test_values() {
     );
 }
 
+// The pinned TestNewConfig contains 60 dynamic, two operational, and seven
+// constructor fields. The dedicated readers above, matching_runtime_native
+// (manager, writer, reader) and matching_scaler_runtime_native cover the
+// remaining keys through live providers. Exercise the inline typed readers
+// here with deliberately different fallback values.
 #[test]
-#[ignore = "parity gap: Rust has no NewConfig equivalent. Go asserts all 66 Config fields (RangeSize, HostName, RPCConfig, TaskDispatchRPS, AllIsolationGroups, ...) against one key table; Rust reads each key inside its own module, so no single table covers them"]
-fn go_new_config_every_field_has_a_rust_reader() {
-    panic!("parity gap: no Rust Config struct to compare against");
+fn go_new_config_inline_readers_return_go_test_values() {
+    use cadence_persistence::dynamic_config as dc;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    let mut overlay = DynamicConfigOverlay::default();
+    let domain = Some("domain");
+    for (key, expected) in [
+        ("matching.persistenceMaxQPS", 1),
+        ("matching.persistenceGlobalMaxQPS", 2),
+        ("matching.throttledLogRPS", 16),
+    ] {
+        set(&mut overlay, key, json!(expected));
+        assert_eq!(dc::integer(overlay.property_values(key), None, -1), expected);
+    }
+    for (key, expected) in [
+        ("matching.maxTaskDeleteBatchSize", 13),
+        ("matching.numTasklistWritePartitions", 17),
+    ] {
+        set(&mut overlay, key, json!(expected));
+        assert_eq!(
+            dc::task_list_integer(overlay.property_values(key), domain, "tl", 0, -1),
+            expected
+        );
+    }
+    for (key, nanos) in [
+        ("matching.idleTasklistCheckInterval", 9),
+        ("matching.longPollExpirationInterval", 11),
+        ("matching.taskIsolationDuration", 35),
+    ] {
+        set(&mut overlay, key, json!(format!("{nanos}ns")));
+        assert_eq!(
+            dc::task_list_duration(overlay.property_values(key), domain, "tl", 0, -1),
+            nanos
+        );
+    }
+    for (key, nanos) in [
+        ("matching.recordTaskStartedTimeout", 43),
+        ("matching.semaphoreUpdateAckInterval", 45),
+        ("matching.recordSemaphoreAcquiredTimeout", 46),
+    ] {
+        set(&mut overlay, key, json!(format!("{nanos}ns")));
+        assert_eq!(dc::duration(overlay.property_values(key), domain, -1), nanos);
+    }
+    for key in ["system.enableTasklistIsolation", "system.enableDistributedSemaphore"] {
+        set(&mut overlay, key, json!(false));
+        assert!(!dc::boolean(overlay.property_values(key), domain, true));
+    }
+    for key in ["matching.enableStandbyTaskCompletion", "matching.enableClientAutoConfig"] {
+        set(&mut overlay, key, json!(false));
+        assert!(!dc::task_list_boolean(overlay.property_values(key), domain, "tl", 0, true));
+    }
+    for (key, expected) in [
+        ("system.enableDebugMode", false),
+        ("matching.matchingReturnAllTaskListKinds", true),
+    ] {
+        set(&mut overlay, key, json!(expected));
+        assert_eq!(dc::boolean(overlay.property_values(key), None, !expected), expected);
+    }
+    let log_key = "matching.enableTaskInfoLogByDomainID";
+    set(&mut overlay, log_key, json!(true));
+    assert!(dc::boolean_domain_id(overlay.property_values(log_key), "id", false));
+    let rps = "matching.overrideTaskListRps";
+    set(&mut overlay, rps, json!(1500.0));
+    assert_eq!(dc::task_list_float(overlay.property_values(rps), domain, "tl", 0, -1.0), 1500.0);
+
+    // Go uses operationalDC for these two. Conflicting normal values must
+    // never mask an operational override.
+    let exclude = "matching.excludeShortLivedTaskListsFromShardManager";
+    let hedge = "system.shardDistributorClientHedgeShare";
+    set(&mut overlay, exclude, json!(true));
+    set(&mut overlay, hedge, json!(0.25));
+    for (key, json) in [(exclude, "false"), (hedge, "0.5")] {
+        overlay.update(true, key, vec![DynamicConfigValue {
+            value: Some(DataBlob::new(EncodingType::JSON, json.as_bytes().to_vec())),
+            filters: vec![],
+        }]);
+    }
+    assert!(!dc::boolean(overlay.operational_property_values(exclude), None, true));
+    assert_eq!(dc::float(overlay.operational_property_values(hedge), 0.0), 0.5);
+    set(&mut overlay, "matching.shutdownDrainDuration", json!("23ns"));
+    let drain = cadence_matching::matching_runtime::live_shutdown_drain_duration(Arc::new(Mutex::new(overlay)));
+    assert_eq!(drain(), Duration::from_nanos(23));
+}
+
+#[test]
+fn go_new_config_constructor_values() {
+    use cadence_matching::matching_limiter::{TASK_DISPATCH_RPS, TASK_DISPATCH_RPS_TTL_NANOS};
+    use cadence_service_core::config::RpcConfig;
+
+    assert_eq!(TASK_DISPATCH_RPS, 100_000.0);
+    assert_eq!(TASK_DISPATCH_RPS_TTL_NANOS, 60_000_000_000);
+    let rpc: RpcConfig = serde_json::from_value(json!({})).unwrap();
+    assert_eq!((rpc.port, rpc.grpc_port), (0, 0));
+    assert!(rpc.host.is_empty());
+    assert!(!rpc.bind_on_local_host);
+    assert!(!cadence_service_core::matching_metrics::persistence_host_name().is_empty());
+    assert_eq!(cadence_persistence::matching_native_queue::TASK_ID_RANGE_SIZE.get(), 100_000);
+    assert_eq!(cadence_persistence::matching_gc::MAX_TIME_BETWEEN_TASK_DELETES, std::time::Duration::from_secs(1));
+    // AllIsolationGroups is checked through the live native scaler provider.
 }
 
 // Go handler/context_test.go TestHandleErrKnowErrors. The shared inbound

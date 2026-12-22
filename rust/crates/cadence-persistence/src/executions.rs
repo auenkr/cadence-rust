@@ -7018,7 +7018,7 @@ impl InMemoryExecutionStore {
         }
         .unwrap_or_default();
         // Go matching/config.RangeSize and tasklist.rangeIDToTaskIDBlock.
-        const RANGE_SIZE: i64 = 100_000;
+        const RANGE_SIZE: i64 = crate::matching_native_queue::TASK_ID_RANGE_SIZE.get() as i64;
         let base = (last_id.max(1) - 1) / RANGE_SIZE * RANGE_SIZE;
         cadence_api::types::TaskListStatus {
             backlog_count_hint: backlog as i64,
