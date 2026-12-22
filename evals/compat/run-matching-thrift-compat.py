@@ -226,7 +226,11 @@ mismatched_path = artifacts / 'mismatched-key.yaml'
 mismatched_path.write_text(tls_config_path.read_text().replace(str(artifacts / 'tls-key.pem'), str(wrong_key)))
 assert_start_fails(mismatched_path, 'loading Matching HTTP TLS certificate/key')
 unsupported_nosql_path = artifacts / 'unsupported-nosql.yaml'
-unsupported_nosql_path.write_text((root / 'rust/config/development.yaml').read_text().replace(
+# Keep the default NoSQL store selected, but use the same real config file
+# as the other startup probes so the parser reaches plugin validation.
+unsupported_config = (root / 'rust/config/development.yaml').read_text().replace(
+    'filepath: "config/dynamicconfig/development.yaml"', 'filepath: ' + json.dumps(str(stage_dynamic)), 1)
+unsupported_nosql_path.write_text(unsupported_config.replace(
     'pluginName: "cassandra"', 'pluginName: "unsupported-test"', 1))
 assert_start_fails(unsupported_nosql_path, 'does not support plugin "unsupported-test"')
 import contextlib
