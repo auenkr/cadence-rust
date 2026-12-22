@@ -64,7 +64,9 @@ jobs:
               python3 evals/compat/run-matching-mysql-interop.py 2>&1 | tee out/test.log
               grep -F 'mysql_interop_harness ... ok' out/test.log
               grep -F 'mysql_async_tls_uses_go_socket_timeout_options ... ok' out/test.log
-              test "$(grep -c 'matching_mysql::tests::timed_domain_query_.* ... ok' out/test.log)" -ge 8
+              grep -F 'timed_domain_query_reuses_pooled_connection ... ok' out/test.log
+              grep -F 'timed_domain_query_single_slot_disconnects_after_each_query ... ok' out/test.log
+              test "$(grep -c 'matching_mysql::tests::timed_domain_query_.* ... ok' out/test.log)" -ge 9
               ;;
             cassandra)
               export CADENCE_CASSANDRA_VALIDATION_ARTIFACTS="$RUNNER_TEMP/cassandra"

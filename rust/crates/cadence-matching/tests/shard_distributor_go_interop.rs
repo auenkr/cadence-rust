@@ -1,6 +1,5 @@
 //! Ignored mixed-language gate against the pinned Go shard-manager handlers.
-//! Run through evals/compat/run-shard-distributor-go-interop.sh after validation is
-//! authorized; it is source-only during the current review lane.
+//! Run through evals/compat/run-shard-distributor-go-interop.sh.
 use cadence_matching::matching_shard_distributor::{
     BoxFuture, ShardDistributorExecutor, ShardProcessor, ShardProcessorFactory, ShardReport,
     TonicExecutorRpc, TonicSpectator,
@@ -31,9 +30,20 @@ struct GoFixture {
 impl GoFixture {
     fn start() -> Self {
         let go = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../go");
-        let mut command = Command::new("go");
+        // Build before starting the fixture's response deadline. A cold Go
+        // toolchain or module cache can take minutes on a fresh runner.
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("shard-manager");
+        let build = Command::new("go")
+            .args(["build", "-o"])
+            .arg(&binary)
+            .arg("./tests/shard-distributor-interoperability")
+            .current_dir(&go)
+            .status()
+            .expect("build pinned Go shard-manager fixture");
+        assert!(build.success(), "Go fixture build failed: {build}");
+        let mut command = Command::new(binary);
         command
-            .args(["run", "./tests/shard-distributor-interoperability"])
             .current_dir(go)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

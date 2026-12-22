@@ -2633,12 +2633,11 @@ mod tests {
         assert_eq!(follow_up, Some(13));
     }
 
-    #[test]
-    #[ignore = "requires the opt-in MySQL interoperability server"]
-    fn timed_domain_query_reuses_pooled_connection() {
+    fn timed_connection_ids(max_conns: i64) -> Vec<u64> {
         use mysql_async::prelude::Queryable as _;
 
-        let pool = MySqlTaskStore::create_mysql_pool(&timed_mysql_test_config(1)).unwrap();
+        let config = timed_mysql_test_config(max_conns);
+        let pool = MySqlTaskStore::create_mysql_pool(&config).unwrap();
         let mut ids = Vec::new();
         for _ in 0..3 {
             let id = pool
@@ -2650,12 +2649,30 @@ mod tests {
                     })
                 })
                 .unwrap();
-            ids.push(id);
+            ids.push(id.expect("SELECT CONNECTION_ID() returned no row"));
         }
+        ids
+    }
+
+    #[test]
+    #[ignore = "requires the opt-in MySQL interoperability server"]
+    fn timed_domain_query_reuses_pooled_connection() {
+        // Two slots give the sync and async pools one connection apiece.
+        let ids = timed_connection_ids(2);
         assert!(
             ids.windows(2).all(|w| w[0] == w[1]),
             "connections not reused: {ids:?}"
         );
+    }
+
+    #[test]
+    #[ignore = "requires the opt-in MySQL interoperability server"]
+    fn timed_domain_query_single_slot_disconnects_after_each_query() {
+        // A single slot must be shared with the synchronous driver.
+        let ids = timed_connection_ids(1);
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[1], ids[2]);
+        assert_ne!(ids[0], ids[2]);
     }
 
     #[test]
