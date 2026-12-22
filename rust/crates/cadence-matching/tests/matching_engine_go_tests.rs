@@ -6,9 +6,9 @@
 //!
 //! Rust has no `matchingEngineImpl`. These tests call the public `MatchingApi`
 //! methods on `Matching`, backed by the real SQLite-durable `QueueRegistry`,
-//! the in-memory domain store, and dynamic config. Go's gomock managers,
-//! membership resolver, and shard executor are not reproduced. Where a Go
-//! expectation depends on them, the test is `#[ignore]` with the gap named.
+//! the in-memory domain store, and dynamic config. Scripted owner lookups
+//! and the installed shard ownership closure are tested inside the native
+//! engine and runtime modules, where their private dependencies are available.
 use cadence_api::{
     admin::DynamicConfigValue,
     enums::EncodingType,
@@ -167,11 +167,20 @@ async fn describe_loaded_lists(all_kinds: bool) -> m::GetTaskListsByDomainRespon
         (other_domain_id(), "other0", 0, 0),
         (domain_id(), "sticky0", 0, 1),
     ] {
-        durable
+        let handle = durable
             .queues
             .get(key(domain, name, task_type), kind, now)
             .await
             .unwrap();
+        handle.pollers.lock().unwrap().start(
+            "poller",
+            cadence_common::poller::Info {
+                identity: format!("test-poller-{name}"),
+                rate_per_second: 1.0,
+                isolation_group: String::new(),
+            },
+            now,
+        );
     }
     durable
         .matching
@@ -201,9 +210,13 @@ async fn get_task_lists_by_domain_success_all_kinds_includes_sticky() {
 }
 
 #[tokio::test]
-#[ignore = "parity gap: Go describes mock managers with scripted pollers (Identity \"test-poller-decision0\"); Rust describes queues whose poller history is only populated by live long-poll traffic, and no public seam injects poller identities"]
 async fn get_task_lists_by_domain_success_reports_poller_identity() {
     let resp = describe_loaded_lists(false).await;
+    assert_eq!(resp.decision_task_list_map["decision0"].pollers.len(), 1);
+    assert_eq!(
+        resp.activity_task_list_map["activity0"].pollers[0].identity,
+        "test-poller-activity0"
+    );
     assert_eq!(
         resp.decision_task_list_map["decision0"].pollers[0].identity,
         "test-poller-decision0"
@@ -274,38 +287,6 @@ async fn list_task_list_partitions_success_returns_root_then_write_partitions() 
     assert_eq!(keys(&resp.activity_task_list_partitions), expected);
 }
 
-#[tokio::test]
-#[ignore = "parity gap: Go resolves each partition owner through a scripted membership Lookup (addr0..addr3, with one lookup error yielding an empty owner); Rust resolves owners from the real hash ring, so the scripted owner names cannot be reproduced through the public API"]
-async fn list_task_list_partitions_success_owner_hosts_match_go_lookups() {
-    let state = AppState::default();
-    add_domain(&state, DOMAIN, domain_id());
-    set_config(&state, "matching.numTasklistWritePartitions", json!(3));
-    let durable = durable(state);
-    let resp = durable
-        .matching
-        .list_task_list_partitions(list_partitions_request(TASK_LIST))
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(
-        resp.decision_task_list_partitions[0].owner_host_name,
-        "addr0"
-    );
-    assert_eq!(resp.decision_task_list_partitions[1].owner_host_name, "");
-    assert_eq!(
-        resp.decision_task_list_partitions[2].owner_host_name,
-        "addr1"
-    );
-    assert_eq!(
-        resp.activity_task_list_partitions[0].owner_host_name,
-        "addr2"
-    );
-    assert_eq!(
-        resp.activity_task_list_partitions[2].owner_host_name,
-        "addr3"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // TestCancelOutstandingPoll
 // ---------------------------------------------------------------------------
@@ -344,16 +325,6 @@ async fn cancel_outstanding_poll_success() {
         .cancel_outstanding_poll(cancel_request(TASK_LIST))
         .await
         .unwrap();
-}
-
-// ---------------------------------------------------------------------------
-// TestErrIfShardOwnershipLost
-// ---------------------------------------------------------------------------
-
-#[test]
-#[ignore = "parity gap: Go errIfShardOwnershipLost is one engine method that a unit test calls with a mock executor, resolver, and shutdown channel; Rust ownership is the private closure shard_task_list_ownership_check in matching_runtime.rs, reachable only through a live shard distributor, so the 8 Go subtests (SD ProcessNotFound, nil process, shutdown, excluded owner changed/same, non-excluded UUID name) cannot run against production code from tests/"]
-fn err_if_shard_ownership_lost_go_subtests_not_reproduced() {
-    unimplemented!("no public seam for the production shard-ownership closure");
 }
 
 // ---------------------------------------------------------------------------

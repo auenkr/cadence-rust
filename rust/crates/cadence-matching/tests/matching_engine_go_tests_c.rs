@@ -9,9 +9,8 @@
 //! public `MatchingApi` on `Matching`, backed by the real SQLite-durable
 //! `QueueRegistry`. Workflow-task refresh runs through the public
 //! `MatchingHistoryClient` against a scripted gRPC History peer, which plays
-//! the role of Go's `history.MockClient`. Go's gomock managers, executor,
-//! membership resolver, and domain-cache callbacks have no public Rust seam,
-//! so those cases are `#[ignore]` with the gap named.
+//! the role of Go's `history.MockClient`. The registered domain-cache callbacks
+//! are exercised in `src/matching_failover_callback_tests.rs`.
 //!
 //! Go task-list types and kinds are mapped to the proto enums: kind 2 is
 //! `TASK_LIST_KIND_STICKY`, and task-list type 2 is
@@ -200,32 +199,6 @@ async fn refresh_task_list_partition_config_root_with_partition_config_is_invali
         .await
         .unwrap_err();
     assert_invalid_argument(err, "PartitionConfig must be nil for root partition.");
-}
-
-// ---------------------------------------------------------------------------
-// Test_domainChangeCallback
-// ---------------------------------------------------------------------------
-
-#[test]
-#[ignore = "parity gap: Go domainChangeCallback is a matchingEngineImpl method that updates engine.failoverNotificationVersion and calls ReleaseBlockedPollers on each eligible mock manager; Rust folds the same logic into the private closure in matching_runtime.rs start_domain_cache, which exposes neither the version nor a released-poller count"]
-fn domain_change_callback_updates_failover_version_and_releases_eligible_pollers() {
-    unimplemented!("no public seam for the private domain-change closure in matching_runtime.rs");
-}
-
-// ---------------------------------------------------------------------------
-// Test_registerDomainFailoverCallback
-// ---------------------------------------------------------------------------
-
-#[test]
-#[ignore = "parity gap: Go registerDomainFailoverCallback is a private engine method that registers a catch-up function with a domainCache mock; Rust registers the equivalent catch-up inside the private start_domain_cache in matching_runtime.rs, and the registered callback is not reachable from tests/"]
-fn register_domain_failover_callback_catch_up_without_updates_keeps_version() {
-    unimplemented!("no public seam for the registered catch-up in matching_runtime.rs");
-}
-
-#[test]
-#[ignore = "parity gap: Go registerDomainFailoverCallback is a private engine method that registers a catch-up function with a domainCache mock; Rust registers the equivalent catch-up inside the private start_domain_cache in matching_runtime.rs, and the registered callback is not reachable from tests/"]
-fn register_domain_failover_callback_catch_up_advances_version_to_highest() {
-    unimplemented!("no public seam for the registered catch-up in matching_runtime.rs");
 }
 
 // ---------------------------------------------------------------------------

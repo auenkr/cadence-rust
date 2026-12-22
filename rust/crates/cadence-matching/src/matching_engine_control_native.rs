@@ -335,7 +335,10 @@ impl NativeMatchingEngine {
 mod tests {
     use super::*;
     use std::{sync::Arc, time::Duration};
-    struct Context;
+    #[derive(Default)]
+    struct Context {
+        owners: std::sync::Mutex<std::collections::VecDeque<Option<&'static str>>>,
+    }
     impl NativeControlContext for Context {
         fn domain_id(&self, _: &GoString) -> Result<uuid::Uuid, Status> {
             Ok(uuid::Uuid::from_u128(1))
@@ -359,14 +362,19 @@ mod tests {
             2_000_000_000
         }
         fn write_partition_count(&self, _: &GoString, _: &GoString, _: i32) -> i64 {
-            2
+            3
         }
         fn owner_host(
             &self,
             _: uuid::Uuid,
             _: GoString,
         ) -> crate::matching_dispatch_native::NativeFuture<Result<GoString, Status>> {
-            Box::pin(async { Err(Status::unavailable("owner")) })
+            let owner = self.owners.lock().unwrap().pop_front().flatten();
+            Box::pin(async move {
+                owner
+                    .map(GoString::from)
+                    .ok_or_else(|| Status::unavailable("owner"))
+            })
         }
     }
     fn fixture() -> (tempfile::TempDir, NativeMatchingEngine) {
@@ -409,7 +417,10 @@ mod tests {
             now,
         );
         let lists = engine
-            .get_task_lists_by_domain(matching::GetTaskListsByDomainRequest::default(), &Context)
+            .get_task_lists_by_domain(
+                matching::GetTaskListsByDomainRequest::default(),
+                &Context::default(),
+            )
             .unwrap();
         let listed = lists.decision_task_list_map.get(raw.as_bytes()).unwrap();
         assert_eq!(listed.task_list.as_ref().unwrap().name, raw);
@@ -428,7 +439,7 @@ mod tests {
                         ..Default::default()
                     }),
                 },
-                &Context,
+                &Context::default(),
             )
             .await
             .unwrap();
@@ -486,12 +497,12 @@ mod tests {
             ..Default::default()
         };
         engine
-            .cancel_outstanding_poll(make(vec![0xfe]), &Context)
+            .cancel_outstanding_poll(make(vec![0xfe]), &Context::default())
             .await
             .unwrap();
         assert_eq!(called.load(Ordering::SeqCst), 0);
         engine
-            .cancel_outstanding_poll(make(vec![0xff]), &Context)
+            .cancel_outstanding_poll(make(vec![0xff]), &Context::default())
             .await
             .unwrap();
         assert_eq!(called.load(Ordering::SeqCst), 1);
@@ -523,7 +534,7 @@ mod tests {
             ..Default::default()
         };
         let error = engine
-            .update_task_list_partition_config(request, None, &Context)
+            .update_task_list_partition_config(request, None, &Context::default())
             .await
             .unwrap_err();
         assert_eq!(
@@ -532,6 +543,58 @@ mod tests {
         );
         assert_eq!(engine.registry.loaded_owner_count(), 0);
     }
+    #[tokio::test]
+    async fn list_task_list_partitions_success_owner_hosts_match_go_lookups() {
+        let (_dir, engine) = fixture();
+        // Go's router looks up the activity partitions before the decision partitions.
+        let context = Context {
+            owners: std::sync::Mutex::new(
+                [
+                    Some("addr2"),
+                    None,
+                    Some("addr3"),
+                    Some("addr0"),
+                    None,
+                    Some("addr1"),
+                ]
+                .into(),
+            ),
+        };
+        let request = matching::ListTaskListPartitionsRequest {
+            task_list: Some(api::TaskList {
+                name: "test-tasklist".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let response = engine
+            .list_task_list_partitions(request, &context)
+            .await
+            .unwrap();
+        for (partitions, owners) in [
+            (
+                response.activity_task_list_partitions,
+                ["addr2", "", "addr3"],
+            ),
+            (
+                response.decision_task_list_partitions,
+                ["addr0", "", "addr1"],
+            ),
+        ] {
+            assert_eq!(partitions.len(), 3);
+            for (index, (partition, owner)) in partitions.iter().zip(owners).enumerate() {
+                let key = if index == 0 {
+                    "test-tasklist".to_owned()
+                } else {
+                    format!("/__cadence_sys/test-tasklist/{index}")
+                };
+                assert_eq!(partition.key.as_bytes(), key.as_bytes());
+                assert_eq!(partition.owner_host_name.as_bytes(), owner.as_bytes());
+            }
+        }
+        assert!(context.owners.lock().unwrap().is_empty());
+    }
+
     #[tokio::test]
     async fn list_partitions_keeps_raw_root_and_discards_owner_error() {
         let (_dir, engine) = fixture();
@@ -543,7 +606,7 @@ mod tests {
             ..Default::default()
         };
         let response = engine
-            .list_task_list_partitions(request, &Context)
+            .list_task_list_partitions(request, &Context::default())
             .await
             .unwrap();
         assert_eq!(

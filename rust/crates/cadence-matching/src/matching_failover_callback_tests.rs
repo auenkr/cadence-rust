@@ -91,6 +91,74 @@ fn domain() -> MatchingDomainMetadata {
     }
 }
 
+fn check_registration_baseline(versions: &[i64], expected: i64) {
+    use crate::matching_domain_cache::{DomainChangeCallback, PrepareCallback};
+
+    let entries = versions
+        .iter()
+        .map(|version| {
+            let mut entry = domain();
+            entry.failover_notification_version = *version;
+            entry
+        })
+        .collect::<Vec<_>>();
+    let version = Arc::new(Mutex::new(None));
+    let catch_up = MatchingRuntime::failover_catch_up(version.clone());
+    let phase = Arc::new(AtomicU64::new(0));
+    let prepare: PrepareCallback = Arc::new({
+        let phase = phase.clone();
+        let version = version.clone();
+        move || {
+            assert_eq!(*version.lock().unwrap(), Some(expected));
+            assert_eq!(phase.fetch_add(1, Ordering::SeqCst), 0);
+        }
+    });
+    let changed: DomainChangeCallback = Arc::new({
+        let phase = phase.clone();
+        let versions = versions.to_vec();
+        move |records| {
+            assert_eq!(phase.fetch_add(1, Ordering::SeqCst), 1);
+            assert!(records
+                .iter()
+                .map(|record| record.failover_notification_version)
+                .eq(versions.iter().copied()));
+        }
+    });
+    catch_up(&entries, &prepare, &changed);
+    assert_eq!(phase.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn register_domain_failover_callback_catch_up_without_updates_keeps_version() {
+    check_registration_baseline(&[], 0);
+}
+
+#[test]
+fn register_domain_failover_callback_catch_up_advances_version_to_highest() {
+    check_registration_baseline(&[3, 11, 5], 11);
+}
+
+#[test]
+fn domain_change_callback_updates_failover_version_and_releases_eligible_pollers() {
+    let (baseline, released) = notified_failover_domains(
+        9,
+        [
+            ("region-a".into(), true, false, 12),
+            ("region-b".into(), true, false, 10),
+            ("local".into(), false, false, 20),
+            ("active-active".into(), true, true, 15),
+            ("stale".into(), true, false, 9),
+        ]
+        .into_iter(),
+    );
+    assert_eq!(baseline, 20);
+    assert_eq!(released, ["region-a", "region-b"]);
+    let (next, released) =
+        notified_failover_domains(baseline, [("region-a".into(), true, false, 12)].into_iter());
+    assert_eq!(next, baseline);
+    assert!(released.is_empty());
+}
+
 #[tokio::test]
 async fn registered_failover_callbacks_preserve_catchup_and_release_only_eligible_updates() {
     let directory = tempfile::tempdir().unwrap();

@@ -962,6 +962,21 @@ impl MatchingRuntime {
         Ok(runtime)
     }
 
+    fn failover_catch_up(
+        version: Arc<Mutex<Option<i64>>>,
+    ) -> crate::matching_domain_cache::CatchUpCallback {
+        Arc::new(move |entries, prepare, changed| {
+            let highest = entries
+                .iter()
+                .map(|entry| entry.failover_notification_version)
+                .max()
+                .unwrap_or_default();
+            *version.lock().expect("Matching failover callback version lock") = Some(highest);
+            prepare();
+            changed(entries);
+        })
+    }
+
     async fn start_domain_cache(
         domains: cadence_persistence::InMemoryDomainStore,
         cache: Arc<crate::matching_domain_cache::MatchingDomainCache>,
@@ -1034,22 +1049,7 @@ impl MatchingRuntime {
                     *version = Some(previous.map_or(current, |old| old.max(current)));
                 }
             });
-            let catch_up: crate::matching_domain_cache::CatchUpCallback = Arc::new({
-                let notification_version = notification_version.clone();
-                move |entries, prepare, changed| {
-                    *notification_version
-                        .lock()
-                        .expect("Matching failover callback version lock") = Some(
-                        entries
-                            .iter()
-                            .map(|entry| entry.failover_notification_version)
-                            .max()
-                            .unwrap_or_default(),
-                    );
-                    prepare();
-                    changed(entries);
-                }
-            });
+            let catch_up = Self::failover_catch_up(notification_version);
             cache.register_callback("matching", catch_up, prepare, changed);
             Ok(())
         })
@@ -1662,6 +1662,26 @@ mod tests {
                     >
             }),
         )
+    }
+
+    #[tokio::test]
+    async fn err_if_shard_ownership_lost_checks_both_cached_and_new_managers() {
+        use crate::matching_shard_distributor::GetShardProcessError;
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let owned = installed_ownership_check(100, false, calls.clone(), Ok(()));
+        let lost = installed_ownership_check(
+            100,
+            false,
+            calls.clone(),
+            Err(GetShardProcessError::NotFound("queue".into())),
+        );
+        for cached in [false, true] {
+            owned("queue".into(), cached).await.unwrap();
+            let status = lost("queue".into(), cached).await.unwrap_err();
+            assert_eq!(status.code(), tonic::Code::Aborted);
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
     }
 
     #[tokio::test]
