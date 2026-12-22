@@ -21,10 +21,14 @@ def recovery_result(rows,fault,rate):
     # Five consecutive seconds of arrivals after restoration must all complete
     # correctly within the same 1s latency target. Recovery time is the END of
     # the first qualifying window, not just the first successful RPC.
-    for offset in range(max(0,int(end-restored)-4)):
+    # The last arrival in a full window is one interval before its end.
+    # Count the arrivals themselves instead of requiring a following sample.
+    for offset in range(max(0, int(end - restored) - 3)):
         begin=restored+offset
         window=[r for r in rows if begin<=stamp(r['scheduled'])<begin+5]
-        if len(window)>=int(5*rate) and all(r['correct'] and r['completion_ms']<=1000 for r in window):
+        if (len(window) == 5 * rate
+                and len({r['scheduled'] for r in window}) == len(window)
+                and all(r['correct'] and 0 <= r['completion_ms'] <= 1000 for r in window)):
             return {'recovered':True,'seconds_after_restore':offset+5,'stable_window_seconds':5}
     return {'recovered':False,'seconds_after_restore':None,'reason':'no full healthy 5s window before arrivals ended'}
 

@@ -84,6 +84,9 @@ def summarize(rows, manifest):
 
 def main(path):
     root=Path(path);manifest=json.loads((root/'manifest.json').read_text());runs={}
+    failures = sorted(f.name for f in root.glob('*-failure.json'))
+    if failures:
+        raise ValueError('failed benchmark arms: ' + ', '.join(failures))
     for file in sorted(root.glob('*-samples.jsonl')):
         runs[file.stem.removesuffix('-samples')]=summarize([json.loads(line) for line in file.read_text().splitlines()],manifest)
     if len(runs)!=manifest['repetitions']*2:raise ValueError('incomplete arm matrix')

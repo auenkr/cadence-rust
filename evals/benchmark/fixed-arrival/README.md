@@ -173,3 +173,14 @@ and correctness counts. Raw ledgers/logs remain ignored and expire with artifact
 Only a deliberately selected compact final report should be committed.
 
 Suite-mode CI artifacts now contain only `suite-summary.json` and `ci.exit`; verbose logs and ledgers are excluded to keep retention small. Standalone smoke mode still uploads its raw temporary evidence.
+
+## Compare downloaded suite results
+
+Place each downloaded `suite-summary.json` in its own subdirectory of `downloads/`. Save a JSON array of Actions run records in `statuses.json`. Each record needs `url`, `conclusion` and `headSha`. Use `[]` if those records are unavailable.
+
+```sh
+python3 evals/benchmark/fixed-arrival/compare_suite.py downloads \
+  --statuses statuses.json --output comparison.md
+```
+
+The report keeps each input suite separate. It reads the source and harness revisions, measurement duration, repetition count and offset from each stage manifest. A failed stage, incomplete repetition set, invalid generator or incorrect workflow prevents a passing rate and suppresses performance medians. Recovery counts show the observed healthy windows separately. Missing metrics remain unavailable. Historical reports under `reports/` describe only their original source revisions.
