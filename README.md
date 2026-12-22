@@ -31,6 +31,8 @@ This example uses local development credentials, unencrypted RPC and automatic s
 
 ## What was tested
 
+The [final validation record](memory/evidence/maintenance-closeout-20261222.md) lists the CI runs, tested revisions, executable hashes and remaining limits.
+
 - **Local demo** passed the [restart check](https://github.com/auenkr/cadence-rust/actions/runs/51005378807). The Go SDK completed an echo workflow on each side of a server restart. The CLI then read the original workflow’s completion event.
 - **Published v0.5.1** passed [release checks](memory/evidence/v051-release-candidate/README.md) including SQLite upgrade and restart, MongoDB interoperability and DynamoDB Local restart. The [image build](https://github.com/auenkr/cadence-rust/actions/runs/48289866016) exercised the Go SDK against MySQL and DynamoDB Local.
 - **Later source on master** has separate [workspace, SDK, restart and benchmark results](memory/evidence/performance-snapshot-20261211.md). The snapshot recorded 4,094 passing tests and 45 ignored. The advanced canary allowed a visibility archival failure and its parent failure. Review those limits before relying on archival.
