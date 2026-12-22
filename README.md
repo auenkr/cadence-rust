@@ -31,11 +31,12 @@ This example uses local development credentials, unencrypted RPC and automatic s
 
 ## What was tested
 
-The [final validation record](memory/evidence/maintenance-closeout-20261222.md) lists the CI runs, tested revisions, executable hashes and remaining limits.
+The [release qualification record](memory/evidence/stable-candidate-20261222/README.md) lists the tested revisions, executable hashes, failures and reruns. The [earlier closeout](memory/evidence/maintenance-closeout-20261222.md) covers the published quickstart.
+The candidate remains unreleased. In the [capacity tests](memory/evidence/stable-candidate-20261222/README.md#poller-comparison-and-release-decision), both implementations met the target at 50 workflow starts per second with 16 SDK pollers. Neither consistently met it at 100. Three Matching parity checks also remain open.
 
 - **Local demo** passed the [restart check](https://github.com/auenkr/cadence-rust/actions/runs/51005378807). The Go SDK completed an echo workflow on each side of a server restart. The CLI then read the original workflow’s completion event.
 - **Published v0.5.1** passed [release checks](memory/evidence/v051-release-candidate/README.md) including SQLite upgrade and restart, MongoDB interoperability and DynamoDB Local restart. The [image build](https://github.com/auenkr/cadence-rust/actions/runs/48289866016) exercised the Go SDK against MySQL and DynamoDB Local.
-- **Later source on master** has separate [workspace, SDK, restart and benchmark results](memory/evidence/performance-snapshot-20261211.md). The snapshot recorded 4,094 passing tests and 45 ignored. The advanced canary allowed a visibility archival failure and its parent failure. Review those limits before relying on archival.
+- **Source canaries** passed the basic and advanced single-cluster suites on MySQL, PostgreSQL and Cassandra for Go and Rust. The [case counts](memory/evidence/stable-candidate-20261222/canaries.csv) include visibility archival and its parent workflow. These runs used a zero-retention test domain and a two-minute deletion jitter range. They do not cover cross-cluster archival or certify the published image.
 - **Compatibility** depends on the service mix, storage backend and workload. The [evaluation guide](evals/README.md) maps checks to those configurations. For Cassandra replication, read the [queue fencing instructions](rust/README.md#cassandra-domain-replication-queue-cleanup) before changing writers.
 
 ## Source and license

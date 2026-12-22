@@ -91,7 +91,7 @@ rust-ci.yml,clean_target=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,cancelled
 rust-ci.yml,clean_target=true dynamodb_local=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,failure,https://github.com/auenkr/cadence-rust/actions/runs/51021630739
 docker-dropin-e2e.yml,db=mysql worker_impl=rust canary=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,success,https://github.com/auenkr/cadence-rust/actions/runs/51021637436
 docker-dropin-e2e.yml,db=postgres worker_impl=rust canary=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,success,https://github.com/auenkr/cadence-rust/actions/runs/51021643685
-docker-dropin-e2e.yml,db=cassandra worker_impl=rust canary=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51021649545
+docker-dropin-e2e.yml,db=cassandra worker_impl=rust canary=true,cbca8b65c66ebe70eadc9bb301adff83831c8a92,failure,https://github.com/auenkr/cadence-rust/actions/runs/51021649545
 recovery-timing.yml,database=postgres,cbca8b65c66ebe70eadc9bb301adff83831c8a92,success,https://github.com/auenkr/cadence-rust/actions/runs/51022559251
 recovery-timing.yml,database=cassandra,cbca8b65c66ebe70eadc9bb301adff83831c8a92,failure,https://github.com/auenkr/cadence-rust/actions/runs/51022567134
 rust-ci.yml,,77e33f64fd87c7c673abff8f7adae11474f669fd,cancelled,https://github.com/auenkr/cadence-rust/actions/runs/51022901768
@@ -104,20 +104,28 @@ eval-checks.yml,,9bacfb3f3894c3e5823b7004ce592432a58c4e46,cancelled,https://gith
 eval-checks.yml,,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,success,https://github.com/auenkr/cadence-rust/actions/runs/51034300697
 rust-ci.yml,,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,cancelled,https://github.com/auenkr/cadence-rust/actions/runs/51034300689
 matching-live-tests.yml,lane=cassandra,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,failure,https://github.com/auenkr/cadence-rust/actions/runs/51036842503
-docker-drop-in.yml,,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51036848321
+docker-drop-in.yml,,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,failure,https://github.com/auenkr/cadence-rust/actions/runs/51036848321
 docker-dropin-e2e.yml,worker_impl=rust worker_only=true canary=false,c2aec9628458c4f21abbc06b13a4b4e3f2e4753b,success,https://github.com/auenkr/cadence-rust/actions/runs/51036854838
 eval-checks.yml,,976c3d34c2aa1547d699aefde8c409e14a395155,success,https://github.com/auenkr/cadence-rust/actions/runs/51037286755
 rust-ci.yml,,976c3d34c2aa1547d699aefde8c409e14a395155,success,https://github.com/auenkr/cadence-rust/actions/runs/51037286848
 eval-checks.yml,,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51042804251
 rust-ci.yml,clean_target=true,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51044749275
-rust-ci.yml,clean_target=true dynamodb_local=true,5258fc1ff44f7bbffb2e471a148dd5d314656d83,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51044755049
+rust-ci.yml,clean_target=true dynamodb_local=true,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51044755049
 matching-live-tests.yml,lane=mysql,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51044761220
 matching-live-tests.yml,lane=peers,5258fc1ff44f7bbffb2e471a148dd5d314656d83,failure,https://github.com/auenkr/cadence-rust/actions/runs/51044768252
 frontend-mixed-gate.yml,worker_scheduler=true fresh=true,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51044774618
 matching-live-tests.yml,lane=cassandra,5258fc1ff44f7bbffb2e471a148dd5d314656d83,success,https://github.com/auenkr/cadence-rust/actions/runs/51044781340
 eval-checks.yml,,02f7abfdeb59e4448592c73be4e2fa908e60d9be,success,https://github.com/auenkr/cadence-rust/actions/runs/51044893936
 matching-live-tests.yml,lane=peers,a5d69426405e45f206b14820af54e5e363ff01f7,failure,https://github.com/auenkr/cadence-rust/actions/runs/51048080872
-sdk-client-capacity.yml,mode=compare,a5d69426405e45f206b14820af54e5e363ff01f7,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51048086851
-frontend-matching-benchmark.yml,fresh_build=true sdk_openloop=true sdk_suite=true service=all sdk_repetitions=3,a5d69426405e45f206b14820af54e5e363ff01f7,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51048094368
-docker-drop-in.yml,,2c8395ec23b74590514a6987cfa45bbe3d5e25ff,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51048377516
-docker-dropin-e2e.yml,db=cassandra worker_impl=rust canary=false,2c8395ec23b74590514a6987cfa45bbe3d5e25ff,in_progress,https://github.com/auenkr/cadence-rust/actions/runs/51048385189
+sdk-client-capacity.yml,mode=compare,a5d69426405e45f206b14820af54e5e363ff01f7,success,https://github.com/auenkr/cadence-rust/actions/runs/51048086851
+frontend-matching-benchmark.yml,fresh_build=true sdk_openloop=true sdk_suite=true service=all sdk_repetitions=3,a5d69426405e45f206b14820af54e5e363ff01f7,failure,https://github.com/auenkr/cadence-rust/actions/runs/51048094368
+docker-drop-in.yml,,2c8395ec23b74590514a6987cfa45bbe3d5e25ff,success,https://github.com/auenkr/cadence-rust/actions/runs/51048377516
+docker-dropin-e2e.yml,db=cassandra worker_impl=rust canary=false,2c8395ec23b74590514a6987cfa45bbe3d5e25ff,success,https://github.com/auenkr/cadence-rust/actions/runs/51048385189
+eval-checks.yml,,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51050228944
+rust-ci.yml,,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51050228724
+matching-live-tests.yml,lane=peers,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51052176003
+recovery-timing.yml,database=cassandra,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51052183023
+rust-ci.yml,clean_target=true,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51052189220
+matching-live-tests.yml,lane=all,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51054208084
+frontend-matching-benchmark.yml,sdk_openloop=true sdk_suite=true service=all sdk_repetitions=3 worker_pollers=16 source_ref=a5d69426405e45f206b14820af54e5e363ff01f7,f63469def641e45ac8e5242137b3f835ed176a80,failure,https://github.com/auenkr/cadence-rust/actions/runs/51069410577
+frontend-matching-benchmark.yml,sdk_openloop=true sdk_suite=true service=all sdk_repetitions=3 worker_pollers=16 capacity_rates=50 source_ref=a5d69426405e45f206b14820af54e5e363ff01f7,f63469def641e45ac8e5242137b3f835ed176a80,success,https://github.com/auenkr/cadence-rust/actions/runs/51069481609
