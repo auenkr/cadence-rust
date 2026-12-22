@@ -7006,9 +7006,15 @@ impl InMemoryExecutionStore {
         let inner = self.inner.read().expect("execution store lock");
         let key = (self.domain_id(&inner, domain), task_list.to_owned());
         let (backlog, last_id) = if activity {
-            inner.activity_queues.get(&key).map(|q| (q.len(), q.last_id))
+            inner
+                .activity_queues
+                .get(&key)
+                .map(|q| (q.len(), q.last_id))
         } else {
-            inner.decision_queues.get(&key).map(|q| (q.len(), q.last_id))
+            inner
+                .decision_queues
+                .get(&key)
+                .map(|q| (q.len(), q.last_id))
         }
         .unwrap_or_default();
         // Go matching/config.RangeSize and tasklist.rangeIDToTaskIDBlock.
@@ -8607,11 +8613,21 @@ mod advanced_tests {
         }
         let requeue = || store.requeue_decision_task("d", "w", &started.run_id, 2);
         requeue().unwrap();
-        let block = || store.task_list_status("d", "tl", false).task_id_block.unwrap();
+        let block = || {
+            store
+                .task_list_status("d", "tl", false)
+                .task_id_block
+                .unwrap()
+        };
         assert_eq!(block().end_id, 100_000);
         {
             let mut inner = store.inner.write().unwrap();
-            inner.decision_queues.values_mut().next().unwrap().pop_front();
+            inner
+                .decision_queues
+                .values_mut()
+                .next()
+                .unwrap()
+                .pop_front();
         }
         requeue().unwrap();
         assert_eq!(block().start_id, 100_001);

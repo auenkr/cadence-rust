@@ -403,10 +403,22 @@ mod tests {
             ("matching.partitionDownscaleSustainedDuration", r#""33ns""#),
             ("matching.adaptiveScalerUpdateInterval", r#""34ns""#),
             ("matching.taskIsolationPollerWindow", r#""36ns""#),
-            ("matching.isolationGroupUpscaleSustainedDuration", r#""37ns""#),
-            ("matching.isolationGroupDownscaleSustainedDuration", r#""38ns""#),
-            ("matching.isolationGroupHasPollersSustainedDuration", r#""39ns""#),
-            ("matching.isolationGroupNoPollersSustainedDuration", r#""40ns""#),
+            (
+                "matching.isolationGroupUpscaleSustainedDuration",
+                r#""37ns""#,
+            ),
+            (
+                "matching.isolationGroupDownscaleSustainedDuration",
+                r#""38ns""#,
+            ),
+            (
+                "matching.isolationGroupHasPollersSustainedDuration",
+                r#""39ns""#,
+            ),
+            (
+                "matching.isolationGroupNoPollersSustainedDuration",
+                r#""40ns""#,
+            ),
             ("matching.isolationGroupsPerPartition", "41"),
             ("matching.taskListMinimumWritePartitions", "1"),
             ("system.allIsolationGroups", r#"["zone-1","zone-2"]"#),
