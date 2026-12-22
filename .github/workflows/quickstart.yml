@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   smoke:
+    if: github.repository == 'auenkr/cadence-rust' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -25,17 +26,27 @@ jobs:
       - name: Verify the documented domain and run SDK echo across a server restart
         run: |
           set -euo pipefail
-          docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain register --rd 1
+          cli() {
+            docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo "$@"
+          }
+          cli domain register --rd 1 | grep -F 'Domain demo successfully registered.'
           (cd evals/e2e/frontend-gate && go build -mod=readonly -p 2 -o "$RUNNER_TEMP/sdk" ./benchmark)
           for phase in initial restarted; do
             if [[ "$phase" == restarted ]]; then
               docker compose restart cadence
               docker compose up -d --wait --wait-timeout 300
             fi
-            docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain describe
+            cli domain describe | tee "$phase-domain.txt"
+            grep -Fx 'Name: demo' "$phase-domain.txt"
+            grep -Fx 'Status: REGISTERED' "$phase-domain.txt"
+            grep -Fx 'RetentionInDays: 1' "$phase-domain.txt"
             timeout 180 "$RUNNER_TEMP/sdk" -label "$phase" -domain demo -requests 1 -warmup 1 -concurrency 1 -output "$phase.json"
             jq -e '.successful == 1 and .failed == 0' "$phase.json"
           done
+          # Query the original execution, so a fresh empty server cannot pass.
+          workflow=$(jq -er '.[0].workflow_id | select(length > 0)' initial-samples.json)
+          run=$(jq -er '.[0].run_id | select(length > 0)' initial-samples.json)
+          cli workflow show --workflow_id "$workflow" --run_id "$run" | grep -F WorkflowExecutionCompleted
       - if: failure()
         run: docker compose logs --tail 100
       - if: always()

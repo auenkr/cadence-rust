@@ -35,7 +35,12 @@ services:
       - "127.0.0.1:7933:7933"
       - "127.0.0.1:7833:7833"
     healthcheck:
-      test: ["CMD", "cadence", "--address", "cadence:7833", "--transport", "grpc", "domain", "list"]
+      # The CLI can return zero even when the RPC fails.
+      test:
+        - CMD-SHELL
+        - >-
+          cadence --address cadence:7833 --transport grpc --domain cadence-system
+          domain describe | grep -q '^Status: REGISTERED'
       interval: 5s
       timeout: 10s
       retries: 45
