@@ -108,7 +108,7 @@ phase focused-cassandra-config-tests cargo test --locked --manifest-path rust/Ca
 phase focused-cassandra-runtime-tests cargo test --locked --manifest-path rust/Cargo.toml -p cadence-persistence --lib cassandra::blocking_session_tests -- --nocapture
 phase focused-matching-cassandra-tests cargo test --locked --manifest-path rust/Cargo.toml -p cadence-persistence --lib matching_cassandra::tests -- --nocapture
 phase shared-semaphore-backend-tests cargo test --locked --manifest-path rust/Cargo.toml -p cadence-persistence --lib semaphores::tests -- --nocapture
-phase semaphore-rpc-test cargo test --locked --manifest-path rust/Cargo.toml -p cadence-server --lib matching_rpc_tests::matching_rpc_semaphore_acquire_grants_and_reports_no_slot -- --exact --nocapture
+phase semaphore-rpc-test cargo test --locked --manifest-path rust/Cargo.toml -p cadence-matching --lib grpc_matching::durable_tests::matching_rpc_semaphore_acquire_grants_and_reports_no_slot -- --exact --nocapture
 phase strict-persistence-clippy cargo clippy --locked --manifest-path rust/Cargo.toml -p cadence-persistence --all-targets -- -D warnings
 phase matching-server-build cargo build --locked --manifest-path rust/Cargo.toml -p cadence-matching --bin cadence-matching
 

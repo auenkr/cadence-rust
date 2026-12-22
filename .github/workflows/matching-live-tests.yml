@@ -1,0 +1,97 @@
+name: Matching live integration tests
+on:
+  workflow_dispatch:
+    inputs:
+      lane:
+        type: choice
+        description: Select the live dependency
+        options: [all, sqlite, mysql, cassandra, peers]
+        default: all
+
+permissions:
+  contents: read
+concurrency:
+  group: matching-live-${{ github.ref }}-${{ inputs.lane }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    if: github.repository == 'auenkr/cadence-rust' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(inputs.lane == 'all' && '["sqlite","mysql","cassandra","peers"]' || format('["{0}"]', inputs.lane)) }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-live
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: '0'
+      CARGO_SAFE: cargo
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        if: matrix.lane == 'peers' || matrix.lane == 'cassandra'
+        with:
+          node-version: 24
+      - name: Install probe dependencies
+        if: matrix.lane == 'peers' || matrix.lane == 'cassandra'
+        run: npm ci --prefix evals --ignore-scripts --no-audit --no-fund
+      - name: Exercise live test fixtures and verify test selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$CARGO_TARGET_DIR"
+          mkdir -p out
+          git rev-parse HEAD > out/head.txt
+          trap 'echo $? > out/test.exit' EXIT
+          case "$LANE" in
+            sqlite)
+              python3 evals/compat/run-matching-storage-compat.py 2>&1 | tee out/test.log
+              grep -F 'matching_sqlite_go_database_interop ... ok' out/test.log
+              grep -F 'go_domain_store_database_interop ... ok' out/test.log
+              ;;
+            mysql)
+              python3 evals/compat/run-matching-mysql-interop.py 2>&1 | tee out/test.log
+              grep -F 'mysql_interop_harness ... ok' out/test.log
+              grep -F 'mysql_async_tls_uses_go_socket_timeout_options ... ok' out/test.log
+              test "$(grep -c 'matching_mysql::tests::timed_domain_query_.* ... ok' out/test.log)" -ge 8
+              ;;
+            cassandra)
+              export CADENCE_CASSANDRA_VALIDATION_ARTIFACTS="$RUNNER_TEMP/cassandra"
+              bash evals/compat/run-matching-cassandra-validation.sh 2>&1 | tee out/test.log
+              grep -R -F 'go_seed_rust_write_restart_go_verify ... ok' "$RUNNER_TEMP/cassandra/go-rust-go"
+              ;;
+            peers)
+              bash evals/compat/run-shard-distributor-go-interop.sh 2>&1 | tee out/test.log
+              grep -F 'rust_executor_and_spectator_interoperate_with_pinned_go_handlers ... ok' out/test.log
+              python3 evals/e2e/matching/run-go-service-baseline.py --matching-delivery \
+                --artifacts-dir "$RUNNER_TEMP/delivery" 2>&1 | tee -a out/test.log
+              grep -F 'matching_delivery_go_history ... ok' "$RUNNER_TEMP/delivery/probe.log"
+              ;;
+          esac
+          git diff --exit-code -- rust/Cargo.lock
+      - name: Record executable hashes
+        if: always()
+        run: |
+          mkdir -p out
+          find "$CARGO_TARGET_DIR/debug" -type f -executable \
+            \( -name 'cadence_persistence-*' -o -name 'matching_mysql_interop-*' \
+            -o -name 'cadence-matching' -o -name 'matching_delivery-*' \
+            -o -name 'shard_distributor_go_interop-*' \) -print0 | xargs -0 -r sha256sum | tee out/rust-binary.sha256
+          test -s out/rust-binary.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matching-live-${{ matrix.lane }}
+          path: out/
+          retention-days: 3

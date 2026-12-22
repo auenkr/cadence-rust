@@ -1212,8 +1212,8 @@ try:
 
                     prometheus_thread = threading.Thread(target=scrape_prometheus, daemon=True)
                     prometheus_thread.start()
-                if matching_test_executable and (args.rust_matching or args.matching_restart):
-                    probe_environment = {**os.environ, 'CADENCE_MATCHING_DELIVERY_TEST_EXECUTABLE': str(matching_test_executable)}
+                if matching_test_executable:
+                    probe_environment = {**(probe_environment or os.environ), 'CADENCE_MATCHING_DELIVERY_TEST_EXECUTABLE': str(matching_test_executable)}
                 if production_matching:
                     probe_environment = {**os.environ,
                         'CADENCE_RUST_MATCHING_PRODUCTION_BINARY': str(rust_matching_binary),
