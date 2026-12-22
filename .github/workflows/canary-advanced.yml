@@ -158,9 +158,11 @@ jobs:
           for i in $(seq 1 90); do
             docker exec elasticsearch curl -fsS http://localhost:9200 >/dev/null 2>&1 && break; sleep 2
           done
-          # development_es.yaml lacks system.workflowDeletionJitterRange (development.yaml sets 1);
-          # without it the history-archival DeleteHistoryEvent timer is jittered up to 60 min.
-          { cat go/config/dynamicconfig/development_es.yaml; echo; printf 'system.workflowDeletionJitterRange:\n  - value: 1\n'; } > "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml"
+          # The archival domain retains workflows for zero days. At range 1 both
+          # engines disable jitter, so history deletion races the close transfer
+          # that writes visibility. Range 2 spreads deletion across 0..119s,
+          # within the upstream 180s activity deadline (the default spans 60m).
+          { cat go/config/dynamicconfig/development_es.yaml; echo; printf 'system.workflowDeletionJitterRange:\n  - value: 2\n'; } > "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml"
           mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
           chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 \
@@ -248,6 +250,8 @@ jobs:
           name: canary-advanced-${{ matrix.arm }}
           path: |
             out/canary.log
+            out/archive-index.txt
+            out/dynamicconfig-canary.yaml
             out/canary-errors.txt
             out/summary.txt
             out/closed.json
