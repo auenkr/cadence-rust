@@ -42,6 +42,12 @@ struct Fixture {
     #[serde(default)]
     isolation_groups: Vec<String>,
 }
+fn long_poll<T>(message: T) -> Request<T> {
+    let mut request = Request::new(message);
+    request.set_timeout(Duration::from_secs(20));
+    request
+}
+
 #[tokio::test]
 #[ignore = "requires original Go History; run evals/e2e/matching/run-go-service-baseline.py --matching-delivery"]
 async fn matching_delivery_go_history() {
@@ -222,7 +228,7 @@ async fn matching_delivery_go_history() {
     let poll_list = list.clone();
     let bytes = if fixture.kind == "activity" {
         matching
-            .poll_for_activity_task(Request::new(m::PollForActivityTaskRequest {
+            .poll_for_activity_task(long_poll(m::PollForActivityTaskRequest {
                 domain_id: fixture.domain_id.clone(),
                 poller_id: "go-boundary-poller".into(),
                 request: Some(p::PollForActivityTaskRequest {
@@ -239,7 +245,7 @@ async fn matching_delivery_go_history() {
             .encode_to_vec()
     } else {
         matching
-            .poll_for_decision_task(Request::new(m::PollForDecisionTaskRequest {
+            .poll_for_decision_task(long_poll(m::PollForDecisionTaskRequest {
                 domain_id: fixture.domain_id.clone(),
                 poller_id: "go-boundary-poller".into(),
                 request: Some(p::PollForDecisionTaskRequest {

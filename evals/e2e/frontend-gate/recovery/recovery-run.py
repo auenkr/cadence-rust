@@ -12,6 +12,7 @@ wall-clock start/end per workflow; a workflow that never completes within its de
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import statistics
 import subprocess
@@ -97,7 +98,10 @@ def schema_version(compose, env, name):
     r = subprocess.run(compose("exec", "-T", "cassandra", "cqlsh", "-e", q), cwd=ROOT, env=env, capture_output=True, text=True)
     out = r.stdout.strip()
     (OUT / f"schema-version-{name}.txt").write_text(out + "\n" + r.stderr)
-    return out
+    rows = re.findall(r"^\s*(cadence(?:_visibility)?)\s*\|\s*(\d+\.\d+)\s*$", out, re.M)
+    if r.returncode or len(rows) != 2 or set(dict(rows)) != {"cadence", "cadence_visibility"}:
+        raise RuntimeError(f"invalid Cassandra schema versions in schema-version-{name}.txt")
+    return dict(rows)
 
 
 def pct(v, p):
@@ -116,6 +120,8 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     rust_services = {x for x in args.rust_services.split(",") if x}
     scenarios = args.scenarios.split(",")
+    if "cold_fresh" in scenarios and scenarios.index("cold_fresh") != 0:
+        ap.error("cold_fresh must run before restart scenarios")
     env = os.environ.copy()
     ov = OUT / "resource-limits.yaml"
     ov.write_text("services:\n" + "".join(
@@ -153,7 +159,7 @@ def main():
                         if not wait_stable(samples, t_up, False, 300):
                             raise RuntimeError("cluster never became stable after untimed bring-up")
                         time.sleep(3)
-                    if args.database == "cassandra":
+                    if args.database == "cassandra" and "cold_fresh" not in scenarios:
                         baseline_sv = schema_version(compose, arm_env, f"{tag}-baseline")
                     for sc in scenarios:
                         ev = {"scenario": sc, "arm": arm, "rep": rep}
@@ -179,7 +185,10 @@ def main():
                             raise RuntimeError(f"unknown scenario {sc}")
                         ev["stable_reached"] = wait_stable(samples, ev["t0_ns"], fresh, args.limit)
                         ev.update(analyse(load(samples), ev["t0_ns"], fresh))
-                        if baseline_sv is not None:
+                        if args.database == "cassandra":
+                            # On a fresh start the database did not exist before compose up.
+                            if baseline_sv is None:
+                                baseline_sv = schema_version(compose, arm_env, f"{tag}-baseline")
                             ev["schema_version"] = schema_version(compose, arm_env, f"{tag}-{sc}")
                             ev["schema_version_intact"] = ev["schema_version"] == baseline_sv and bool(baseline_sv)
                         ev["restart_cmd_ms"] = (ev.get("restarted_ns", ev["t0_ns"]) - ev["t0_ns"]) / 1e6
