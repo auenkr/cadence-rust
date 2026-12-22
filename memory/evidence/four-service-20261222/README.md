@@ -53,3 +53,135 @@ workflow ID and keyword. The corresponding sanity parent also failed.
 Artifact 17568647561 identifies child run `731dd4fc-6239-48a6-869f-5e87be8591c1`.
 The [Go-only repeat](https://github.com/auenkr/cadence-rust/actions/runs/51111663689)
 keeps the original query, timing and assertions.
+
+## Clean workspace and live fixtures
+
+[Clean CI](https://github.com/auenkr/cadence-rust/actions/runs/51108561285)
+on `597596240e7828c310bb02a5e63f88a1f997458a` used
+`/home/runner/work/_temp/cargo-target-final`. Clippy and workspace tests
+both exited 0. The workspace passed 4,107 tests with no failures and 35
+dependency-specific tests ignored. All three former Matching gap tests now
+have active coverage. The default workspace run excludes integration fixtures
+that depend on provisioned databases, Go peers or captured histories.
+
+The [PostgreSQL Go repeat](https://github.com/auenkr/cadence-rust/actions/runs/51111663689)
+passed all 23 search-attribute cases and all 20 completed sanity parents.
+The failure in the original run remains unexplained.
+
+The first [DynamoDB restart run](https://github.com/auenkr/cadence-rust/actions/runs/51109423086)
+passed writes and timed out after 90 seconds during the post-restart read.
+The [Cassandra semaphore probe](https://github.com/auenkr/cadence-rust/actions/runs/51115350029)
+queried the bucket before the ownership maps converged. The two hosts reported
+different owners. The probe now checks the 64 existing keys plus that bucket
+before racing the two grants. It still requires agreement after the grant,
+exactly one acquired token and one queued request.
+
+## Initial all-Rust measurements
+
+[Per-repetition measurements](results.csv) include each running process hash.
+Run 51097635947 recorded three alternating pairs at each completed rate. Its
+fixed and recovery job passed. Both servers completed 450/450 in each stage
+and recovered in the first qualifying five-second window. The capacity job
+hit the 90-minute limit before producing the 100 starts/s stage.
+
+| Starts/s | Rust correct | Rust p99 range | Go correct | Go p99 range |
+| ---: | ---: | ---: | ---: | ---: |
+| 5 | 450/450 | 35–37 ms | 450/450 | 57–67 ms |
+| 25 | 2,250/2,250 | 94–109 ms | 2,250/2,250 | 143–166 ms |
+| 50 | 4,500/4,500 | 167–239 ms | 4,466/4,500 | 54.6–60.0 s |
+
+At 50 starts/s all three Rust repetitions individually met the latency,
+backlog and correctness targets. The paired step failed because the Go runs
+reported start-to-close timeouts. These are diagnostic samples from a
+cancelled job, not a passing release gate.
+
+## Targeted reruns
+
+[Fresh DynamoDB CI](https://github.com/auenkr/cadence-rust/actions/runs/51116148065)
+on `f54796bd07e47bac41c516d7c0ecc398b559d3f5` passed Clippy and 4,107 tests,
+with zero failures and 37 ignored before dedicated fixtures. The post-restart
+read finished in 45.29 seconds with the same 90-second timeout. Both staging
+phases passed. This revision only changes documentation relative to 597596240.
+
+On that same revision, the following dedicated checks passed.
+
+- [History and PostgreSQL dependency tests](https://github.com/auenkr/cadence-rust/actions/runs/51115229322)
+- [MongoDB persistence](https://github.com/auenkr/cadence-rust/actions/runs/51115235639)
+- [Worker rebalance replay](https://github.com/auenkr/cadence-rust/actions/runs/51115244525) and [system workflow replay](https://github.com/auenkr/cadence-rust/actions/runs/51115258680)
+- [S3 and GCS multipart checkpoints](https://github.com/auenkr/cadence-rust/actions/runs/51115284834)
+- [Cassandra queue purge with fenced and legacy writers](https://github.com/auenkr/cadence-rust/actions/runs/51115293713)
+
+[The updated semaphore gate](https://github.com/auenkr/cadence-rust/actions/runs/51118659269)
+and [evaluation harness checks](https://github.com/auenkr/cadence-rust/actions/runs/51118656831)
+passed on `b6378a4f38ad89bfc64e400907e516611e108a15`. That change orders the
+test setup and leaves the Rust source identical to 597596240. Both running
+Matching processes matched the binary built for the test, SHA-256
+`160ec3d73ec614ba5df3fa429c8acbdeaaeaf6ab7f19697ff3f232a801ba2b63`.
+
+## Candidate tuning
+
+[32 pollers and four History shards](https://github.com/auenkr/cadence-rust/actions/runs/51109412063)
+passed fixed load and recovery. At 100 starts/s, Rust completed 9,000/9,000
+eventually. Between 1,498 and 2,214 workflows remained outstanding at the end
+of each arrival window against an allowance of 30. Completion p99 was 37.3–47.3 s
+and decision schedule-to-start p99 was 25.6–30.3 s. History used about 0.86 CPU
+cores and MySQL used 0.74–0.77, while the Rust system Worker used less than 0.004.
+The Go baseline completed 236/9,000. Neither deployment met the target.
+
+## Final comparison and release decision
+
+**Release held.** All three candidate settings missed the 100 starts/s target
+in at least two of three repetitions. The best consistently passing rate tested
+was **50 starts/s**. This is a short synthetic test on two shared CPU cores.
+It does not establish production capacity or a maximum sustainable rate.
+
+The following trials used the same three Rust executable hashes from source
+`597596240e7828c310bb02a5e63f88a1f997458a`. Each used the same polling
+configuration for both server implementations. Runner hardware varied.
+The [measurements](results.csv) include stage exit codes, the full binary
+hashes, correct workflow counts and backlog for every saved repetition.
+A failed paired stage can include individually successful Rust samples.
+
+| SDK pollers | History shards | Rust p99 at 50/s | Rust p99 at 100/s by repetition | 100/s passes |
+| ---: | ---: | ---: | --- | ---: |
+| [16](https://github.com/auenkr/cadence-rust/actions/runs/51123249752) | 4 | 111–114 ms | 0.19 s, 6.66 s, 10.11 s | 1/3 |
+| [16](https://github.com/auenkr/cadence-rust/actions/runs/51123257555) | 8 | 91–98 ms | 38.67 s, 37.38 s, 30.48 s | 0/3 |
+| [32](https://github.com/auenkr/cadence-rust/actions/runs/51109412063) | 4 | untested | 47.29 s, 42.23 s, 37.29 s | 0/3 |
+
+With 16 pollers and four shards, both implementations finished all 4,500
+workflows at 50/s. Go p99 was 155–163 ms. At 100/s, Rust finished all
+9,000 after draining, but 461 and 700 workflows remained outstanding in the
+two missed repetitions. Go finished 617/9,000 correctly. Decision dispatch
+is a priority for profiling. In the two slow Rust repetitions, p99 time from
+decision scheduling to start rose to 3.27 and 5.18 seconds.
+
+The [earlier revision repeat](https://github.com/auenkr/cadence-rust/actions/runs/51118520082)
+completed its missing measurements on the original binaries. At 50/s Rust
+passed all repetitions. At 100/s one Rust repetition recorded 1,156
+start-to-close timeouts. All three exceeded the latency limit. The
+[harness follow-up](https://github.com/auenkr/cadence-rust/actions/runs/51126708429)
+on `b06a4133455948ba62fe45ae17ae210c02124903` passed evaluation checks.
+It lets the resource collector finish writing diagnostics after a failed
+measurement without changing the failure result.
+
+## End-to-end and canary coverage
+
+[MySQL](https://github.com/auenkr/cadence-rust/actions/runs/51106150697),
+[PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51106923204)
+and [Cassandra](https://github.com/auenkr/cadence-rust/actions/runs/51106307878)
+passed Docker SDK workflow and restart checks, basic canaries and advanced
+canaries on `e6ab741731e6fb0d7d964b2d11ba27986ca582b7`. These predate the
+shared queue constants and final configuration tests. No new image was released.
+
+The final 12 canary jobs covered 156 required case records with 3,505 completed
+workflows and zero required failures. The Go PostgreSQL advanced job passed
+on its second attempt (artifact 17576367625). The Rust MySQL basic job ran
+out of time on its first attempt after a long build. Its repeat used cached
+binaries and the full test duration (artifact 17576172790). The [case ledger](canaries.csv)
+also includes the original Go failure and the standalone Go repeat.
+Exclude artifacts 17568647561 and 17571636047 when reproducing the totals.
+
+See the [Actions ledger](runs.csv), [canary and E2E hashes](canary-hashes.csv)
+and [live fixture hashes](live-hashes.csv) for provenance. The Actions ledger
+reports the final attempt of each workflow. Original failures and superseded
+runs are retained in the notes and records above.
