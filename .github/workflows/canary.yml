@@ -156,21 +156,18 @@ jobs:
           grep -i "error" out/canary.log | head -100 > out/canary-errors.txt || true
           docker logs cadence > out/server.log 2>&1 || true
           cat out/summary.txt >> $GITHUB_STEP_SUMMARY
-      - name: Assert sanity workflows passed
+      - name: Require all enabled canary cases to pass
         run: |
-          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
-          n() { C workflow list --more --pagesize 1000 --workflow_type workflow.sanity --status $1 2>/dev/null | grep -cE '^ *workflow.sanity +\|' || true; }
-          ok=$(n COMPLETED); bad=0
-          for st in FAILED TIMED_OUT TERMINATED CANCELED; do c=$(n $st); echo "sanity $st=$c"; bad=$((bad+c)); done
-          echo "sanity completed=$ok not-completed=$bad" | tee -a out/summary.txt $GITHUB_STEP_SUMMARY
-          test "$ok" -gt 0
-          test "$bad" = 0
+          set -o pipefail
+          out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary workflow listall --print_json > out/closed.json
+          python3 evals/e2e/docker-drop-in/check_canary.py out/closed.json | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: canary-${{ matrix.arm }}
           path: |
             out/*.txt
+            out/closed.json
             out/*.log
             out/rust-binary.sha256
           retention-days: 3

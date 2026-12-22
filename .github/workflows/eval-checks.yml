@@ -27,6 +27,7 @@ jobs:
           for suite in fixed-arrival paired sdk-capacity; do
             python3 -m unittest discover -v -s "evals/benchmark/$suite" -p 'test_*.py'
           done
+          python3 -m unittest discover -v -s evals/e2e/docker-drop-in
           python3 evals/e2e/gates/test-system-heap-symbolize.py -v
           python3 -m unittest discover -v -s evals/compat -p 'test_*.py'
       - uses: actions/setup-node@v4

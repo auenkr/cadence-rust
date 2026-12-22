@@ -204,21 +204,6 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
-          C workflow listall --print_json > out/closed.json 2> out/listall.log || true
-          echo '== closed workflows by type/status ==' | tee out/summary.txt
-          python3 - <<'PY' | tee -a out/summary.txt
-          import collections, json
-          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT", "COMPLETED": "COMPLETED", "FAILED": "FAILED", "CANCELED": "CANCELED", "TERMINATED": "TERMINATED", "CONTINUED_AS_NEW": "CONTINUED_AS_NEW", "TIMED_OUT": "TIMED_OUT"}
-          try:
-              rows = json.load(open("out/closed.json"))
-          except Exception as exc:
-              print(f"unable to parse workflow list JSON: {exc}")
-              rows = []
-          counts = collections.Counter((row.get("type", {}).get("name", "?"), statuses.get(row.get("closeStatus"), "?")) for row in rows)
-          for (wf, status), count in sorted(counts.items()):
-              print(f"{wf} {status}={count}")
-          PY
           grep -c -i error out/canary.log | sed 's/^/canary log error lines: /' | tee -a out/summary.txt || true
           grep -i error out/canary.log | head -100 > out/canary-errors.txt || true
           docker logs cadence > out/server.log 2>&1 || true
@@ -226,24 +211,13 @@ jobs:
           docker logs elasticsearch > out/elasticsearch.log 2>&1 || true
           docker exec -u 0 cadence chmod -R a+rX /etc/cadence/archival || true
           chmod -R a+rX out || true
+          find out/archival -type f -printf "%P %s\n" | sort > out/archive-index.txt
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
-      - name: Assert canary suite cases passed
+      - name: Require all enabled canary cases to pass
         run: |
           set -o pipefail
-          python3 - <<'PY' | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
-          import collections, json, sys
-          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT", "COMPLETED": "COMPLETED", "FAILED": "FAILED", "CANCELED": "CANCELED", "TERMINATED": "TERMINATED", "CONTINUED_AS_NEW": "CONTINUED_AS_NEW", "TIMED_OUT": "TIMED_OUT"}
-          required = {"workflow.sanity", "workflow.searchAttributes", "workflow.batch", "workflow.archival.history", "workflow.archival.visibility"}
-          rows = json.load(open("out/closed.json"))
-          counts = collections.Counter((row.get("type", {}).get("name", "?"), statuses.get(row.get("closeStatus"), "?")) for row in rows)
-          bad = 0
-          for wf in sorted(required):
-              completed = counts[(wf, "COMPLETED")]
-              failures = sum(counts[(wf, state)] for state in ("FAILED", "TIMED_OUT", "TERMINATED", "CANCELED"))
-              print(f"{wf} completed={completed} not-completed={failures}")
-              bad += failures + (completed == 0)
-          sys.exit(0 if bad == 0 else 1)
-          PY
+          out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary workflow listall --print_json > out/closed.json 2> out/listall.log
+          python3 evals/e2e/docker-drop-in/check_canary.py out/closed.json --advanced | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

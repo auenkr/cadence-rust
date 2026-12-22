@@ -26,3 +26,9 @@ Find the run with `gh run list --branch master --limit 10`. Inspect it with `gh 
 - [Matching harness](e2e/gates/README.md) documents its launch flags and database choices. [Docker scenarios](e2e/docker-drop-in/) cover split-service deployments.
 - [Fixed-arrival benchmarks](benchmark/fixed-arrival/README.md) measure behavior at a specified offered rate. [SDK capacity](benchmark/sdk-capacity/README.md) isolates the load generator. [Paired comparisons](benchmark/paired/README.md) collect resource and latency data for matched runs.
 - Compare runs with the same workload, storage durability, CPU allocation and client settings. Check completions, failures and dropped requests alongside latency. The [History polling experiment](../docs/rust-vs-go-differences.md) shows why a single concurrency level can mislead.
+
+## Check the single-cluster canaries
+
+Run `gh workflow run docker-dropin-e2e.yml --ref master -f worker_impl=rust -f db=mysql -f canary=true`. Repeat with `db=postgres` and `db=cassandra`. Each run includes the SDK sample and restart job plus basic and advanced canaries against both Go and Rust. The advanced suite adds search attributes, batch operations and filestore history and visibility archival. Both suites exclude the cross-cluster parent because they start one cluster.
+
+The [result checker](e2e/docker-drop-in/check_canary.py) requires a completion and zero failed, cancelled, terminated or timed-out executions for sanity and each enabled direct child. Nested cancellation and batch targets deliberately end without completing. An empty result, malformed status or unsuccessful CLI query fails the check. To inspect an advanced artifact, run `python3 evals/e2e/docker-drop-in/check_canary.py closed.json --advanced` from the repository root with the extracted JSON path. Omit `--advanced` for a basic artifact.
