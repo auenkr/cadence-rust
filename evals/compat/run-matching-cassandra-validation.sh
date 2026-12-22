@@ -118,14 +118,15 @@ phase matching-server-build cargo build --locked --manifest-path rust/Cargo.toml
 # its logs and inspect output under ARTIFACTS. Set
 # CADENCE_CASSANDRA_RETAIN_CONTAINER=1 to preserve that owned container.
 docker run --detach --name "$CONTAINER" --label "cadence-rust-validation-run=$CONTAINER_RUN_ID" --publish "127.0.0.1:${PORT}:9042" \
-  --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 --env MAX_HEAP_SIZE=1G \
+  --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 --env MAX_HEAP_SIZE=1G --env HEAP_NEWSIZE=256M \
   --env CASSANDRA_CLUSTER_NAME=cadence-rust-matching-validation "$IMAGE" \
   | tee "$ARTIFACTS/cassandra-container-id.txt"
 for attempt in $(seq 1 120); do
   if docker exec "$CONTAINER" cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1; then break; fi
-  if (( attempt == 120 )); then
+  if (( attempt == 120 )) || [[ $(docker inspect -f "{{.State.Running}}" "$CONTAINER") != true ]]; then
     docker logs "$CONTAINER" > "$ARTIFACTS/cassandra-startup.log" 2>&1 || true
-    echo 'Cassandra did not become ready within 10 minutes.' >&2
+    tail -80 "$ARTIFACTS/cassandra-startup.log" >&2
+    echo "Cassandra failed readiness after $attempt attempts." >&2
     exit 4
   fi
   sleep 5
