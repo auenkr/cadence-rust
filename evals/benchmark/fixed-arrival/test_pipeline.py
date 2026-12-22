@@ -1,8 +1,10 @@
 import copy
+import subprocess
 import unittest
+from unittest.mock import Mock
 from datetime import datetime, timezone, timedelta
 from report import summarize, percentiles, persistence_summary, backlog_series
-from run import deployments, worker_ready
+from run import check_generator, deployments, worker_ready
 
 
 class PipelineTests(unittest.TestCase):
@@ -14,6 +16,24 @@ class PipelineTests(unittest.TestCase):
                       activity_ms=[1],activity_schedule_to_start_ms=[1],
                       decision_schedule_to_start_ms=[1,1])
         self.manifest=dict(rate=1,duration=1)
+
+    def test_failed_measurement_flushes_resources_and_stays_failed(self):
+        end, collector = Mock(), Mock()
+        end.exists.return_value = True
+        collector.wait.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, '00-rust-generate failed'):
+            check_generator(1, '00-rust', end, collector)
+        collector.wait.assert_called_once_with(timeout=30)
+        collector.wait.side_effect = subprocess.TimeoutExpired('collector', 30)
+        with self.assertRaisesRegex(RuntimeError, 'generate failed.*collector did not finish'):
+            check_generator(1, '00-rust', end, collector)
+
+    def test_failed_warmup_does_not_wait_for_unstarted_collection(self):
+        end, collector = Mock(), Mock()
+        end.exists.return_value = False
+        with self.assertRaisesRegex(RuntimeError, '00-go-generate failed'):
+            check_generator(1, '00-go', end, collector)
+        collector.wait.assert_not_called()
 
     def test_matching_only(self):
         go,rust=deployments('go'),deployments('rust')

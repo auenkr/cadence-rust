@@ -38,6 +38,23 @@ def capture(command, env=None):
     return subprocess.check_output(command, cwd=ROOT, env=env, text=True).strip()
 
 
+def check_generator(status, key, end, collector):
+    if not status:
+        return
+    error = f'{key}-generate failed ({status}); see {key}-generate.log'
+    # A measured workflow error exits 1 after the end marker is written.
+    # Give the collector time to flush the final sample before teardown.
+    # A failed warmup never starts collection and has no end marker.
+    if end.exists():
+        try:
+            result = collector.wait(timeout=30)
+            if result:
+                error += f'; resource collector exited {result}'
+        except subprocess.TimeoutExpired:
+            error += '; resource collector did not finish within 30s'
+    raise RuntimeError(error)
+
+
 def deployments(arm, service='matching'):
     images = dict.fromkeys(('frontend', 'matching', 'history', 'worker'), 'cadence-go:ci')
     if arm == 'rust':
@@ -218,12 +235,13 @@ def main():
                             '--max-seconds',str(a.warmup+a.duration+400),'--pids',*pids],
                             stdout=(OUT/(key+'-profile.log')).open('w'),stderr=subprocess.STDOUT)
                     try:
-                        run(['taskset','-c',str(cpus[0]),*common,'-mode','generate','-rate',str(a.rate),
+                        status = run(['taskset','-c',str(cpus[0]),*common,'-mode','generate','-rate',str(a.rate),
                             '-warmup',f'{a.warmup}s','-duration',f'{a.duration}s',
                             '-payload-bytes',str(a.payload_bytes),'-activity-ms',str(a.activity_ms),
                             '-prefix',key,'-measurement-start-file',start,'-measurement-end-file',end,
                             '-collector-ready-file',ready,'-output',OUT/(key+'-samples.jsonl')],
-                            key+'-generate',timeout=a.warmup+a.duration+360)
+                            key+'-generate',timeout=a.warmup+a.duration+360,check=False)
+                        check_generator(status, key, end, collector)
                         w1,t1=proc_cpu(sdk_worker.pid),time.monotonic()
                         (OUT/(key+'-sdkworker.json')).write_text(json.dumps({'cpu_seconds':w1-w0,'elapsed_seconds':t1-t0,'average_cpu_cores':(w1-w0)/(t1-t0),'pollers':a.worker_pollers}))
                         if fault is not None and fault.wait(timeout=30): raise RuntimeError('fault injection failed')

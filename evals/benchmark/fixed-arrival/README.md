@@ -122,7 +122,30 @@ To watch and download compact local results:
 python3 evals/benchmark/fixed-arrival/watch-benchmark.py <run-id> --service history
 ```
 
-## Five-configuration smoke suite
+## Run the four-service comparison
+
+From a checkout of the pushed revision, start one rate at a time on Actions.
+Building the three Rust executables can take more than 40 minutes. Combining
+several rates in a fresh build can exhaust the 90-minute job limit before
+the last measurement is saved.
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref master \
+  -f source_ref="$(git rev-parse HEAD)" -f fresh_build=true \
+  -f sdk_openloop=true -f sdk_suite=true -f service=all \
+  -f sdk_repetitions=3 -f worker_pollers=16 -f history_shards=4 \
+  -f capacity_rates=50
+```
+
+Repeat with `capacity_rates=25` and `capacity_rates=100` for the other steps.
+Use `fresh_build=false` for tuning with the cached binaries. Compare
+`manifest.running_sha256` for all four services before combining measurements.
+Each job starts at 5 starts/s for fixed load and recovery or runs its specified
+capacity steps. Check `target_met` on every capacity repetition. A successful
+job can record a latency miss, and a failed or cancelled job can still contain
+useful diagnostic samples.
+
+## Workload and acceptance criteria
 
 Set `sdk_suite=true` on `frontend-matching-benchmark.yml` with `sdk_openloop=true`
 and `service=matching|frontend|history|all`. Each lane pairs its Rust deployment
@@ -150,11 +173,10 @@ Recovery time ends at the first complete healthy five-second arrival window
 with all workflows correct and completion latency <=1s. It is censored when
 no such window fits before arrivals end. Fault timestamps are recorded.
 
-`suite-summary.json` contains aggregates, per-service resources, hashes, config
-and correctness counts. Raw ledgers/logs remain ignored and expire with artifacts.
-Only a deliberately selected compact final report should be committed.
-
-Suite-mode CI artifacts now contain only `suite-summary.json` and `ci.exit`; verbose logs and ledgers are excluded to keep retention small. Standalone smoke mode still uploads its raw temporary evidence.
+`suite-summary.json` contains aggregates, per-service resources, hashes,
+configuration and correctness counts. The suite artifact also includes build
+logs, the harness revision, driver hashes and the exit code when available.
+Only standalone smoke mode uploads raw per-workflow evidence.
 
 ## Compare downloaded suite results
 
