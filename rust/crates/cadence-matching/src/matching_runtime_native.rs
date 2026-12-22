@@ -850,6 +850,38 @@ mod tests {
             vec![value(b"11")],
         );
         assert_eq!((bound.partition_count)(&renamed_id, &task, 0), 11);
+
+        // Go config.TestNewConfig values, applied after binding. Exercise the
+        // manager's live providers rather than just reading the overlay back.
+        for (key, json) in [
+            ("matching.numTasklistReadPartitions", "18"),
+            ("matching.forwarderMaxOutstandingPolls", "19"),
+            ("matching.forwarderMaxOutstandingTasks", "20"),
+            ("matching.forwarderMaxRatePerSecond", "21"),
+            ("matching.forwarderMaxChildrenPerNode", "22"),
+            ("matching.minTaskThrottlingBurstSize", "12"),
+            ("matching.maxTaskBatchSize", "15"),
+            ("matching.appendTaskTimeout", r#""42ns""#),
+            ("matching.outstandingTaskAppendsThreshold", "14"),
+            ("matching.localTaskWaitTime", r#""10ns""#),
+            ("matching.localPollWaitTime", r#""10ns""#),
+            ("matching.qpsTrackerInterval", r#""5s""#),
+        ] {
+            overlay
+                .lock()
+                .unwrap()
+                .update(false, key, vec![value(json.as_bytes())]);
+        }
+        assert_eq!((bound.partition_count)(&renamed_id, &task, 0), 18);
+        assert_eq!((bound.forward_polls)(&renamed_id, &task, 0), 19);
+        assert_eq!((bound.forward_tasks)(&renamed_id, &task, 0), 20);
+        assert_eq!((bound.forward_rate)(&renamed_id, &task, 0), 21);
+        assert_eq!((bound.forward_degree)(&renamed_id, &task, 0), 22);
+        assert_eq!((bound.min_burst)(&renamed_id, &task, 0), 12);
+        assert_eq!((bound.writer)(&renamed_id, &task, 0), (15, 42, 14));
+        assert_eq!((bound.task_wait)(&renamed_id, &task, 0), 10);
+        assert_eq!((bound.poll_wait)(&renamed_id, &task, 0), 10);
+        assert_eq!((bound.qps_interval)(&renamed_id, &task, 0), 5_000_000_000);
         cache.stop();
     }
 
@@ -959,6 +991,21 @@ mod tests {
             .update(false, "matching.readRangeSize", vec![value(b"42", vec![])]);
         assert_eq!((raw.batch_size)(), 17);
         assert_eq!((raw.read_range_size)(), 42);
+        for (key, json) in [
+            ("matching.getTasksBatchSize", "7"),
+            ("matching.readRangeSize", "50000"),
+            ("matching.updateAckInterval", r#""8ns""#),
+            ("matching.asyncTaskDispatchTimeout", r#""25ns""#),
+        ] {
+            overlay
+                .lock()
+                .unwrap()
+                .update(false, key, vec![value(json.as_bytes(), vec![])]);
+        }
+        assert_eq!((raw.batch_size)(), 7);
+        assert_eq!((raw.read_range_size)(), 50_000);
+        assert_eq!((raw.update_ack_interval)(), 8);
+        assert_eq!((raw.dispatch_timeout)(), 25);
     }
 
     #[test]
