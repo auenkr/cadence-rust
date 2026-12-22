@@ -55,6 +55,24 @@ def check_generator(status, key, end, collector):
     raise RuntimeError(error)
 
 
+def history_template(template, default_idle, visibility_idle):
+    # Patch only the requested MySQL store in the exact benchmark image.
+    marker = '                pluginName: "mysql"'
+    parts = template.split(marker)
+    if len(parts) != 3 or 'default:' not in parts[0] or 'visibility:' not in parts[1]:
+        raise ValueError('unexpected MySQL datastore layout')
+    for index, value in enumerate((default_idle, visibility_idle), start=1):
+        if not value:
+            continue
+        if not value.isdecimal() or not 1 <= int(value) <= 100:
+            raise ValueError('expected a positive idle connection count up to 100')
+        block = parts[index].split('        {{- else if', 1)[0]
+        if 'maxIdleConns:' in block:
+            raise ValueError('existing MySQL idle setting')
+        parts[index] = f'\n                maxIdleConns: {int(value)}' + parts[index]
+    return marker.join(parts)
+
+
 def deployments(arm, service='matching'):
     images = dict.fromkeys(('frontend', 'matching', 'history', 'worker'), 'cadence-go:ci')
     if arm == 'rust':
@@ -113,7 +131,14 @@ def main():
             if not skip:kept.append(l)
         dyn.write_text('\n'.join(kept).rstrip('\n')+'\n'+extra+'\n')
         for s in ('frontend','matching','history','worker'):svc[s]['volumes']=[f'{dyn}:/etc/cadence/dynamicconfig/development.yaml:ro']
-    override = OUT / 'limits.yml'
+    default_idle = os.environ.get('HISTORY_MYSQL_IDLE')
+    visibility_idle = os.environ.get('HISTORY_VISIBILITY_IDLE')
+    if default_idle or visibility_idle:
+        path = '/etc/cadence/config_template.yaml'
+        template = capture(['docker','run','--rm','--entrypoint','cat','cadence-go:ci',path])
+        tuned = OUT/'history-template.yaml'
+        tuned.write_text(history_template(template, default_idle, visibility_idle) + '\n')
+        svc['history'].setdefault('volumes', []).append(f'{tuned}:{path}:ro')
     override.write_text(json.dumps({'services':svc},indent=1))
     env = dict(os.environ, COMPOSE_FILE=os.pathsep.join((str(ROOT/'compose.yml'), str(override))))
     compose = ['docker', 'compose', '-p', PROJECT]
@@ -125,7 +150,7 @@ def main():
                     driver_sha256=hashlib.sha256((ROOT/'bin/driver').read_bytes()).hexdigest(),
                     cpu_affinity={'generator':cpus[0], 'sdk_worker':cpus[1], 'services_and_db':cpus[2:4]},
                     hardware=capture(['lscpu']), protocol='open-loop-one-activity-v1',
-                    variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA')},
+                    variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','HISTORY_MYSQL_IDLE','HISTORY_VISIBILITY_IDLE','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA')},
                     metrics_unavailable=['database query latency percentiles', 'server retry counters',
                                          'server queue backlog age'],
                     scope='Rust Frontend, Matching, History and system Worker' if a.service == 'all' else f'{a.service.title()} only; other core services and system Worker stay Go in both arms')
@@ -185,6 +210,15 @@ def main():
                             raise RuntimeError(f'{service} exited ({identity["State"]["ExitCode"]}); see {key}-services.log')
                         if identity['Config']['Image']!=image: raise RuntimeError('unexpected service image')
                         run(['docker','exec',cid,'cat','/etc/cadence/config/docker.yaml'],key+'-config-'+service)
+                        if service == 'history' and (default_idle or visibility_idle):
+                            rendered = (OUT/(key+'-config-history.log')).read_text()
+                            mysql = rendered.split('pluginName: "mysql"')
+                            if len(mysql) != 3:
+                                raise RuntimeError('expected two rendered MySQL stores')
+                            for section, idle in zip(mysql[1:], (default_idle, visibility_idle)):
+                                if idle and section.splitlines()[1].strip() != f'maxIdleConns: {int(idle)}':
+                                    raise RuntimeError('History idle override was not applied')
+                            manifest.setdefault('history_config_sha256', {})[key] = hashlib.sha256(rendered.encode()).hexdigest()
                         run(['docker','exec',cid,'cat','/etc/cadence/dynamicconfig/development.yaml'],key+'-dynamic-'+service)
                         if a.service == 'all':
                             prefix = 'rust_'+service if arm == 'rust' and service in ('history','worker') else arm

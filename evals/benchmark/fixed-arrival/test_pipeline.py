@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 from datetime import datetime, timezone, timedelta
 from report import summarize, percentiles, persistence_summary, backlog_series
-from run import check_generator, deployments, worker_ready
+from run import check_generator, deployments, history_template, worker_ready
 
 
 class PipelineTests(unittest.TestCase):
@@ -34,6 +34,24 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '00-go-generate failed'):
             check_generator(1, '00-go', end, collector)
         collector.wait.assert_not_called()
+
+    def test_history_template_changes_only_selected_stores(self):
+        sql = '                pluginName: "mysql"\n'
+        template = ('        default:\n' + sql + '        visibility:\n' + sql
+                    + '        {{- else if eq $db "postgres" }}\n                maxIdleConns: 20\n')
+        self.assertEqual(history_template(template, '', ''), template)
+        tuned = history_template(template, '20', '8')
+        self.assertEqual(tuned, template.replace(sql, sql + '                maxIdleConns: 20\n', 1)
+                         .replace('visibility:\n' + sql, 'visibility:\n' + sql + '                maxIdleConns: 8\n'))
+        self.assertEqual(history_template(template, '12', ''),
+                         template.replace(sql, sql + '                maxIdleConns: 12\n', 1))
+        for value in ('0', '-1', '1000', '2\n  maxConns: 90'):
+            with self.assertRaises(ValueError):
+                history_template(template, value, '')
+        with self.assertRaises(ValueError):
+            history_template(template.replace(sql, ''), '20', '')
+        with self.assertRaises(ValueError):
+            history_template(tuned, '20', '8')
 
     def test_matching_only(self):
         go,rust=deployments('go'),deployments('rust')

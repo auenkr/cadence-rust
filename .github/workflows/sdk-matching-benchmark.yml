@@ -1,7 +1,25 @@
 name: SDK service fixed arrival benchmark
+run-name: SDK ${{ inputs.service }} ${{ inputs.stage }} at ${{ inputs.rate }}/s, History idle ${{ inputs.history_idle || 'default' }}, visibility idle ${{ inputs.visibility_idle || 'default' }}
 on:
   workflow_dispatch:
     inputs:
+      stage:
+        description: Suite stages use the same 10s warmup and 30s measurement as the paired benchmark
+        type: choice
+        options: [smoke, capacity, fixed-recovery]
+        default: smoke
+      worker_pollers:
+        description: SDK pollers per task type for both arms (0 uses SDK defaults)
+        default: '0'
+      history_idle:
+        description: History MySQL default store maxIdleConns in both arms (blank preserves defaults)
+        default: ''
+      visibility_idle:
+        description: History MySQL visibility store maxIdleConns in both arms (blank preserves defaults)
+        default: ''
+      mysql_args:
+        description: Extra MySQL arguments for both arms
+        default: ''
       fresh_build:
         description: Ignore the cached Rust binaries for this tree and build with --no-cache (final evidence)
         type: boolean
@@ -75,7 +93,7 @@ jobs:
         id: binkey
         run: |
           src=benchmark-source
-          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum evals/benchmark/fixed-arrival/Dockerfile | cut -c1-16)"
+          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile || '0' }}-h0-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum evals/benchmark/fixed-arrival/Dockerfile | cut -c1-16)"
           echo "key=$key" >> "$GITHUB_OUTPUT"; echo "$key"
       - uses: actions/cache/restore@v4
         id: bincache
@@ -86,6 +104,14 @@ jobs:
       - name: Build and benchmark (all implementation in evals/benchmark/fixed-arrival)
         env:
           SERVICE: ${{ inputs.service }}
+          SUITE: ${{ inputs.stage != 'smoke' }}
+          SUITE_STAGE: ${{ inputs.stage }}
+          CAPACITY_RATES: ${{ inputs.rate }}
+          CAPACITY_REPETITIONS: ${{ inputs.repetitions }}
+          WORKER_POLLERS: ${{ inputs.worker_pollers }}
+          HISTORY_MYSQL_IDLE: ${{ inputs.history_idle }}
+          HISTORY_VISIBILITY_IDLE: ${{ inputs.visibility_idle }}
+          MYSQL_ARGS: ${{ inputs.mysql_args }}
           BENCHMARK_SOURCE_DIR: ${{ github.workspace }}/benchmark-source
           RUST_BIN_CACHE: ${{ github.workspace }}/.rust-bin
           RATE: ${{ inputs.rate }}
@@ -106,8 +132,18 @@ jobs:
           path: ${{ github.workspace }}/.rust-bin
           key: ${{ steps.binkey.outputs.key }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.stage == 'smoke'
         with:
           name: sdk-${{ inputs.service || 'matching' }}-benchmark
           path: evals/benchmark/fixed-arrival/evidence/run/
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.stage != 'smoke'
+        with:
+          name: sdk-${{ inputs.service }}-benchmark-${{ inputs.stage }}
+          path: |
+            evals/benchmark/fixed-arrival/evidence/run/suite-summary.json
+            evals/benchmark/fixed-arrival/evidence/run/ci.exit
+            evals/benchmark/fixed-arrival/evidence/run/rust-bin-source.txt
+            evals/benchmark/fixed-arrival/evidence/run/*-build.log
           retention-days: 3
