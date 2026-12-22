@@ -32,7 +32,7 @@ This example uses local development credentials, unencrypted RPC and automatic s
 ## What was tested
 
 The [release qualification record](memory/evidence/stable-candidate-20261222/README.md) lists the tested revisions, executable hashes, failures and reruns. The [earlier closeout](memory/evidence/maintenance-closeout-20261222.md) covers the published quickstart.
-The candidate remains unreleased. In the [capacity tests](memory/evidence/stable-candidate-20261222/README.md#poller-comparison-and-release-decision), both implementations met the target at 50 workflow starts per second with 16 SDK pollers. Neither consistently met it at 100. Three Matching parity checks also remain open.
+The [four-service qualification record](memory/evidence/four-service-20261222/README.md) tracks the unreleased candidate. Earlier [capacity measurements](memory/evidence/stable-candidate-20261222/README.md#poller-comparison-and-release-decision) used a Go system Worker in the Rust deployment. Use the new four-service suite for an all-Rust server comparison.
 
 - **Local demo** passed the [restart check](https://github.com/auenkr/cadence-rust/actions/runs/51005378807). The Go SDK completed an echo workflow on each side of a server restart. The CLI then read the original workflow’s completion event.
 - **Published v0.5.1** passed [release checks](memory/evidence/v051-release-candidate/README.md) including SQLite upgrade and restart, MongoDB interoperability and DynamoDB Local restart. The [image build](https://github.com/auenkr/cadence-rust/actions/runs/48289866016) exercised the Go SDK against MySQL and DynamoDB Local.
