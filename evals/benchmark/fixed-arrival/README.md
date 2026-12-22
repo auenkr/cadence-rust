@@ -75,9 +75,9 @@ Go builds/tests or mixed gates. From the repository root:
 
 ```sh
 # Existing registered entry point, initial fixed 5/s, 10s warmup, 30s measurement:
-gh workflow run frontend-matching-benchmark.yml --ref t3/matching-benchmark-harness -f sdk_openloop=true
-# New dedicated entry point (available after GitHub registers it):
-gh workflow run sdk-matching-benchmark.yml --ref t3/matching-benchmark-harness \
+gh workflow run frontend-matching-benchmark.yml --ref master -f sdk_openloop=true
+# Dedicated workflow with explicit load settings
+gh workflow run sdk-matching-benchmark.yml --ref master \
   -f rate=5 -f warmup=10 -f duration=30 -f repetitions=1 -f repetition_offset=0
 ```
 
@@ -128,13 +128,13 @@ in the request. Choose and record those before enabling capacity comparisons.
 
 ## Select a service
 
-Run the same workload against a pinned migrated source commit, replacing only
+With the desired commit checked out locally and pushed to GitHub, run the same workload against it, replacing only
 one service in the Rust arm:
 
 ```sh
-gh workflow run frontend-matching-benchmark.yml --ref <benchmark-branch> \
+gh workflow run frontend-matching-benchmark.yml --ref master \
   -f sdk_openloop=true -f service=history -f sdk_repetitions=3 \
-  -f source_ref=<source-commit>
+  -f source_ref="$(git rev-parse HEAD)"
 ```
 
 Use `service=matching`, `service=frontend` or `service=history`. Separate service

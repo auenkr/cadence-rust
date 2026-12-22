@@ -2,12 +2,11 @@
 
 ## Paired cluster benchmark on CI
 
-Run the paired workflow manually (numeric ID also works before the workflow is
-merged into the default branch):
+Run the [paired workflow](../../../.github/workflows/frontend-matching-benchmark.yml) from the repository root.
 
 ```sh
-gh workflow run 406441092 --ref benchmark-frontend-matching-integration \
-  -f requests=1000 -f warmup=100 -f repetitions=5 -f concurrency=1,16,64 -f payload_bytes=1024
+gh workflow run frontend-matching-benchmark.yml --ref master \
+  -f requests=1000 -f warmup=10 -f repetitions=5 -f concurrency=1,16,64 -f payload_bytes=1024
 ```
 
 Use `requests=100`, `warmup=10`, `repetitions=1`, `concurrency=16` for an initial

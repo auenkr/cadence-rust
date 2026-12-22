@@ -1,0 +1,50 @@
+name: Evaluation harness checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['evals/**', '.github/workflows/eval-checks.yml']
+
+permissions:
+  contents: read
+concurrency:
+  group: eval-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.repository == 'auenkr/cadence-rust' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked Python and Bash sources
+        run: |
+          git ls-files -z 'evals/*.py' | xargs -0 -r python3 -m py_compile
+          git ls-files -z 'evals/*.sh' | xargs -0 -r -n1 bash -n
+      - name: Test benchmark analysis and heap diagnostics
+        run: |
+          for suite in fixed-arrival paired sdk-capacity; do
+            python3 -m unittest discover -v -s "evals/benchmark/$suite" -p 'test_*.py'
+          done
+          python3 evals/e2e/gates/test-system-heap-symbolize.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check compatibility probes and Matching task observation
+        working-directory: evals
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node e2e/matching/matching-task-observer-self-check.cjs
+          ./node_modules/.bin/eslint compat e2e
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: evals/e2e/frontend-gate/go.mod
+          cache: false
+      - name: Verify fixed-arrival and SDK capacity drivers
+        run: |
+          (cd evals/benchmark/fixed-arrival && go vet -mod=readonly ./driver && go build -mod=readonly -o "$RUNNER_TEMP/driver" ./driver)
+          cd evals/e2e/frontend-gate
+          go vet -mod=readonly -tags sdkcapacity ./benchmark
+          go test -mod=readonly -tags sdkcapacity ./benchmark
+          go build -mod=readonly -o "$RUNNER_TEMP/frozen" ./benchmark
