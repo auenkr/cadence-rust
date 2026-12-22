@@ -19,8 +19,12 @@ import (
 	"github.com/cadence-workflow/shard-manager/common/metrics"
 	"github.com/cadence-workflow/shard-manager/common/types"
 	sharddistributorv1 "github.com/cadence-workflow/shard-manager/.gen/proto/sharddistributor/v1"
+	"github.com/cadence-workflow/shard-manager/service/sharddistributor/cache"
 	"github.com/cadence-workflow/shard-manager/service/sharddistributor/config"
+	"github.com/cadence-workflow/shard-manager/service/sharddistributor/ephemeralassigner"
 	"github.com/cadence-workflow/shard-manager/service/sharddistributor/handler"
+	"github.com/cadence-workflow/shard-manager/service/sharddistributor/namespaces"
+	"github.com/cadence-workflow/shard-manager/service/sharddistributor/namespaces/manager"
 	"github.com/cadence-workflow/shard-manager/service/sharddistributor/store"
 	grpcwrapper "github.com/cadence-workflow/shard-manager/service/sharddistributor/wrappers/grpc"
 	"go.uber.org/yarpc"
@@ -35,13 +39,50 @@ type fixtureStore struct {
 	owners      map[string]*store.ShardOwner
 	heartbeats  map[string]store.HeartbeatState
 	assignments map[string]*store.AssignedState
-	subscribers map[chan map[*store.ShardOwner][]string]struct{}
+	subscribers map[chan struct{}]struct{}
+	current     store.AssignmentSnapshot
 	failLookup  bool
 }
 
 func newFixtureStore() *fixtureStore {
-	return &fixtureStore{owners: map[string]*store.ShardOwner{}, heartbeats: map[string]store.HeartbeatState{}, assignments: map[string]*store.AssignedState{}, subscribers: map[chan map[*store.ShardOwner][]string]struct{}{}}
+	return &fixtureStore{owners: map[string]*store.ShardOwner{}, heartbeats: map[string]store.HeartbeatState{}, assignments: map[string]*store.AssignedState{}, subscribers: map[chan struct{}]struct{}{}}
 }
+
+// Keep watch subscriptions and lookups on the same snapshot as the executor
+// fixture while exercising the pinned namespace manager and RPC handlers.
+type fixtureNamespace struct {
+	cfg config.Namespace
+	c   *fixtureCache
+}
+
+func (n fixtureNamespace) Name() string                            { return n.cfg.Name }
+func (n fixtureNamespace) Config() config.Namespace                { return n.cfg }
+func (n fixtureNamespace) Cache() cache.ShardCache                 { return n.c }
+func (n fixtureNamespace) Assigner() *ephemeralassigner.Assigner   { return nil }
+
+type fixtureCache struct {
+	cache.ShardCache
+	store *fixtureStore
+}
+
+func (c *fixtureCache) GetShardOwner(ctx context.Context, shard string) (*store.ShardOwner, error) {
+	return c.store.GetShardOwner(ctx, "matching", shard)
+}
+
+func (c *fixtureCache) GetShardAssignments() store.AssignmentSnapshot {
+	c.store.mu.Lock()
+	defer c.store.mu.Unlock()
+	return c.store.current
+}
+
+func (c *fixtureCache) GetShardAssignmentsIfNewer(rev int64) (store.AssignmentSnapshot, bool) {
+	snapshot := c.GetShardAssignments()
+	if snapshot.AssignmentRevision <= rev {
+		return store.AssignmentSnapshot{AssignmentRevision: snapshot.AssignmentRevision}, false
+	}
+	return snapshot, true
+}
+
 func key(namespace, id string) string { return namespace + "\x00" + id }
 func (s *fixtureStore) GetShardOwner(_ context.Context, namespace, shard string) (*store.ShardOwner, error) {
 	s.mu.Lock()
@@ -56,15 +97,15 @@ func (s *fixtureStore) GetShardOwner(_ context.Context, namespace, shard string)
 	copy := *owner
 	return &copy, nil
 }
-func (s *fixtureStore) GetHeartbeat(_ context.Context, namespace, executor string) (*store.HeartbeatState, *store.AssignedState, error) {
+func (s *fixtureStore) GetExecutorState(_ context.Context, namespace, executor string) (store.ExecutorState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h, ok := s.heartbeats[key(namespace, executor)]
 	if !ok {
-		return nil, nil, store.ErrExecutorNotFound
+		return store.ExecutorState{}, store.ErrExecutorNotFound
 	}
 	assigned := s.assignments[key(namespace, executor)]
-	return &h, assigned, nil
+	return store.ExecutorState{Heartbeat: &h, Assignment: assigned}, nil
 }
 func (s *fixtureStore) RecordHeartbeat(_ context.Context, namespace, executor string, state store.HeartbeatState) error {
 	s.mu.Lock()
@@ -72,16 +113,15 @@ func (s *fixtureStore) RecordHeartbeat(_ context.Context, namespace, executor st
 	s.heartbeats[key(namespace, executor)] = state
 	return nil
 }
-func (s *fixtureStore) SubscribeToAssignmentChanges(ctx context.Context, _ string) (<-chan map[*store.ShardOwner][]string, func(), error) {
-	fmt.Fprintln(os.Stderr, "fixture: SubscribeToAssignmentChanges entered")
-	ch := make(chan map[*store.ShardOwner][]string, 8)
+func (c *fixtureCache) Subscribe() (<-chan struct{}, func()) {
+	s := c.store
+	ch := make(chan struct{}, 1)
 	s.mu.Lock()
 	s.subscribers[ch] = struct{}{}
 	s.mu.Unlock()
 	var once sync.Once
 	cancel := func() { once.Do(func() { s.mu.Lock(); delete(s.subscribers, ch); close(ch); s.mu.Unlock() }) }
-	go func() { <-ctx.Done(); cancel() }()
-	return ch, cancel, nil
+	return ch, cancel
 }
 func (s *fixtureStore) setAssignment(namespace, executor string, shardIDs []string, metadata map[string]string) {
 	s.mu.Lock()
@@ -93,7 +133,7 @@ func (s *fixtureStore) setAssignment(namespace, executor string, shardIDs []stri
 		for shard := range previous.AssignedShards {
 			delete(s.owners, key(namespace, shard))
 		}
-		previous.AssignedShards = map[string]*types.ShardAssignment{}
+		s.assignments[executorKey] = &store.AssignedState{AssignedShards: map[string]*types.ShardAssignment{}}
 	}
 	assigned := &store.AssignedState{AssignedShards: map[string]*types.ShardAssignment{}, LastUpdated: time.Now().UTC()}
 	for _, shard := range shardIDs {
@@ -102,9 +142,10 @@ func (s *fixtureStore) setAssignment(namespace, executor string, shardIDs []stri
 	}
 	s.assignments[key(namespace, executor)] = assigned
 	owners := map[*store.ShardOwner][]string{{ExecutorID: executor, Metadata: clone(metadata)}: append([]string(nil), shardIDs...)}
+	s.current = store.AssignmentSnapshot{ExecutorToShards: owners, AssignmentRevision: s.current.AssignmentRevision + 1}
 	for ch := range s.subscribers {
 		select {
-		case ch <- owners:
+		case ch <- struct{}{}:
 		default:
 		}
 	}
@@ -170,10 +211,13 @@ func main() {
 	must(err)
 	fixture := newFixtureStore()
 	timeSource := clock.NewRealTimeSource()
-	cfg := config.ShardDistribution{Namespaces: []config.Namespace{{Name: "matching", Type: "fixed"}}}
-	api := handler.NewHandler(log.NewNoop(), timeSource, cfg, &config.Config{}, fixture)
+	ns := config.Namespace{Name: "matching", Type: config.NamespaceTypeFixed, ShardNum: 1024}
+	registry := namespaces.MustNewRegistry(config.ShardDistribution{Namespaces: []config.Namespace{ns}})
+	mgr := manager.NewTestManager(fixtureNamespace{cfg: ns, c: &fixtureCache{store: fixture}})
+	api := handler.NewHandler(log.NewNoop(), timeSource, mgr, fixture)
 	api.Start()
-	executor := handler.NewExecutorHandler(log.NewNoop(), fixture, timeSource, cfg, metrics.NoopClient)
+	cfg := &config.Config{LoadBalancingMode: func(string) string { return config.LoadBalancingModeNAIVE }}
+	executor := handler.NewExecutorHandler(log.NewNoop(), registry, fixture, timeSource, cfg, metrics.NoopClient)
 	transport := grpctransport.NewTransport()
 	dispatcher := yarpc.NewDispatcher(yarpc.Config{Name: "shard-manager", Inbounds: yarpc.Inbounds{transport.NewInbound(listener)}})
 	grpcwrapper.NewGRPCHandler(api).Register(dispatcher)

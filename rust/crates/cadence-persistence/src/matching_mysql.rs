@@ -2737,6 +2737,8 @@ mod tests {
     fn mysql_async_tls_uses_go_socket_timeout_options() {
         use mysql_async::prelude::Queryable as _;
 
+        // This standalone fixture bypasses the server's gRPC TLS bootstrap.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let mut config = timed_mysql_test_config(1);
         config.connect_attributes = [
             ("tls".into(), "skip-verify".into()),

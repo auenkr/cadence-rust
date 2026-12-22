@@ -263,7 +263,10 @@ if args.worker_parent_close_transfer:
 if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.worker_scheduler:
-    dyn += '\nworker.schedulerRefreshInterval:\n  - value: "2s"\n'
+    refresh = 'worker.schedulerRefreshInterval:\n- value: 3s\n'
+    if dyn.count(refresh) != 1:
+        raise ValueError('expected one scheduler refresh interval in the pinned Go config')
+    dyn = dyn.replace(refresh, 'worker.schedulerRefreshInterval:\n- value: 2s\n')
 if args.worker_domain_deprecation:
     # The SDK driver updates the domain just before starting deprecation.
     # Frontend rejects global domain updates until this cooldown expires.

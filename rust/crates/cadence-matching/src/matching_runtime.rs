@@ -971,7 +971,9 @@ impl MatchingRuntime {
                 .map(|entry| entry.failover_notification_version)
                 .max()
                 .unwrap_or_default();
-            *version.lock().expect("Matching failover callback version lock") = Some(highest);
+            *version
+                .lock()
+                .expect("Matching failover callback version lock") = Some(highest);
             prepare();
             changed(entries);
         })
