@@ -100,11 +100,70 @@ fn go_new_config_every_field_has_a_rust_reader() {
     panic!("parity gap: no Rust Config struct to compare against");
 }
 
-// Go handler/context_test.go TestHandleErrKnowErrors (line 48) and TestHandleErrUncategorizedError.
-#[test]
-#[ignore = "parity gap: Rust has no generic handleErr. Go returns each of 14 typed errors (and their %w-wrapped forms) unchanged; Rust converts each RPC's errors to tonic::Status at its own call site, so identity pass-through cannot hold"]
-fn go_handle_err_passes_typed_errors_through_unchanged() {
-    panic!("parity gap: no generic handleErr in Rust");
+// Go handler/context_test.go TestHandleErrKnowErrors. The shared inbound
+// matching_request boundary classifies the error before returning it to the
+// transport. Test the source chain as well as the encoded Cadence details.
+#[tokio::test]
+async fn go_handle_err_passes_typed_errors_through_unchanged() {
+    use cadence_common::go_string::GoString;
+    use cadence_matching::matching_native_status::raw_detailed_status;
+    use cadence_service_core::matching_metrics::{MatchingMetrics, RAW_ERROR_DETAILS_MARKER};
+    use std::error::Error;
+    use tonic::{Code, Status};
+
+    #[derive(Debug, thiserror::Error)]
+    #[error("wrapped: {0}")]
+    struct Wrapped(#[source] Status);
+
+    let metrics = MatchingMetrics::default();
+    for name in [
+        "InternalServiceError",
+        "BadRequestError",
+        "EntityNotExistsError",
+        "WorkflowExecutionAlreadyStartedError",
+        "DomainAlreadyExistsError",
+        "QueryFailedError",
+        "LimitExceededError",
+        "ServiceBusyError",
+        "DomainNotActiveError",
+        "RemoteSyncMatchedError",
+        "StickyWorkerUnavailableError",
+        "ReadOnlyPartitionError",
+        "TaskListNotOwnedByHostError",
+        "SemaphoreNotOwnedByHostError",
+    ] {
+        for wrapped in [false, true] {
+            let status = raw_detailed_status(
+                Code::Unknown,
+                &GoString::from("original"),
+                name,
+                vec![0x0a, 1, b'x'],
+            );
+            let details = status.details().to_vec();
+            let input = if wrapped {
+                Status::from_error(Box::new(Wrapped(status)))
+            } else {
+                status
+            };
+            let output = metrics
+                .matching_request("QueryWorkflow", Some("domain"), None, None, async {
+                    Err::<(), _>(input)
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(output.code(), Code::Unknown, "{name}");
+            assert_eq!(output.message(), "original", "{name}");
+            assert_eq!(output.details(), details, "{name}");
+            let raw = output.metadata().get_bin(RAW_ERROR_DETAILS_MARKER).unwrap();
+            assert_eq!(raw.to_bytes().unwrap().as_ref(), details, "{name}");
+            if wrapped {
+                let source = output.source().unwrap().downcast_ref::<Wrapped>().unwrap();
+                assert_eq!(source.0.details(), details, "{name}");
+            } else {
+                assert!(output.source().is_none(), "{name}");
+            }
+        }
+    }
 }
 
 // Go handler/handler_test.go TestStart (line 129) and TestStop (line 140): the engine's Start is called once,
