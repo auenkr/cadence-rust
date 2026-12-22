@@ -78,9 +78,13 @@ jobs:
           PY
           set +e
           go test -overlay="$RUNNER_TEMP/matching-oracle-evidence/overlay.json" \
-            ./service/matching/tasklist -run '^TestRawRunIDSQLWriterOracle$' -count=1 -timeout=2m \
+            ./service/matching/tasklist -run '^Test(RawRunIDSQLWriterOracle|TaskListRegistryManagersGaugeOracle)$' -v -count=1 -timeout=2m \
             > "$RUNNER_TEMP/matching-oracle-evidence/go-test.log" 2>&1
           test_status=$?
+          tail -40 "$RUNNER_TEMP/matching-oracle-evidence/go-test.log"
+          for oracle in TestRawRunIDSQLWriterOracle TestTaskListRegistryManagersGaugeOracle; do
+            grep -q "^--- PASS: $oracle " "$RUNNER_TEMP/matching-oracle-evidence/go-test.log" || test_status=1
+          done
           printf '%s\n' "$test_status" > "$RUNNER_TEMP/matching-oracle-evidence/go-test.exit"
           exit 0
       - name: Upload oracle evidence

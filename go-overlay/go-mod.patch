@@ -403,7 +403,7 @@ index 62aed7e9c..102eda5d5 100644
 +func TestTaskListRegistryManagersGaugeOracle(t *testing.T) {
 +	ctrl := gomock.NewController(t)
 +	scope := tally.NewTestScope("oracle", nil)
-+	registry := NewTaskListRegistry(metrics.NewClient(scope, metrics.Matching, metrics.MigrationConfig{}))
++	registry := NewTaskListRegistry(metrics.NewClient(scope, metrics.Matching, metrics.MigrationConfig{}), 1000)
 +	id := mustNewIdentifierForTest(t, "domain-a", "task-list-a")
 +	initialMgr := newMockManagerWithID(t, ctrl, id)
 +	updatedMgr := newMockManagerWithID(t, ctrl, id)
