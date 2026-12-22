@@ -1,8 +1,6 @@
 # Repeatable SDK benchmark
 
-The gate compares **All Go** against one Rust service at a time: Matching
-(with Go Frontend/History) Frontend (with Go Matching/History), or History (with Go Frontend/Matching).
-Everything new lives here except GitHub's required workflow entry points.
+The baseline runs all four services in Go. The comparison replaces Matching, Frontend or History individually, or all three together with `service=all`. The system Worker stays in Go in this benchmark.
 The `--service history` lane builds the standalone `cadence-history` executable
 using `evals/benchmark/fixed-arrival/Dockerfile` and installs it at the drop-in server path. Both
 lanes preserve the Go image layout, schema helper and configuration. `source_ref`
@@ -40,7 +38,7 @@ image and schema, and registers the same fresh domain. Record the resolved Compo
 file, generated service configs, dynamic configs, image IDs, process inventories,
 DB container identity, runner CPU details, source commit, SDK lock hash, driver
 hash and **actual Rust executable SHA256**. Binary hash comes from the actual
-container image, not a source or image tag. Runtime images build uncached on CI.
+container image, not a source or image tag. Use `-f fresh_build=true` to bypass the image cache for final evidence.
 
 After every successful completion the driver pages its history and checks exactly
 one activity start/completion, at least two decisions, and no failed/timed-out
@@ -100,31 +98,9 @@ separate per-arm jobs with verified equivalent runner hardware is needed before
 running three full pairs. Large image artifacts must fit the free storage quota;
 this implementation does not publish images or allocate paid storage.
 
-## Completion criteria and expansion
+## Interpreting results
 
-No speedup claim is enabled by this initial report. Before performance conclusions:
-
-1. Complete the initial Go/Rust Matching gate and retain actual passing evidence.
-2. Add persistence query latency percentiles, SDK/server retry
-   counters, and task queue backlog size/age.
-   MySQL CPU/memory/I/O already share the resource collector. Outstanding workflow
-   count is **not** server queue backlog. Missing metrics are named in the manifest.
-3. Add scenarios in `scenarios.json`: sequential activities, fan-out, timers,
-   signals/queries, large histories/payloads, failures/retries/timeouts. These are
-   specified, **not implemented**, and must pass correctness before timing.
-4. Add Frontend-only, History-only and all-Rust arms, preserving the Go system
-   Worker until its own replacement is explicitly benchmarked. The runner supports isolated Matching, Frontend and History comparisons.
-5. Implement stepped open-loop capacity against explicit p99/error/backlog targets
-   and recovery fault injection with traffic continuing. A failed fixed-load run
-   is not a capacity estimate or recovery measurement.
-6. Run >=3 alternating pairs with 10-minute warmup and 30-minute measurements.
-   Report resources at equal verified completion throughput and capacity at equal
-   latency/error targets, including all failed runs and repeat variation.
-7. Run a longer low-CPU soak against prebuilt binaries locally in tmux
-   `cadence-rust`, under `work-safe`, nice/ionice and host load/RAM guards.
-
-There are no production-derived sizes, latency SLOs, error budgets or soak duration
-in the request. Choose and record those before enabling capacity comparisons.
+This smoke workload covers one synthetic activity. Compare resources at equal verified completion throughput and capacity at equal error and latency targets. Record all failed runs and variation across repetitions. Short runs cannot establish sustained capacity or a memory trend. The manifest lists unavailable metrics, including server retry counts and queue backlog age.
 
 ## Select a service
 
@@ -150,7 +126,8 @@ python3 evals/benchmark/fixed-arrival/watch-benchmark.py <run-id> --service hist
 
 Set `sdk_suite=true` on `frontend-matching-benchmark.yml` with `sdk_openloop=true`
 and `service=matching|frontend|history|all`. Each lane pairs its Rust deployment
-with All Go on the same runner, three alternating fresh-database repetitions.
+with All Go on the same runner. Fixed and recovery stages use three alternating
+fresh-database repetitions. Capacity uses `sdk_repetitions`, which defaults to one.
 `all` replaces all three core services and retains the Go system Worker; both
 Rust launcher binary hashes are recorded. Use an exact `source_ref`.
 

@@ -68,8 +68,8 @@ Other scenarios:
 - `--matching-failure-recovery`: two Rust Matching instances. The probe checks the
   ring, typed non-owner `ABORTED` responses, SIGKILLs the owning instance, and
   checks that the surviving instance takes over. Needs `--rust-services matching`.
-  The kill-one-node step was not yet passing when this was written (see
-  `memory/evidence/matching-twonode-20261023`).
+  The [MySQL recovery run](https://github.com/auenkr/cadence-rust/actions/runs/48796311610)
+  exercised both restart and failure recovery.
 - `--matching-idle-check-seconds N`: shortens the idle task-list check interval.
 - `--matching-exporter prometheus|statsd|m3`: captures one exporter and validates
   SDK-driven metrics (including a SIGTERM flush for statsd and m3).
@@ -92,7 +92,7 @@ Other scenarios:
 Results:
 
 - `results.json` holds the topology, ports, probe exit code, `runExitCode`, and
-  `acceptanceEligible` (false in the production lane, by design).
+  `acceptanceEligible` (true only for Cassandra without shard distribution).
 - `run.exit` holds the run's exit code.
 - `probe.log`, `server.log`, `rust-server-*.log` and `rust-build.log` hold logs.
 - `--evidence-dir DIR` copies the configs, binaries' SHA-256 sums and results into
@@ -109,21 +109,7 @@ the same SDK scenarios as the MySQL lane and implies `--matching-failure-recover
 semaphore owner/token rows through the Go gocql helper in `go/tests/matching-cassandra-interop`).
 It is the only lane that sets `acceptanceEligible: true`.
 
-Run it through the wrapper, which owns the container lifecycle:
-
-```sh
-evals/e2e/gates/run-cassandra-lane.sh /mnt/storage/service/gate-runs/matching-cassandra \
-  /path/to/cadence-matching [extra harness args]
-```
-
-The wrapper starts a uniquely named `cadence-rust-gate-cassandra-lane-*` container
-(`cassandra:4.1.7`, override with `CADENCE_CASSANDRA_IMAGE`), applies both Go schemas,
-runs the harness, and removes only that container in an EXIT/INT/TERM trap (logs saved to
-`cassandra-container.log`). It never touches `local-postgres` or `cadence-mysql-gate`.
-Port 9042 must be free (`CADENCE_CASSANDRA_PORT` to change). Needs about 2 GB RAM for
-Cassandra: check `uptime; free -h` first. To use an existing Cassandra instead, run
-the harness directly with `--cassandra --cassandra-hosts H --cassandra-port P
---cassandra-keyspace K --cassandra-visibility-keyspace V`; the schemas must already exist.
+Run `gh workflow run matching-cassandra-mixed-gate.yml --ref master` to start the [Cassandra workflow](../../../.github/workflows/matching-cassandra-mixed-gate.yml). Its [wrapper](run-cassandra-lane.sh) owns the database container, applies the schemas and saves the logs before teardown.
 
 ## Frontend Cassandra lane
 
@@ -209,12 +195,3 @@ module, an etcd container, and a config with a fixed namespace. That launcher is
 written. Until it is, this lane tests Rust against the real Go handlers but with
 fixture-controlled assignment, so automatic reassignment after a crash (the leader
 rebalancing loop and TTL-based executor expiry) is not exercised.
-
-### Unknowns before the first run
-
-- Executor stats field names and status values are read defensively
-  (`LastHeartbeat`, `Status`); the first run may need the check calibrated.
-- "Executor stopped" is judged as no heartbeat for 3 s; the drain status value is unrecorded.
-- Whether `--matching-restart` and `--matching-failure-recovery` can run in the same
-  invocation has not been exercised; if not, split them into two runs.
-- Go Frontend/History with a 100 % onboarding percentage and this fixture are untested.

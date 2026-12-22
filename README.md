@@ -16,7 +16,7 @@ docker compose exec -T cadence cadence --address cadence:7833 --transport grpc -
 docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain describe
 ```
 
-The [quickstart check](https://github.com/auenkr/cadence-rust/actions/runs/51002892876) runs an SDK echo workflow before and after a server restart. The last command above should report the `demo` domain with one day of retention. Register it once. On subsequent starts, skip registration and run the describe command again.
+Look for `Name: demo`, `Status: REGISTERED` and `RetentionInDays: 1` in the last command’s output. Register it once. On subsequent starts, skip registration and run the describe command again.
 
 Point your SDK client and application worker at the same domain and task list. From the host, use `127.0.0.1:7933` for Thrift over TChannel or `127.0.0.1:7833` for gRPC. The server's system Worker does not execute your application code.
 
@@ -31,6 +31,7 @@ This example uses local development credentials, unencrypted RPC and automatic s
 
 ## What was tested
 
+- **Local demo** passed the [restart check](https://github.com/auenkr/cadence-rust/actions/runs/51005378807). The Go SDK completed an echo workflow on each side of a server restart. The CLI then read the original workflow’s completion event.
 - **Published v0.5.1** passed [release checks](memory/evidence/v051-release-candidate/README.md) including SQLite upgrade and restart, MongoDB interoperability and DynamoDB Local restart. The [image build](https://github.com/auenkr/cadence-rust/actions/runs/48289866016) exercised the Go SDK against MySQL and DynamoDB Local.
 - **Later source on master** has separate [workspace, SDK, restart and benchmark results](memory/evidence/performance-snapshot-20261211.md). The snapshot recorded 4,094 passing tests and 45 ignored. The advanced canary allowed a visibility archival failure and its parent failure. Review those limits before relying on archival.
 - **Compatibility** depends on the service mix, storage backend and workload. The [evaluation guide](evals/README.md) maps checks to those configurations. For Cassandra replication, read the [queue fencing instructions](rust/README.md#cassandra-domain-replication-queue-cleanup) before changing writers.

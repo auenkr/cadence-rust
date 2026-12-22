@@ -85,9 +85,7 @@ CPU-heavy cluster comparisons run on standard public-repository Actions runners.
 Capture per-service CPU seconds and cgroup memory alongside each measured interval before
 claiming resource improvements. The paired launcher provisions both deployments
 and connects the SDK markers to the collector. Do not compare results from dissimilar hosted runners
-as if they were controlled measurements. Long low-CPU soaks of prebuilt binaries
-run locally in tmux `cadence-rust`, through `work-safe`, nice/ionice and resource
-guards specified by AGENTS.md.
+as if they were controlled measurements.
 
 The initial five-pair run completed successfully; see
 [`memory/frontend-matching-benchmark-initial-results-41762497645.md`](../../../memory/frontend-matching-benchmark-initial-results-41762497645.md).

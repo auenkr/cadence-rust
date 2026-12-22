@@ -12,6 +12,7 @@ Run one command at a time from the repository root with GitHub CLI access to the
 | Does the published Compose example run a Go SDK echo before and after restart? | `gh workflow run quickstart.yml --ref master` |
 | Does the workspace pass formatting, strict Clippy and tests in a fresh target? | `gh workflow run rust-ci.yml --ref master -f clean_target=true` |
 | Can SQLite reopen v0.5.0 state and advance the existing workflow? | `gh workflow run sqlite-e2e.yml --ref master -f sqlite_v050_upgrade=true` |
+| Do Go History calls, PostgreSQL TLS and native storage interoperability pass? | `gh workflow run matching-dependency-oracles.yml --ref master` |
 | Can two Rust Matching nodes recover with Go peers? | `gh workflow run matching-mixed-gate.yml --ref master -f fresh=true` |
 | Does the Frontend mixed cluster pass SDK checks? | `gh workflow run frontend-mixed-gate.yml --ref master -f fresh=true` |
 | Can History recover across process and MySQL restarts? | `gh workflow run history-mysql-socket-recovery.yml --ref master` |

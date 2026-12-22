@@ -39,6 +39,7 @@ def main():
     password = "cadence"
     run([
         "docker", "run", "--detach", "--rm", "--name", CONTAINER,
+        "--memory=1800m", "--memory-swap=1800m", "--cpus=1.5", "--pids-limit=2048",
         "--env", f"MYSQL_ROOT_PASSWORD={password}",
         "--env", "MYSQL_DATABASE=cadence",
         "--publish", f"127.0.0.1:{port}:3306",
