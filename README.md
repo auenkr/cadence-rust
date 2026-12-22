@@ -1,158 +1,42 @@
-# cadence-rust
+# Cadence Rust
 
-[![rust-ci](https://github.com/auenkr/cadence-rust/actions/workflows/rust-ci.yml/badge.svg?branch=master)](https://github.com/auenkr/cadence-rust/actions/workflows/rust-ci.yml)
-[![Release](https://img.shields.io/github/v/release/auenkr/cadence-rust)](https://github.com/auenkr/cadence-rust/releases)
-[![Docker Pulls](https://img.shields.io/docker/pulls/auenkr/cadence-rust-history)](https://hub.docker.com/r/auenkr/cadence-rust-history)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](#license)
+> **Maintenance ended in December 2026.** This experiment is no longer maintained. No further fixes or security updates are planned. For ongoing support, see [upstream Cadence](https://github.com/cadence-workflow/cadence).
 
-**A drop-in Rust implementation of the [Cadence](https://github.com/cadence-workflow/cadence) workflow server.** Frontend, Matching and History run in Rust; existing Cadence SDKs, the Go Worker service, Cadence Web and your existing database work unchanged. Switching is a change of Docker image name.
+This experiment ports the [Cadence workflow server](https://github.com/cadence-workflow/cadence) to Rust. Frontend, Matching, History and the system Worker run in Rust. The image includes Go tools for schema setup and the CLI. You still run your own application workers with a Cadence SDK.
 
-- **Faster:** up to 2.8× the throughput of Go Cadence on MySQL, 1.5× on PostgreSQL, 1.3× on Cassandra, with lower p95 latency ([benchmarks](#benchmarks)).
-- **Lighter:** 23–69% less CPU; Frontend uses half the memory, Matching about 40% less.
-- **Compatible:** same Thrift/TChannel and gRPC APIs, same persistence schemas (MySQL, PostgreSQL, Cassandra), same dynamic config and defaults. Go behaviour is kept; deviations are tracked in [docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md) (currently none).
-- **Tested against Go:** every service is validated in mixed Go/Rust clusters with the official SDKs, including kill/restart recovery and soak runs, on every database ([evidence](memory/evidence/)).
+## Run the published release
+
+Use Docker with Compose v2.20 or newer on Linux x86-64. The [Compose file](compose.yaml) pins the [v0.5.1 server image](https://github.com/auenkr/cadence-rust/releases/tag/v0.5.1) by digest and starts MySQL 8.0. You need free ports 7933 and 7833. No compiler or Go checkout is required.
 
 ```sh
-docker pull auenkr/cadence-rust-frontend:latest
-docker pull auenkr/cadence-rust-matching:latest
-docker pull auenkr/cadence-rust-history:latest
-docker pull auenkr/cadence-go-worker:latest
-
-# or everything in one container for local development
-docker pull auenkr/server:master-auto-setup
-```
-
-See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-rust-images) for the one-line change per service.
-
-## Status
-
-- **Rust:** Frontend, Matching, and History.
-- **Go:** Worker service.
-- **Persistence:** MySQL, PostgreSQL, and Cassandra.
-- **Project progress:** [test and validation evidence](memory/evidence/).
-
-## Repository layout
-
-- `rust/` — Rust server workspace, service implementations, configuration, SQL, and container build.
-- `go/` — upstream Cadence Go reference implementation as a submodule, pinned at `1a6c60a635692bcf024483204b2e339f09aef7be`.
-- `go-overlay/` — project-owned Go tests and oracle changes applied to the reference checkout.
-- [`evals/`](evals/README.md) — benchmarks, end-to-end and mixed-service gates, SDK compatibility checks, and shared fixtures.
-- `scripts/` — Go overlay application and CI utilities.
-- `memory/` — migration notes, progress, and reproducible validation evidence.
-
-## Getting started
-
-Clone the repository and initialize its submodules, then apply the Go test overlay:
-
-```sh
-git clone --recursive https://github.com/auenkr/cadence-rust.git
+git clone --depth 1 https://github.com/auenkr/cadence-rust.git
 cd cadence-rust
-git submodule update --init --recursive
-scripts/go-overlay.sh
+docker compose up -d --wait --wait-timeout 300
+docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain register --rd 1
+docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain describe
 ```
 
-Build the Rust server:
+The [quickstart check](https://github.com/auenkr/cadence-rust/actions/runs/51002892876) runs an SDK echo workflow before and after a server restart. The last command above should report the `demo` domain with one day of retention. Register it once. On subsequent starts, skip registration and run the describe command again.
 
-```sh
-cargo build --release --manifest-path rust/Cargo.toml
-```
+Point your SDK client and application worker at the same domain and task list. From the host, use `127.0.0.1:7933` for Thrift over TChannel or `127.0.0.1:7833` for gRPC. The server's system Worker does not execute your application code.
 
-The Docker Hub publish workflow publishes per-service images under the `auenkr` namespace: `auenkr/cadence-rust-frontend`, `auenkr/cadence-rust-matching`, `auenkr/cadence-rust-history`, and `auenkr/cadence-go-worker`, plus the all-in-one `auenkr/server:<tag>-auto-setup` (and `master-auto-setup`). Tags default to the short commit SHA; the workflow can also publish `latest`.
+This example uses local development credentials, unencrypted RPC and automatic schema setup. Only the two client ports are published, both on loopback. Use a disposable database and keep the example isolated from production data.
 
-### Run locally (all-in-one, like `ubercadence/server:master-auto-setup`)
+| Task | Command |
+| --- | --- |
+| Diagnose startup | `docker compose ps -a` and `docker compose logs --tail 100 mysql cadence` |
+| Stop and keep the database | `docker compose down` |
+| Start again | `docker compose up -d --wait --wait-timeout 300` |
+| Delete the demo database and all workflow history | `docker compose down -v` |
 
-`auenkr/server:master-auto-setup` is a drop-in for `ubercadence/server:master-auto-setup`: one container, same ports and environment variables, creates the schema and the `default` domain on start. Inside, History, Matching and Frontend run as Rust processes and the Worker runs the Go binary. Use it for local development; use the per-service images below for production.
+## What was tested
 
-In an existing compose file, change only the image:
+- **Published v0.5.1** passed [release checks](memory/evidence/v051-release-candidate/README.md) including SQLite upgrade and restart, MongoDB interoperability and DynamoDB Local restart. The [image build](https://github.com/auenkr/cadence-rust/actions/runs/48289866016) exercised the Go SDK against MySQL and DynamoDB Local.
+- **Later source on master** has separate [workspace, SDK, restart and benchmark results](memory/evidence/performance-snapshot-20261211.md). The snapshot recorded 4,094 passing tests and 45 ignored. The advanced canary allowed a visibility archival failure and its parent failure. Review those limits before relying on archival.
+- **Compatibility** depends on the service mix, storage backend and workload. The [evaluation guide](evals/README.md) maps checks to those configurations. For Cassandra replication, read the [queue fencing instructions](rust/README.md#cassandra-domain-replication-queue-cleanup) before changing writers.
 
-```yaml
-services:
-  cassandra:
-    image: cassandra:4.1.1
-    environment: ["MAX_HEAP_SIZE=256M", "HEAP_NEWSIZE=128M"]
-    healthcheck:
-      test: ["CMD", "cqlsh", "-u cassandra", "-p cassandra", "-e describe keyspaces"]
-      interval: 15s
-      timeout: 30s
-      retries: 10
-  cadence:
-    image: auenkr/server:master-auto-setup   # was ubercadence/server:master-auto-setup
-    ports: ["7933:7933", "7934:7934", "7935:7935", "7939:7939", "7833:7833"]
-    environment:
-      - CASSANDRA_SEEDS=cassandra
-      - DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml
-    depends_on:
-      cassandra: { condition: service_healthy }
-```
+## Source and license
 
-MySQL and PostgreSQL work the same way as with the Go image (`DB=mysql`/`postgres`, `MYSQL_SEEDS`/`POSTGRES_SEEDS`, user and password variables). Pin a build with `auenkr/server:<short-sha>-auto-setup`; update with `docker compose pull && docker compose up -d`.
+The [Rust workspace](rust/README.md) contains the services and their crate tests. The [Go reference](https://github.com/cadence-workflow/cadence/tree/1942827eba428917911824b8b701d0ff9861fb73) is pinned as a submodule. The [overlay](go-overlay/) adds compatibility fixtures and test hooks. For a source checkout, run `git submodule update --init --recursive go` followed by `scripts/go-overlay.sh` from the repository root. The overlay modifies the submodule working tree.
 
-### Switching from Go Cadence (or updating) to the Rust images
-
-The images use the same layout as the upstream `ubercadence/server:<version>-auto-setup` image (entrypoint, config template, environment variables, schema tools). The only change in your deployment is the image name; keep your existing environment variables, ports, database and volumes.
-
-| Service | Go image (before) | Rust image (after) |
-|--|--|--|
-| Frontend | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-frontend:<tag>` |
-| Matching | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-matching:<tag>` |
-| History | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-history:<tag>` |
-| Worker | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-go-worker:<tag>` |
-
-`<tag>` is `latest` or a short commit SHA. Each image presets `SERVICES` for its service (override with `-e SERVICES=...`).
-
-To update to a newer build, change the tag (or `docker compose pull` with `latest`) and restart the services one at a time; persisted workflows continue.
-
-```yaml
-# docker-compose.yml
-services:
-  cadence-frontend:
-    image: auenkr/cadence-rust-frontend:latest   # was ubercadence/server:<version>-auto-setup
-  cadence-matching:
-    image: auenkr/cadence-rust-matching:latest
-  cadence-history:
-    image: auenkr/cadence-rust-history:latest
-  cadence-worker:
-    image: auenkr/cadence-go-worker:latest
-```
-
-## CI and compatibility workflows
-
-- `rust-ci` — Rust formatting, Clippy, and workspace or selected-crate tests.
-- `*-mixed-gate` — run a Rust service with the other Go services and a selected database to check SDK and service interoperability.
-- `*-soak` — sustained workflow traffic with service restart and resource monitoring.
-- `sdk-matching-benchmark` — paired Go/Rust fixed-arrival service and cluster benchmarks.
-- `docker-hub-publish` — builds and publishes per-service Docker Hub images.
-
-## Differences from Go
-
-The Rust port keeps Go behaviour and defaults. Deliberate deviations (currently none) and
-rejected candidates are tracked in [docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md).
-
-## Benchmarks
-
-The [2026-11-30 benchmark report](memory/benchmark-results-3e051a4d0-20261130.md) ([HTML](memory/benchmark-report-20261130.html)) compares Go and Rust (Frontend, Matching and History in Rust, Worker in Go) in the same CI job on GitHub-hosted runners (4 vCPU). No workflow failed in any run.
-
-| Setup | Concurrency | Throughput Go → Rust (wf/s) | p95 latency | CPU Rust/Go | Peak memory Go → Rust (MiB, FE+Matching+History) |
-|--|--|--|--|--|--|
-| MySQL | 1 | 18.9 → 23.3 (+23%) | −32% | 0.41× | 138 → 100 |
-| MySQL | 16 | 39.9 → 67.2 (+68%) | −45% | 0.62× | 165 → 126 |
-| MySQL | 64 | 23.3 → 64.7 (+178%) | −64% | 0.34× | 179 → 149 |
-| PostgreSQL | 16 | 85.6 → 122.7 (+43%) | −35% | 0.77× | 170 → 128 |
-| PostgreSQL | 64 | 77.1 → 115.6 (+50%) | −37% | 0.74× | 185 → 147 |
-| Cassandra | 16 | 86.3 → 92.8 (+8%) | −8% | 0.73× | 176 → 127 |
-| Cassandra | 64 | 93.2 → 118.7 (+27%) | −18% | 0.74× | 216 → 147 |
-
-| Workload (MySQL) | Rust throughput vs Go | p95 latency | Memory Go → Rust (MiB, FE / Matching / History) |
-|--|--|--|--|
-| Activities | 1.46× | −36% | 40/31/76 → 18/20/61 |
-| Signal and timer | 1.04× | −9% | 33/30/50 → 16/18/34 |
-| Child workflows | 1.37–1.51× (5 of 6 runners) | −25 to −33% | 36/31/103 → 17/18/93 |
-| Long history | 1.33× | −25% | 97/36/61 → 64/33/52 |
-
-- **Memory:** Frontend uses about half of Go's memory, Matching about 40% less, History 0–25% less.
-- **Since that report:** Matching now hands pollers the oldest waiting task first, as Go does, which lowered p95 by 7–11% on MySQL with `transferProcessorMaxPollRPS=1000` at concurrency 16 (the one cell where Rust trailed Go). See [the evidence](memory/evidence/fix-mysql-rps1000-c16-20261130.md).
-- **One workflow at a time, unpaced:** Rust runs fast enough to reach History's default 20 permits/s per-shard limiter, which Go stays just under; at the same pace Rust's p95 is lower. See [the root-cause evidence](memory/evidence/fix-c1-root-cause-20261130.md).
-
-## License
-
-Apache License 2.0. This project is derived from Cadence, maintained upstream by [Uber and cadence-workflow](https://github.com/cadence-workflow/cadence). See the upstream license in `go/LICENSE` and the Rust license files.
+Derived from Cadence and distributed under the [Apache License 2.0](LICENSE).

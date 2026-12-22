@@ -1,14 +1,6 @@
-# Mixed Go/Rust gates
+# Matching with Go peers
 
-`evals/e2e/matching/run-go-service-baseline.py` boots the cluster and runs the shared SDK probe.
-Each service is either the original Go server or its Rust binary `cadence-<service>`.
-`--rust-services` picks the Rust set; every other service stays on Go.
-
-The launch table is `evals/e2e/gates/services.json`. A name is accepted by
-`--rust-services` only when its entry has `"rustSupported": true`. Today only
-`matching` is supported. The `cadence-frontend`, `cadence-history` and
-`cadence-worker` crates are `not_migrated` stubs, so selecting them fails with the
-recorded reason.
+The [launcher](../matching/run-go-service-baseline.py) runs an all-Go baseline or replaces Matching. The [launch table](services.json) describes this harness only. See the [evaluation guide](../../README.md) for the independent Frontend, History and Worker workflows.
 
 ## Choosing the topology
 
@@ -19,45 +11,13 @@ recorded reason.
 | Same, prebuilt binary (no cargo) | `--rust-services matching --rust-production-binary PATH` | frontend, history, worker | PATH, which must be named `cadence-matching` |
 | Legacy Go-overlay Matching lanes | `--rust-matching` or `--matching-delivery` without `--rust-services` | frontend, history, matching, worker (Go test-binary overlay) | Rust test executable |
 
-Other subsets follow the same rule: `--rust-services history`, `worker`, and so on,
-once that service's entry is supported and it has a probe. Until then the harness
-rejects them before building anything.
+## Run on GitHub Actions
 
-`go_services` is computed as the services not in `--rust-services`, and that list
-becomes the Go `start --services` argument.
-
-## Build and run
-
-Every cargo call goes through `cargo-safe` (`/mnt/storage/service/bin/cargo-safe`, or
-`$CARGO_SAFE`). That wrapper holds the host-wide lock and applies job and memory caps.
-The shared target directory is `$CARGO_TARGET_DIR`, defaulting to
-`/mnt/storage/service/cargo-target-shared`.
-
-The production lane runs one `cargo-safe build -p cadence-matching` before any service
-starts. The binary path comes from cargo's JSON artifact report, not from a guessed
-path. The legacy `--matching-delivery` and Go-overlay lanes add one
-`cargo-safe test -p cadence-matching --test matching_delivery --no-run`. No cargo runs
-once services are up.
-
-Recommended flow, in tmux session `cadence-rust`:
+The [MySQL workflow](../../../.github/workflows/matching-mixed-gate.yml) builds the binaries and runs two Rust Matching nodes with Go peers. Its default arguments exercise restart and failure recovery. Use a fresh target for final evidence.
 
 ```sh
-# 1. Build the gate binaries only (one cargo-safe build, plus the Go server).
-python3 evals/e2e/matching/run-go-service-baseline.py --rust-services matching --build-only \
-  --artifacts-dir /mnt/storage/service/gate-runs/matching-build
-
-# 2. Run the gate with the recorded binary; no cargo runs during the gate.
-python3 evals/e2e/matching/run-go-service-baseline.py --rust-services matching --matching-restart \
-  --rust-production-binary "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["rustMatchingBinary"])' /mnt/storage/service/gate-runs/matching-build/build-only.json)" \
-  --artifacts-dir /mnt/storage/service/gate-runs/matching-sqlite
+gh workflow run matching-mixed-gate.yml --ref master -f fresh=true
 ```
-
-Use `--dry-run` to check a lane's planned config and commands without building or
-starting anything. It writes `dry-run.json` and config files and exits 0.
-
-Load rules from AGENTS.md apply: check `uptime` and `free -h` first, run one gate at a
-time, do not run cargo while a gate is running, and stop any gate containers when the
-gate ends.
 
 ## Database choice
 
@@ -258,19 +218,3 @@ rebalancing loop and TTL-based executor expiry) is not exercised.
 - Whether `--matching-restart` and `--matching-failure-recovery` can run in the same
   invocation has not been exercised; if not, split them into two runs.
 - Go Frontend/History with a 100 % onboarding percentage and this fixture are untested.
-
-## Adding a Rust service later
-
-1. Make the crate's binary real. It must accept `start --config ... --services <svc>`.
-2. Set `rustSupported: true` for the service in `evals/e2e/gates/services.json`.
-3. Add its launch args, ports and probe to the harness. The probe must drive that
-   service end to end while the others stay Go.
-4. Add the service to the table above and run `--dry-run` before any gate.
-
-## Not covered here
-
-- Other scripts in `evals/compat/` and `evals/e2e/` still call `cargo test -p cadence-server`.
-  That target no longer contains the `matching_delivery` test after the crate split.
-  They are out of scope for this harness and need the same change.
-- Go Frontend, History and Worker are the originals. `cadence-frontend`,
-  `cadence-history` and `cadence-worker` are stubs, so they cannot be selected yet.

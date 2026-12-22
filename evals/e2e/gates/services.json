@@ -1,15 +1,15 @@
 {
-  "description": "Per-service launch table for evals/e2e/matching/run-go-service-baseline.py. A service named in --rust-services runs its cadence-<service> binary; every other service stays on the original Go server. rustSupported is true only when a gate probe can drive that Rust service end to end; the crates for the other services are not_migrated stubs today.",
+  "description": "Launch choices for run-go-service-baseline.py. rustSupported describes this Matching harness only.",
   "services": {
     "frontend": {
       "binary": "cadence-frontend",
       "rustSupported": false,
-      "note": "cadence-frontend is a not_migrated stub; no Rust Frontend gate probe exists"
+      "note": "Use frontend-mixed-gate.yml for Rust Frontend validation"
     },
     "history": {
       "binary": "cadence-history",
       "rustSupported": false,
-      "note": "cadence-history is a not_migrated stub; no Rust History gate probe exists"
+      "note": "Use history-mysql-socket-recovery.yml for Rust History validation"
     },
     "matching": {
       "binary": "cadence-matching",
@@ -19,7 +19,7 @@
     "worker": {
       "binary": "cadence-worker",
       "rustSupported": false,
-      "note": "cadence-worker is a not_migrated stub; no Rust Worker gate probe exists"
+      "note": "Use docker-dropin-e2e.yml for Rust Worker validation with worker_impl=rust and worker_only=true"
     }
   }
 }

@@ -1,13 +1,6 @@
-# Rust vs Go differences
+# History transfer polling
 
-The Rust port matches Go behaviour and defaults. Intentional deviations are listed below; each can
-be overridden through dynamic config.
-
-| Key | Go value | Rust value | Reason | Evidence |
-|--|--|--|--|--|
-| _(none)_ | | | | |
-
-## Investigated and rejected
+The Rust default for `history.transferProcessorMaxPollRPS` remains 20, matching Go. The experiment below measured the latency tradeoff at different concurrency levels.
 
 | Key | Go value | Tried | Why rejected | Evidence |
 |--|--|--|--|--|

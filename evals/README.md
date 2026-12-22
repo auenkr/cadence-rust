@@ -1,22 +1,26 @@
 # Cadence evaluations
 
-The GitHub Actions workflows live in [`.github/workflows/`](../.github/workflows/). Run builds, Docker gates, and Go and Cargo validation on the public repository's standard GitHub-hosted runners as described in [AGENTS.md](../AGENTS.md).
+Use the [published quickstart](../README.md#run-the-published-release) to try the server. Use the checks below to reproduce release or source results. The quickstart tests a pinned image. Building a branch exercises its source, which can differ from that image.
 
-| Previous path | Current location |
+## Select a check
+
+Run one command at a time from the repository root with GitHub CLI access to the public `auenkr/cadence-rust` repository. The commands dispatch existing workflows on standard hosted Linux runners. See [project instructions](../AGENTS.md) for resource limits.
+
+| Question | GitHub Actions command |
 | --- | --- |
-| `Benchmark/` | [`benchmark/fixed-arrival/`](benchmark/fixed-arrival/README.md) for fixed-arrival SDK benchmarks, capacity runs, and reports |
-| Two-CPU throughput goal | [`benchmark/sdk-capacity/`](benchmark/sdk-capacity/README.md) for synchronized, CPU-isolated clients using the frozen echo workflow |
-| `tests/benchmark/` | [`benchmark/paired/`](benchmark/paired/README.md) for paired-run comparison, resource collection, and report verification |
-| `tests/frontend-gate/benchmark/` | [`e2e/frontend-gate/benchmark/`](e2e/frontend-gate/benchmark/) for the paired runner and Go SDK driver within the Frontend gate's Go module |
-| `tests/gates/`, `tests/docker-drop-in/`, `tests/replication/` | [`e2e/`](e2e/) for mixed-service, drop-in Docker, and replication gates |
-| `tests/frontend-gate/`, `tests/frontend-soak/`, `tests/history-{repl,swap,soak}/` | [`e2e/`](e2e/) for the existing Go gate and recovery modules |
-| `tests/run-go-service-baseline.py`, Matching process probes and evidence collectors | [`e2e/matching/`](e2e/matching/) |
-| `rust-cadence-version-workflow/` | [`e2e/version-workflow/`](e2e/version-workflow/) for the existing version-workflow starter and worker |
-| `tests/fixtures/` | [`fixtures/`](fixtures/) for parity data shared by the runners and Rust crates |
-| `tests/{package.json,package-lock.json,eslint.config.cjs}` | [`evals/`](.) for the npm package shared by compatibility and end-to-end Node probes |
-| Other `tests/` compatibility drivers and Go oracles | [`compat/`](compat/README.md) |
-| Evaluation-only `scripts/{emit,verify,compare}-*` | [`compat/tools/`](compat/tools/) |
+| Does the published Compose example run a Go SDK echo before and after restart? | `gh workflow run quickstart.yml --ref master` |
+| Does the workspace pass formatting, strict Clippy and tests in a fresh target? | `gh workflow run rust-ci.yml --ref master -f clean_target=true` |
+| Can SQLite reopen v0.5.0 state and advance the existing workflow? | `gh workflow run sqlite-e2e.yml --ref master -f sqlite_v050_upgrade=true` |
+| Can two Rust Matching nodes recover with Go peers? | `gh workflow run matching-mixed-gate.yml --ref master -f fresh=true` |
+| Does the Frontend mixed cluster pass SDK checks? | `gh workflow run frontend-mixed-gate.yml --ref master -f fresh=true` |
+| Can History recover across process and MySQL restarts? | `gh workflow run history-mysql-socket-recovery.yml --ref master` |
+| Does Rust Worker recover from SIGKILL against a Go baseline? | `gh workflow run docker-dropin-e2e.yml --ref master -f worker_impl=rust -f worker_only=true -f canary=false` |
 
-Run `npm ci --prefix evals` to install the shared Node dependencies. The probes load the pinned IDLs from `go/`.
+Find the run with `gh run list --branch master --limit 10`. Inspect it with `gh run view RUN_ID --json url,headSha,conclusion,jobs`. Record the URL, head SHA, conclusion, service mix, backend and executable SHA-256 values for mixed runs in [evidence](../memory/evidence/). Check individual job logs for skipped tests, allowed failures and retries. The [December snapshot](../memory/evidence/performance-snapshot-20261211.md) includes the archived hashes and exceptions.
 
-Archived runs remain under [`memory/evidence/`](../memory/evidence/) and [`artifacts/`](../artifacts/). Use the recorded source SHA when reproducing an archived run. For active performance branches based on the previous layout, rebase after their in-flight runs finish, then use this map to update any new workflow or script paths before dispatching against the reorganized tree.
+## Test and benchmark sources
+
+- [Compatibility probes](compat/README.md) compare SDK and wire behavior against the pinned Go reference. [Shared fixtures](fixtures/) serve multiple runners. Crate-specific tests and fixtures stay in the [Rust workspace](../rust/).
+- [Matching harness](e2e/gates/README.md) documents its launch flags and database choices. [Docker scenarios](e2e/docker-drop-in/) cover split-service deployments.
+- [Fixed-arrival benchmarks](benchmark/fixed-arrival/README.md) measure behavior at a specified offered rate. [SDK capacity](benchmark/sdk-capacity/README.md) isolates the load generator. [Paired comparisons](benchmark/paired/README.md) collect resource and latency data for matched runs.
+- Compare runs with the same workload, storage durability, CPU allocation and client settings. Check completions, failures and dropped requests alongside latency. The [History polling experiment](../docs/rust-vs-go-differences.md) shows why a single concurrency level can mislead.
