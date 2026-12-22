@@ -102,6 +102,10 @@ COPY --from=go --chown=cadence:cadence /etc/cadence/schema /etc/cadence/schema
 COPY --from=go --chown=cadence:cadence /etc/cadence/dynamicconfig /etc/cadence/dynamicconfig
 COPY --from=go --chown=cadence:cadence /etc/cadence/credentials /etc/cadence/credentials
 COPY --from=go --chown=cadence:cadence /etc/cadence/config_template.yaml /etc/cadence/config_template.yaml
+# Split Frontend containers need a remote History address for Admin RPCs.
+# Keep the upstream loopback default when the services share a container.
+RUN sed -i '/grpcPort:.*[.]Env[.]GRPC_HISTORY_PORT/a\            {{ if .Env.CADENCE_HISTORY_HOST }}host: "{{ .Env.CADENCE_HISTORY_HOST }}"{{ end }}' /etc/cadence/config_template.yaml \
+    && grep -q 'host: "{{ .Env.CADENCE_HISTORY_HOST }}"' /etc/cadence/config_template.yaml
 COPY --from=go --chown=cadence:cadence /docker-entrypoint.sh /docker-entrypoint.sh
 COPY --from=go --chown=cadence:cadence /start-cadence.sh /start-cadence.sh
 COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-server /usr/local/bin/cadence-server-real

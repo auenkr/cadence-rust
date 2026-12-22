@@ -117,7 +117,7 @@ jobs:
           build_flags=()
           if [ "$WORKER_ONLY" = true ]; then
             build_flags+=(--no-cache --label "org.opencontainers.image.revision=$GITHUB_SHA")
-            build_flags+=(--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
+            build_flags+=(--build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16)
           fi
           set +e
           docker build --pull=false "${build_flags[@]}" -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1; echo $? > out/rust-build.exit

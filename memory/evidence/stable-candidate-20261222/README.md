@@ -13,3 +13,17 @@ The [SQL writer oracle](https://github.com/auenkr/cadence-rust/actions/runs/5100
 The corrected standalone TLS run passed. All three initial Docker sample and restart jobs and six basic canary jobs passed. The [Rust MySQL advanced job](https://github.com/auenkr/cadence-rust/actions/runs/51008743205) had three visibility archival timeouts and three failed sanity parents. The Cassandra run passed both advanced jobs, with 23 visibility archival completions per implementation. The three queued standalone jitter comparisons were superseded by full runs on `cbca8b65c` that include the same jitter setting and both suites with stronger assertions.
 
 The [Matching fixed-arrival sample](https://github.com/auenkr/cadence-rust/actions/runs/51010877258) measured 5 starts and 5 completions per second on each implementation, with zero outstanding at arrival end. Go and Rust completion p99 were 47.681 and 48.451 ms respectively. Activity schedule-to-start p99 was 0.083 and 0.034 ms. This verifies the measurement pipeline at low load. It does not establish capacity.
+
+The initial PostgreSQL Rust advanced job had two visibility archival timeouts and two failed sanity parents. The [History soak](https://github.com/auenkr/cadence-rust/actions/runs/51009151272) completed all 10,800 workflows, signals and queries over 45 minutes at four starts per second, including a restart at 1,350 seconds. The final sample recorded zero failures and zero in flight, with 16,542 retried calls.
+
+The [paired echo benchmark](https://github.com/auenkr/cadence-rust/actions/runs/51010903347) used 1,000 measured workflows per run, five runs per arm, a 1 KiB payload and TChannel. The mixed arm used Rust Frontend and Matching with Go History and Worker.
+
+| Concurrency | Go median workflows/s | Mixed median workflows/s | Go median p99 ms | Mixed median p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 23.261 | 24.197 | 109.238 | 113.387 |
+| 16 | 47.354 | 49.041 | 504.106 | 458.858 |
+| 64 | 23.439 | 23.041 | 4607.133 | 4482.005 |
+
+The [Frontend](https://github.com/auenkr/cadence-rust/actions/runs/51010884014) and [History](https://github.com/auenkr/cadence-rust/actions/runs/51010889946) fixed-arrival samples each completed five workflows per second with no outstanding work at arrival end. Go and Rust completion p99 were 77.943 and 80.936 ms for Frontend and 84.888 and 58.338 ms for History.
+
+[Live Matching](https://github.com/auenkr/cadence-rust/actions/runs/51010701112) passed SQLite. MySQL tested reuse with no async pool budget, the Go peer startup timed out downloading its toolchain, and Cassandra failed readiness. [Docker admin smoke](https://github.com/auenkr/cadence-rust/actions/runs/51009823395) failed both DLQ counts when Frontend dialed loopback. [Worker recovery](https://github.com/auenkr/cadence-rust/actions/runs/51009816480) hit its job timeout after a 73-minute Rust image build.
