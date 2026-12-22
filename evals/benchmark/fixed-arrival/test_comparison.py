@@ -36,6 +36,32 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("Highest passing tested rate for rust was 7 starts/s", text)
         self.assertNotIn("2026-11-14", text)
 
+    def test_all_requires_matching_live_hashes_and_counts_worker_resources(self):
+        live = dict(frontend="server", matching="server", history="history", worker="worker")
+        self.stage["manifest"].update(
+            service="all", rust_binary_sha256="server  /usr/local/bin/cadence-server",
+            rust_history_binary_sha256="history", rust_worker_binary_sha256="worker",
+            running_sha256={"02-rust": live},
+        )
+        self.stage["runs"]["02-rust"]["resources"] = {"containers": {
+            f"test-{name}-1": {"average_cpu_cores": 0.25} for name in live
+        }}
+        result = aggregate(self.stage, "rust")
+        self.assertTrue(result["target_met"])
+        self.assertEqual(result["cpu"], 1)
+        live["worker"] = "go"
+        self.assertFalse(aggregate(self.stage, "rust")["complete"])
+        del live["worker"]
+        self.assertFalse(aggregate(self.stage, "rust")["complete"])
+
+    def test_recovery_report_distinguishes_completion_from_recovery(self):
+        self.stage["mode"] = "recovery"
+        self.assertIn("recovery missed", self.render())
+        self.stage["runs"]["02-rust"]["recovery"] = {
+            "recovered": True, "seconds_after_restore": 5,
+        }
+        self.assertIn("| rust | 1/1 | recovered |", self.render())
+
     def test_partial_or_failed_stage_cannot_claim_throughput(self):
         for change in ({"exit_code": 124}, {"failures": {"02-rust": "collector"}},
                        {"runs": {"01-rust": self.stage["runs"]["02-rust"]}}):

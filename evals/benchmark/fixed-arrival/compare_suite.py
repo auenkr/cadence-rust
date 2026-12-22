@@ -7,7 +7,19 @@ from pathlib import Path
 import statistics
 
 
-SERVICES = ("frontend", "matching", "history")
+SERVICES = ("frontend", "matching", "history", "worker")
+
+
+def verified_deployment(manifest, key, arm):
+    if manifest.get("service") != "all":
+        return True
+    actual = manifest.get("running_sha256", {}).get(key, {})
+    for service in SERVICES:
+        prefix = f"rust_{service}" if arm == "rust" and service in ("history", "worker") else arm
+        digest = manifest.get(prefix + "_binary_sha256", "").split()
+        if not digest or actual.get(service) != digest[0]:
+            return False
+    return True
 
 
 def median(values):
@@ -35,6 +47,7 @@ def aggregate(stage, arm):
     runs = list(records.values())
     complete = (
         count > 0 and arrivals > 0 and records.keys() == expected
+        and all(verified_deployment(manifest, key, arm) for key in expected)
         and stage.get("exit_code") == 0 and not stage.get("failures")
         and all(r["measured"] == r["correct"] == arrivals and not r["errors"]
                 and r.get("generator_valid") is True for r in runs)
@@ -82,7 +95,7 @@ def build(paths, statuses):
         raise ValueError("no suite-summary.json artifacts")
     lines = ["# Cadence SDK benchmark", "",
              "Medians use complete repetitions for each deployment. CPU and memory cover "
-             "Frontend, Matching and History. Memory sums sampled container peaks. "
+             "Frontend, Matching, History and system Worker. Memory sums sampled container peaks. "
              "Compare resources only at matched completion rates.", ""]
     for run in statuses:
         lines.append(f"- [{run.get('service', 'CI')}]({run['url']}) {run['conclusion']} "
@@ -115,10 +128,10 @@ def build(paths, statuses):
                 if stage["mode"] in ("fixed", "capacity") and result["target_met"]:
                     passing[arm].append(stage["rate"])
                 if stage["mode"] == "recovery":
-                    status = "complete"
                     runs = arm_runs(stage, arm).values()
                     times = [r["recovery"]["seconds_after_restore"] for r in runs
                              if r.get("recovery", {}).get("recovered")]
+                    status = "recovered" if len(times) == result["expected"] else "recovery missed"
                     details.append(f"- {arm} recovered in {len(times)}/{result['expected']} runs. "
                                    f"Median seconds among recoveries {fmt(median(times))}.")
                 if not result["complete"]:
