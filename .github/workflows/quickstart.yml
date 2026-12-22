@@ -1,0 +1,42 @@
+name: Published quickstart
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: [compose.yaml, .github/workflows/quickstart.yml]
+
+permissions:
+  contents: read
+concurrency:
+  group: quickstart-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: evals/e2e/frontend-gate/go.mod
+          cache: false
+      - run: docker compose up -d --wait --wait-timeout 300
+      - name: Verify the documented domain and run SDK echo across a server restart
+        run: |
+          set -euo pipefail
+          docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain register --rd 1
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -p 2 -o "$RUNNER_TEMP/sdk" ./benchmark)
+          for phase in initial restarted; do
+            if [[ "$phase" == restarted ]]; then
+              docker compose restart cadence
+              docker compose up -d --wait --wait-timeout 300
+            fi
+            docker compose exec -T cadence cadence --address cadence:7833 --transport grpc --domain demo domain describe
+            timeout 180 "$RUNNER_TEMP/sdk" -label "$phase" -domain demo -requests 1 -warmup 1 -concurrency 1 -output "$phase.json"
+            jq -e '.successful == 1 and .failed == 0' "$phase.json"
+          done
+      - if: failure()
+        run: docker compose logs --tail 100
+      - if: always()
+        run: docker compose down -v

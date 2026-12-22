@@ -1,0 +1,44 @@
+name: cadence-rust-demo
+x-limits: &limits
+  mem_limit: 1800m
+  memswap_limit: 1800m
+  cpus: 1.5
+  pids_limit: 2048
+
+services:
+  mysql:
+    <<: *limits
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: local-demo
+    volumes:
+      - data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-plocal-demo"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  cadence:
+    <<: *limits
+    image: auenkr/server:v0.5.1-auto-setup@sha256:799c018c584110f3cd041e3d8139271eaa132b3e71fa981e508583ea638c960d
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB: mysql
+      MYSQL_SEEDS: mysql
+      MYSQL_USER: root
+      MYSQL_PWD: local-demo
+      DYNAMIC_CONFIG_FILE_PATH: dynamicconfig/development.yaml
+    ports:
+      - "127.0.0.1:7933:7933"
+      - "127.0.0.1:7833:7833"
+    healthcheck:
+      test: ["CMD", "cadence", "--address", "cadence:7833", "--transport", "grpc", "domain", "list"]
+      interval: 5s
+      timeout: 10s
+      retries: 45
+
+volumes:
+  data:
