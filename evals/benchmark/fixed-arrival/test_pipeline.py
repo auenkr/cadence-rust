@@ -2,7 +2,7 @@ import copy
 import unittest
 from datetime import datetime, timezone, timedelta
 from report import summarize, percentiles, persistence_summary, backlog_series
-from run import deployments
+from run import deployments, worker_ready
 
 
 class PipelineTests(unittest.TestCase):
@@ -19,10 +19,19 @@ class PipelineTests(unittest.TestCase):
         go,rust=deployments('go'),deployments('rust')
         self.assertEqual([k for k in go if go[k]!=rust[k]],['matching'])
 
-    def test_all_rust_keeps_go_worker(self):
+    def test_all_rust_includes_system_worker(self):
         deployment=deployments('rust','all')
-        self.assertEqual(deployment,{'frontend':'cadence-rust:ci','matching':'cadence-rust:ci','history':'cadence-rust-history:ci','worker':'cadence-go:ci'})
+        self.assertEqual(deployment,{'frontend':'cadence-rust:ci','matching':'cadence-rust:ci','history':'cadence-rust-history:ci','worker':'cadence-rust-worker:ci'})
         self.assertTrue(all(v=='cadence-go:ci' for v in deployments('go','all').values()))
+
+    def test_worker_readiness_is_specific_to_image(self):
+        rust = 'worker-1 | worker started'
+        go = 'Started Activity Worker "Domain":"cadence-batcher" Refreshed consumers'
+        for arm, ready, wrong in [('rust', rust, go), ('go', go, rust)]:
+            image = deployments(arm, 'all')['worker']
+            self.assertTrue(worker_ready(ready, image))
+            self.assertFalse(worker_ready(wrong, image))
+            self.assertFalse(worker_ready('worker-1 | worker starting', image))
 
     def test_frontend_only(self):
         go,rust=deployments('go','frontend'),deployments('rust','frontend')

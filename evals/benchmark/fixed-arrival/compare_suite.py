@@ -135,7 +135,7 @@ def build(paths, statuses):
                                        f"{mib[0]} MiB peak and {mib[1]} MiB RSS.")
             lines.extend(["", *details, ""])
             for key in ("rust_tree", "go_tree", "sdk_lock_sha256", "driver_sha256",
-                        "go_binary_sha256", "rust_binary_sha256", "rust_history_binary_sha256"):
+                        "go_binary_sha256", "rust_binary_sha256", "rust_history_binary_sha256", "rust_worker_binary_sha256"):
                 if key in manifest:
                     lines.append(f"- {key} `{manifest[key]}`")
             for arm, text in stage.get("resolved_compose", {}).items():

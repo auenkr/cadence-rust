@@ -39,8 +39,20 @@ def capture(command, env=None):
 
 
 def deployments(arm, service='matching'):
-    return {s: (('cadence-rust-history:ci' if service == 'all' and s == 'history' else 'cadence-rust:ci') if (s == service or service == 'all' and s != 'worker') and arm == 'rust' else 'cadence-go:ci')
-            for s in ('frontend', 'matching', 'history', 'worker')}
+    images = dict.fromkeys(('frontend', 'matching', 'history', 'worker'), 'cadence-go:ci')
+    if arm == 'rust':
+        if service == 'all':
+            images.update(frontend='cadence-rust:ci', matching='cadence-rust:ci',
+                          history='cadence-rust-history:ci', worker='cadence-rust-worker:ci')
+        else:
+            images[service] = 'cadence-rust:ci'
+    return images
+
+
+def worker_ready(log, image):
+    if image == 'cadence-rust-worker:ci':
+        return any(line.rstrip().endswith(' worker started') for line in log.splitlines())
+    return all(marker in log for marker in ('Started Activity Worker', '"Domain":"cadence-batcher"', 'Refreshed consumers'))
 
 
 PROFILE_FAILURES=[]
@@ -99,12 +111,15 @@ def main():
                     variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA')},
                     metrics_unavailable=['database query latency percentiles', 'server retry counters',
                                          'server queue backlog age'],
-                    scope='All Rust core services; Go system Worker' if a.service == 'all' else f'{a.service.title()} only; other core services and system Worker stay Go in both arms')
+                    scope='Rust Frontend, Matching, History and system Worker' if a.service == 'all' else f'{a.service.title()} only; other core services and system Worker stay Go in both arms')
     for arm, image in [('go','cadence-go:ci'),('rust','cadence-rust:ci')]:
         manifest[arm+'_image_id'] = capture(['docker','image','inspect',image,'--format','{{.Id}}'])
         manifest[arm+'_binary_sha256'] = capture(['docker','run','--rm','--entrypoint','sha256sum',image,'/usr/local/bin/cadence-server'])
     if a.service == 'all':
-        manifest['rust_history_binary_sha256'] = capture(['docker','run','--rm','--entrypoint','sha256sum','cadence-rust-history:ci','/usr/local/bin/cadence-server'])
+        for role in ('history', 'worker'):
+            image = deployments('rust', 'all')[role]
+            manifest[f'rust_{role}_image_id'] = capture(['docker','image','inspect',image,'--format','{{.Id}}'])
+            manifest[f'rust_{role}_binary_sha256'] = capture(['docker','run','--rm','--entrypoint','sha256sum',image,'/usr/local/bin/cadence-server'])
     manifest['rust_toolchain'] = capture(['docker','run','--rm','--entrypoint','cat','cadence-rust:ci','/etc/cadence/cadence-toolchain.txt'])
     manifest['rust_allocator'] = 'jemalloc-default enabled for cadence-server and cadence-history; musl target from rust:1-alpine'
     (OUT/'manifest.json').write_text(json.dumps(manifest, indent=2))
@@ -138,7 +153,7 @@ def main():
                     deadline=time.time()+240
                     while time.time()<deadline:
                         wlog=capture(compose+['logs','--no-color','worker'],arm_env)
-                        if 'Started Activity Worker' in wlog and '"Domain":"cadence-batcher"' in wlog and 'Refreshed consumers' in wlog:
+                        if worker_ready(wlog, expected['worker']):
                             break
                         time.sleep(3)
                     else:
@@ -154,9 +169,20 @@ def main():
                         if identity['Config']['Image']!=image: raise RuntimeError('unexpected service image')
                         run(['docker','exec',cid,'cat','/etc/cadence/config/docker.yaml'],key+'-config-'+service)
                         run(['docker','exec',cid,'cat','/etc/cadence/dynamicconfig/development.yaml'],key+'-dynamic-'+service)
+                        if a.service == 'all':
+                            prefix = 'rust_'+service if arm == 'rust' and service in ('history','worker') else arm
+                            if identity['Image'] != manifest[prefix+'_image_id']:
+                                raise RuntimeError(f'{service} image ID changed')
+                            digest = capture(['docker','exec',cid,'sh','-ec',
+                                'for exe in /proc/[0-9]*/exe; do if [ "$(readlink "$exe")" = /usr/local/bin/cadence-server ]; then sha256sum "$exe"; fi; done'])
+                            hashes = [line.split()[0] for line in digest.splitlines()]
+                            if hashes != [manifest[prefix+'_binary_sha256'].split()[0]]:
+                                raise RuntimeError(f'{service} running executable mismatch: {digest}')
+                            manifest.setdefault('running_sha256', {}).setdefault(key, {})[service] = hashes[0]
                         identities[service]=identity
                         containers.append(identity['Name'].lstrip('/'))
                         run(['docker','top',cid,'-eo','pid,comm,args'],key+'-process-'+service)
+                    (OUT/'manifest.json').write_text(json.dumps(manifest, indent=2))
                     cid=capture(compose+['ps','-q','mysql'],arm_env)
                     identities['mysql']=json.loads(capture(['docker','inspect',cid]))[0]
                     containers.append(identities['mysql']['Name'].lstrip('/'))

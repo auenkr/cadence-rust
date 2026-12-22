@@ -1,6 +1,6 @@
 # Repeatable SDK benchmark
 
-The baseline runs all four services in Go. The comparison replaces Matching, Frontend or History individually, or all three together with `service=all`. The system Worker stays in Go in this benchmark.
+The baseline runs all four services in Go. The comparison replaces Matching, Frontend or History individually, or all four services including the system Worker with `service=all`.
 The `--service history` lane builds the standalone `cadence-history` executable
 using `evals/benchmark/fixed-arrival/Dockerfile` and installs it at the drop-in server path. Both
 lanes preserve the Go image layout, schema helper and configuration. `source_ref`
@@ -30,8 +30,8 @@ collector on another, with Cadence and MySQL restricted to two other CPUs. This
 requires a four-CPU standard public Actions runner. Cadence services each have
 identical 1 CPU/1400 MiB limits and MySQL has 1.5 CPU/1800 MiB. CPU sets intentionally
 oversubscribe the service pool equally in both arms; this is a small-runner
-benchmark, not a production sizing recommendation. The Go system Worker remains
-present in both arms and is distinct from the SDK activity/decision worker.
+benchmark, not a production sizing recommendation. The Go SDK activity/decision worker drives the application in both arms.
+It runs outside the server and is separate from the system Worker.
 
 Each arm destroys and recreates MySQL, including schema setup using the same Go
 image and schema, and registers the same fresh domain. Record the resolved Compose
@@ -132,8 +132,9 @@ artifacts and keep their summaries in separate directories. Compare each
 Rust measurement with the Go baseline from its own job.
 Fixed and recovery stages use three alternating
 fresh-database repetitions. Capacity uses `sdk_repetitions`, which defaults to one.
-`all` replaces all three core services and retains the Go system Worker; both
-Rust launcher binary hashes are recorded. Use an exact `source_ref`.
+`all` runs Rust Frontend, Matching, History and system Worker. The harness
+checks each running executable against its image and records SHA-256 hashes
+for every repetition. Earlier runs without a Rust Worker hash used a Go Worker. Use an exact `source_ref`.
 
 The suite preserves the earlier 10s warmup / 30s measured, 1 KiB/10ms one-activity
 protocol. Fixed load is 5 starts/s. Capacity adds fresh-database steps at 25 and

@@ -1,4 +1,4 @@
-# Benchmark-only image: package selects Matching/Frontend launcher or standalone History.
+# Benchmark-only image: package selects Matching/Frontend launcher or standalone History and Worker.
 ARG GO_IMAGE=cadence-go:ci
 # BIN_STAGE=prebuilt reuses binaries restored from the CI cache (evals/benchmark/fixed-arrival/prebuilt in the context);
 # the builder stage is then skipped entirely by BuildKit.
@@ -6,7 +6,7 @@ ARG BIN_STAGE=builder
 
 FROM rust:1-alpine AS builder
 # Vendored librdkafka runs its configure script with Bash and links zlib.
-RUN apk add --no-cache bash musl-dev gcc g++ make cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers zlib-dev zlib-static
+RUN apk add --no-cache bash musl-dev gcc g++ make cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers cyrus-sasl-dev zlib-dev zlib-static
 WORKDIR /src
 COPY go/idls go/idls
 COPY go/proto go/proto
@@ -23,8 +23,8 @@ RUN rustc -Vv > /cadence-toolchain.txt
 ARG RUST_PACKAGE=cadence-server
 ARG JOBS=2
 RUN set -a; . /profile.env; set +a; if [ "${RUST_PACKAGE}" = all ]; then \
-      cargo build --release -p cadence-server -p cadence-history --features cadence-server/jemalloc-default,cadence-history/jemalloc-default -j${JOBS} && \
-      cp target/release/cadence-server /cadence-server && cp target/release/cadence-history /cadence-history; \
+      cargo build --locked --release -p cadence-server -p cadence-history -p cadence-worker --features cadence-server/jemalloc-default,cadence-history/jemalloc-default -j${JOBS} && \
+      cp target/release/cadence-server /cadence-server && cp target/release/cadence-history /cadence-history && cp target/release/cadence-worker /cadence-worker; \
     else cargo build --release -p ${RUST_PACKAGE} --features ${RUST_PACKAGE}/jemalloc-default -j${JOBS} && cp target/release/${RUST_PACKAGE} /cadence-server; fi \
     && sha256sum /cadence-server > /cadence-server.sha256
 
@@ -42,7 +42,15 @@ COPY --chown=cadence:cadence rust/docker/cadence-auto-setup.sh /usr/local/bin/ca
 ENV CADENCE_SCHEMA_HELPER=/usr/local/bin/cadence-auto-setup.sh
 USER cadence
 
-# All-Rust needs both launchers; reuse the exact same builder output.
+# All-Rust needs three launchers; reuse the exact same builder output.
 FROM runtime AS history
 COPY --from=bin --chown=cadence:cadence /cadence-history /usr/local/bin/cadence-server
+USER root
+RUN sha256sum /usr/local/bin/cadence-server > /etc/cadence/cadence-server.sha256
+USER cadence
+FROM runtime AS worker
+COPY --from=bin --chown=cadence:cadence /cadence-worker /usr/local/bin/cadence-server
+USER root
+RUN sha256sum /usr/local/bin/cadence-server > /etc/cadence/cadence-server.sha256
+USER cadence
 FROM runtime AS final

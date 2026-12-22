@@ -29,7 +29,12 @@ docker build -f /tmp/cadence-benchmark-go/Dockerfile --target cadence-auto-setup
 # rust/ + IDL tree hashes, package and profile) or build fresh with --no-cache and export the set.
 prebuilt="$BENCHMARK_SOURCE_DIR/evals/benchmark/fixed-arrival/prebuilt"
 bin_stage=builder
-if [[ -n "${RUST_BIN_CACHE:-}" && -f "$RUST_BIN_CACHE/cadence-server" ]]; then
+cache_complete() {
+  [[ -n "${RUST_BIN_CACHE:-}" && -x "$RUST_BIN_CACHE/cadence-server" &&
+     -s "$RUST_BIN_CACHE/cadence-toolchain.txt" && -s "$RUST_BIN_CACHE/cadence-server.sha256" ]] || return 1
+  [[ "$service" != all || ( -x "$RUST_BIN_CACHE/cadence-history" && -x "$RUST_BIN_CACHE/cadence-worker" ) ]]
+}
+if cache_complete; then
   rm -rf "$prebuilt"; mkdir -p "$prebuilt"; cp -a "$RUST_BIN_CACHE/." "$prebuilt/"
   bin_stage=prebuilt
   echo "rust binaries: cache hit ($(cat "$prebuilt/cadence-server.sha256"))" | tee evals/benchmark/fixed-arrival/evidence/run/rust-bin-source.txt
@@ -40,7 +45,9 @@ fi
 rust_args=(-f evals/benchmark/fixed-arrival/Dockerfile --build-arg GO_IMAGE=cadence-go:ci --build-arg PROFILE="${PROFILE:-0}" --build-arg RUST_PACKAGE="$rust_package" --build-arg JOBS="$(nproc)" --build-arg BIN_STAGE="$bin_stage")
 docker build --no-cache "${rust_args[@]}" -t cadence-rust:ci "$BENCHMARK_SOURCE_DIR" > evals/benchmark/fixed-arrival/evidence/run/rust-build.log 2>&1
 if [[ "$service" == all ]]; then
-  docker build --target history "${rust_args[@]}" -t cadence-rust-history:ci "$BENCHMARK_SOURCE_DIR" > evals/benchmark/fixed-arrival/evidence/run/rust-history-image.log 2>&1
+  for role in history worker; do
+    docker build --target "$role" "${rust_args[@]}" -t cadence-rust-${role}:ci "$BENCHMARK_SOURCE_DIR" > evals/benchmark/fixed-arrival/evidence/run/rust-${role}-image.log 2>&1
+  done
 fi
 if [[ "$bin_stage" == builder && -n "${RUST_BIN_CACHE:-}" ]]; then
   mkdir -p "$RUST_BIN_CACHE"; cid=$(docker create cadence-rust:ci)
@@ -49,7 +56,9 @@ if [[ "$bin_stage" == builder && -n "${RUST_BIN_CACHE:-}" ]]; then
   docker cp "$cid:/etc/cadence/cadence-server.sha256" "$RUST_BIN_CACHE/cadence-server.sha256"
   docker rm "$cid" > /dev/null
   if [[ "$service" == all ]]; then
-    cid=$(docker create cadence-rust-history:ci); docker cp "$cid:/usr/local/bin/cadence-server" "$RUST_BIN_CACHE/cadence-history"; docker rm "$cid" > /dev/null
+    for role in history worker; do
+      cid=$(docker create cadence-rust-${role}:ci); docker cp "$cid:/usr/local/bin/cadence-server" "$RUST_BIN_CACHE/cadence-${role}"; docker rm "$cid" > /dev/null
+    done
   fi
 fi
 (cd "$BENCHMARK_SOURCE_DIR/go" && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/evals/benchmark/fixed-arrival/bin/cli" ./cmd/tools/cli)
