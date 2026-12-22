@@ -8,8 +8,7 @@
 //! methods on `Matching`, `query_outcome` from `matching_query`, and
 //! `QueueRegistry` backed by the real SQLite store, with `Membership` supplying
 //! ownership. Go's gomock managers, executor, and version checker are not
-//! reproduced. Where a Go expectation depends on them, the test is `#[ignore]`
-//! with the gap named.
+//! reproduced. The partition failure case fences a live SQLite lease.
 use cadence_api::{
     admin::DynamicConfigValue,
     enums::EncodingType,
@@ -48,7 +47,7 @@ const INVALID_TASK_LIST: &str = "/__cadence_sys/invalid-tasklist-name";
 /// Go `TaskListKindSticky` on the wire.
 const STICKY_KIND: i32 = 2;
 /// Go `TaskListTypeActivity` on the wire.
-const ACTIVITY_TYPE: i32 = 1;
+const ACTIVITY_TYPE: i32 = 2;
 
 fn domain_id() -> Uuid {
     Uuid::from_u128(1)
@@ -485,10 +484,58 @@ async fn update_task_list_partition_config_success() {
         .unwrap();
 }
 
+/// Go injects a `TaskListManager.UpdateTaskListPartitionConfig` error through a
+/// gomock and expects the handler to return it. Rust has no manager mock, so
+/// the failure is real: a second store on the same SQLite file steals the
+/// task-list lease after the queue loaded, and the fenced `update_task_list`
+/// write then fails with a non-retryable condition failure.
 #[tokio::test]
-#[ignore = "parity gap: Go injects a TaskListManager.UpdateTaskListPartitionConfig error through a gomock; Rust has no seam to make the durable partition update fail"]
 async fn update_task_list_partition_config_tasklist_manager_error() {
-    unimplemented!("no public seam to inject a partition update failure");
+    let state = AppState::default();
+    add_domain(&state, DOMAIN, domain_id());
+    let durable = durable(state);
+
+    // A no-op config (one read, one write partition, nothing cached) loads
+    // and leases the queue without persisting.
+    durable
+        .matching
+        .update_task_list_partition_config(update_request(
+            TASK_LIST,
+            0,
+            Some(root_partition_config(1)),
+        ))
+        .await
+        .unwrap();
+    let queue_key = key(domain_id(), TASK_LIST, 1);
+    assert!(durable.queues.contains_cached(&queue_key));
+
+    // Steal the lease (previous range 0 steals) from another connection.
+    let path = durable._dir.path().join("queue.db");
+    let thief = SqliteTaskStore::open(path, BlobEncoding::ThriftRW).unwrap();
+    let stolen = thief.lease(&queue_key, 0, 0, now_nanos()).unwrap();
+    assert_eq!(stolen.range_id, 2);
+
+    // A real change (two partitions) must now hit persistence and fail.
+    #[allow(deprecated)]
+    let two = p::TaskListPartitionConfig {
+        version: 2,
+        num_read_partitions: 2,
+        num_write_partitions: 2,
+        read_partitions: HashMap::from([(0, Default::default()), (1, Default::default())]),
+        write_partitions: HashMap::from([(0, Default::default()), (1, Default::default())]),
+    };
+    let err = durable
+        .matching
+        .update_task_list_partition_config(update_request(TASK_LIST, 0, Some(two)))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::Internal);
+    assert!(
+        err.message()
+            .contains("Task list range ID was 2 when it was should have been 1"),
+        "unexpected persistence error: {}",
+        err.message()
+    );
 }
 
 #[tokio::test]

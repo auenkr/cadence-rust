@@ -2,9 +2,9 @@
 //! `Matching` and `QueueRegistry` API reaches without private seams:
 //! `tasklist/task_list_manager_test.go` (RefreshTaskListPartitionConfig and its
 //! concurrency cases, ManagerStart, DispatchTask) and
-//! `wrappers/thrift/thrift_handler_test.go`. Go's gomock managers are not
-//! reproduced. Where a Go assertion needs one, the test is `#[ignore]` with the
-//! gap named.
+//! `wrappers/thrift/thrift_handler_test.go`. Injected handler failures are
+//! covered by `every_pinned_thrift_matching_wrapper_returns_internal_error_without_success`
+//! in the native dispatcher tests.
 use cadence_api::types::DomainInfo;
 use cadence_matching::{
     grpc_matching::Matching, matching_history::MatchingHistoryClient,
@@ -618,10 +618,4 @@ async fn go_thrift_handler_routes_each_tested_method() {
         .unwrap_or_else(|_| panic!("{procedure} did not return"));
         routed.unwrap_or_else(|error| panic!("{procedure} was not routed: {error}"));
     }
-}
-
-#[test]
-#[ignore = "parity gap: Go TestThriftHandler fails each handler method with InternalServiceError{Message:\"test\"} through a mock Handler and asserts the Thrift exception and zero-value response defaults; Rust dispatch() takes a concrete Matching with no injectable handler, so no public call can produce that failure"]
-fn go_thrift_handler_internal_error_maps_to_internal_service_error() {
-    unimplemented!("no injectable handler failure in the Rust thrift dispatcher; see ignore reason")
 }
