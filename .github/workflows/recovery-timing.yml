@@ -24,6 +24,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
@@ -52,9 +53,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: evals/e2e/frontend-gate/go.mod
-          cache-dependency-path: |
-            go/go.sum
-            evals/e2e/frontend-gate/go.sum
+          cache: false
       - name: Build Go server image
         run: |
           mkdir -p out
@@ -66,12 +65,11 @@ jobs:
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-image-build.log 2>&1 || { tail -60 out/go-image-build.log; exit 1; }
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
-      - uses: crazy-max/ghaction-github-runtime@v3.0.0
-      - name: Build optimized Rust server image (same recipe/cache as the paired benchmark)
+      - name: Build optimized Rust server image (uncached)
         run: |
           rm -rf /tmp/rustbin
           docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE=0 --build-arg HEAP_PROFILE=0 --output type=local,dest=/tmp/rustbin \
-            --cache-from type=gha,scope=rust-image-fat-p0 --cache-to type=gha,mode=max,scope=rust-image-fat-p0 . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+            --no-cache . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
