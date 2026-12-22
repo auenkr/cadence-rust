@@ -75,6 +75,7 @@ jobs:
               grep -R -F 'go_seed_rust_write_restart_go_verify ... ok' "$RUNNER_TEMP/cassandra/go-rust-go"
               ;;
             peers)
+              trap 'tail -80 "$RUNNER_TEMP/delivery/probe.log" >&2 || true' ERR
               bash evals/compat/run-shard-distributor-go-interop.sh 2>&1 | tee out/test.log
               grep -F 'rust_executor_and_spectator_interoperate_with_pinned_go_handlers ... ok' out/test.log
               python3 evals/e2e/matching/run-go-service-baseline.py --matching-delivery \

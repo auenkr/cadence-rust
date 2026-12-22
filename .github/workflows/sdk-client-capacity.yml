@@ -16,7 +16,7 @@ jobs:
   capacity:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 89
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,7 +90,7 @@ jobs:
         if: inputs.mode == 'compare'
         run: |
           git rev-parse HEAD:rust > out/rust-tree.txt
-          docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=thin \
+          docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=off \
             --build-arg RELEASE_CODEGEN_UNITS=16 --output type=local,dest=/tmp/sdk-capacity-rust . > out/rust-image-build.log 2>&1
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile \
             --build-context builder=/tmp/sdk-capacity-rust --build-arg GO_IMAGE=cadence-go:ci \
