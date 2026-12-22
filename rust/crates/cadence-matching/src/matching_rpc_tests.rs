@@ -1805,7 +1805,6 @@ async fn matching_rpc_non_durable_describe_reports_isolation_group_metrics() {
 }
 
 #[tokio::test]
-#[ignore = "parity gap: non-durable status has no ack manager, so task_id_block and empty stay unset; Go derives both"]
 async fn matching_rpc_non_durable_describe_reports_task_id_block_and_empty() {
     let (matching, domain) = non_durable_fixture();
     let status = matching
@@ -1817,7 +1816,8 @@ async fn matching_rpc_non_durable_describe_reports_task_id_block_and_empty() {
         .unwrap();
     // Go: an untouched list has ackLevel == maxReadLevel, so Empty is true.
     assert!(status.empty);
-    assert!(status.task_id_block.is_some());
+    let block = status.task_id_block.unwrap();
+    assert_eq!((block.start_id, block.end_id), (1, 100_000));
 }
 
 #[tokio::test]

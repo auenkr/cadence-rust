@@ -568,6 +568,45 @@ impl ExecutionRecord {
 
 /// Queue key: (domain, task-list name).
 type QueueKey = (String, String);
+/// The local FIFO has no separate reader or lease. Reserve IDs on actual
+/// appends, including retries, and retain the current range after draining.
+#[derive(Debug, Default)]
+struct TaskQueue<T> {
+    tasks: std::collections::VecDeque<T>,
+    last_id: i64,
+}
+
+impl<T> TaskQueue<T> {
+    fn push_back(&mut self, task: T) {
+        self.tasks.push_back(task);
+        self.last_id += 1;
+    }
+
+    fn pop_front(&mut self) -> Option<T> {
+        self.tasks.pop_front()
+    }
+
+    fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        self.tasks.retain(keep);
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.tasks.iter()
+    }
+
+    fn len(&self) -> usize {
+        self.tasks.len()
+    }
+
+    fn restore(tasks: Vec<T>, last_id: i64) -> Self {
+        // Legacy snapshots contain just the outstanding entries.
+        Self {
+            last_id: last_id.max(tasks.len() as i64),
+            tasks: tasks.into(),
+        }
+    }
+}
+
 /// Queued decision task: (workflow-id, run-id).
 type QueuedDecision = (String, String);
 /// Queued activity task: (workflow-id, run-id, scheduled-event-id).
@@ -613,9 +652,9 @@ pub(crate) struct Inner {
     /// (domain, workflow_id, request_id) -> run_id for start idempotency.
     pub(crate) by_request_id: HashMap<(String, String, String), String>,
     /// (domain, task_list) -> queued decision tasks (FIFO).
-    pub(crate) decision_queues: HashMap<QueueKey, std::collections::VecDeque<QueuedDecision>>,
+    decision_queues: HashMap<QueueKey, TaskQueue<QueuedDecision>>,
     /// (domain, task_list) -> queued activity tasks (FIFO).
-    pub(crate) activity_queues: HashMap<QueueKey, std::collections::VecDeque<QueuedActivity>>,
+    activity_queues: HashMap<QueueKey, TaskQueue<QueuedActivity>>,
     /// (parent domain, workflow_id, run_id) -> children.
     pub(crate) children: HashMap<(String, String, String), Vec<ChildRef>>,
     /// Domain names registered through the server, for decision validation.
@@ -6956,6 +6995,36 @@ impl InMemoryExecutionStore {
         Ok(Some(backoff))
     }
 
+    /// Read the queue and its writer range under one lock. A local FIFO
+    /// removes entries synchronously, so no outstanding entry means empty.
+    pub fn task_list_status(
+        &self,
+        domain: &str,
+        task_list: &str,
+        activity: bool,
+    ) -> cadence_api::types::TaskListStatus {
+        let inner = self.inner.read().expect("execution store lock");
+        let key = (self.domain_id(&inner, domain), task_list.to_owned());
+        let (backlog, last_id) = if activity {
+            inner.activity_queues.get(&key).map(|q| (q.len(), q.last_id))
+        } else {
+            inner.decision_queues.get(&key).map(|q| (q.len(), q.last_id))
+        }
+        .unwrap_or_default();
+        // Go matching/config.RangeSize and tasklist.rangeIDToTaskIDBlock.
+        const RANGE_SIZE: i64 = 100_000;
+        let base = (last_id.max(1) - 1) / RANGE_SIZE * RANGE_SIZE;
+        cadence_api::types::TaskListStatus {
+            backlog_count_hint: backlog as i64,
+            empty: backlog == 0,
+            task_id_block: Some(cadence_api::types::TaskIDBlock {
+                start_id: base + 1,
+                end_id: base.saturating_add(RANGE_SIZE),
+            }),
+            ..Default::default()
+        }
+    }
+
     /// Backlog sizes per task list for `DescribeTaskList`.
     pub fn task_list_backlog(&self, domain: &str, task_list: &str) -> (usize, usize) {
         let inner = self.inner.read().expect("execution store lock");
@@ -7484,7 +7553,11 @@ struct ExecutionSnapshot {
     by_workflow: Vec<((String, String), Vec<String>)>,
     by_request_id: Vec<((String, String, String), String)>,
     decision_queues: Vec<(QueueKey, Vec<QueuedDecision>)>,
+    #[serde(default)]
+    decision_last_ids: Vec<(QueueKey, i64)>,
     activity_queues: Vec<(QueueKey, Vec<QueuedActivity>)>,
+    #[serde(default)]
+    activity_last_ids: Vec<(QueueKey, i64)>,
     children: Vec<((String, String, String), Vec<ChildRef>)>,
     known_domains: Vec<String>,
     #[serde(default)]
@@ -7524,10 +7597,20 @@ impl InMemoryExecutionStore {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
+            decision_last_ids: inner
+                .decision_queues
+                .iter()
+                .map(|(key, queue)| (key.clone(), queue.last_id))
+                .collect(),
             decision_queues: inner
                 .decision_queues
                 .iter()
                 .map(|(k, v)| (k.clone(), v.iter().cloned().collect()))
+                .collect(),
+            activity_last_ids: inner
+                .activity_queues
+                .iter()
+                .map(|(key, queue)| (key.clone(), queue.last_id))
                 .collect(),
             activity_queues: inner
                 .activity_queues
@@ -7625,20 +7708,25 @@ impl InMemoryExecutionStore {
                 }
             }
         }
+        fn restore_queues<T>(
+            queues: Vec<(QueueKey, Vec<T>)>,
+            ids: Vec<(QueueKey, i64)>,
+        ) -> HashMap<QueueKey, TaskQueue<T>> {
+            let mut ids: HashMap<_, _> = ids.into_iter().collect();
+            queues
+                .into_iter()
+                .map(|(key, tasks)| {
+                    let last_id = ids.remove(&key).unwrap_or_default();
+                    (key, TaskQueue::restore(tasks, last_id))
+                })
+                .collect()
+        }
         let inner = Inner {
             by_run: runs.into_iter().collect(),
             by_workflow: snapshot.by_workflow.into_iter().collect(),
             by_request_id: snapshot.by_request_id.into_iter().collect(),
-            decision_queues: snapshot
-                .decision_queues
-                .into_iter()
-                .map(|(k, v)| (k, v.into_iter().collect()))
-                .collect(),
-            activity_queues: snapshot
-                .activity_queues
-                .into_iter()
-                .map(|(k, v)| (k, v.into_iter().collect()))
-                .collect(),
+            decision_queues: restore_queues(snapshot.decision_queues, snapshot.decision_last_ids),
+            activity_queues: restore_queues(snapshot.activity_queues, snapshot.activity_last_ids),
             children: snapshot.children.into_iter().collect(),
             known_domains: snapshot.known_domains.into_iter().collect(),
             domain_ids: snapshot.domain_ids,
@@ -8498,6 +8586,46 @@ mod advanced_tests {
     }
 
     #[test]
+    fn local_task_ranges_survive_drain_and_snapshot_restore() {
+        let store = InMemoryExecutionStore::new();
+        store.register_domain_name("d");
+        let started = store.start(&start_req("d", "w", "req-1")).unwrap();
+        let status = store.task_list_status("d", "tl", false);
+        assert!(!status.empty);
+        assert_eq!(status.backlog_count_hint, 1);
+        assert!(store.task_list_status("d", "tl", true).empty);
+        assert!(store.task_list_status("d", "other", false).empty);
+
+        let mut snapshot = store.snapshot();
+        snapshot.decision_last_ids.clear();
+        let store = InMemoryExecutionStore::restore(snapshot);
+        assert_eq!(store.snapshot().decision_last_ids[0].1, 1);
+        {
+            let mut inner = store.inner.write().unwrap();
+            let queue = inner.decision_queues.values_mut().next().unwrap();
+            queue.last_id = 100_000;
+        }
+        let requeue = || store.requeue_decision_task("d", "w", &started.run_id, 2);
+        requeue().unwrap();
+        let block = || store.task_list_status("d", "tl", false).task_id_block.unwrap();
+        assert_eq!(block().end_id, 100_000);
+        {
+            let mut inner = store.inner.write().unwrap();
+            inner.decision_queues.values_mut().next().unwrap().pop_front();
+        }
+        requeue().unwrap();
+        assert_eq!(block().start_id, 100_001);
+        assert_eq!(block().end_id, 200_000);
+        assert!(store.poll_decision("d", "tl", "worker").is_some());
+        let restored = InMemoryExecutionStore::restore(store.snapshot());
+        let drained = restored.task_list_status("d", "tl", false);
+        assert!(drained.empty);
+        assert_eq!(drained.task_id_block.unwrap().start_id, 100_001);
+        let activity = restored.task_list_status("d", "tl", true);
+        assert_eq!(activity.task_id_block.unwrap().start_id, 1);
+    }
+
+    #[test]
     fn requeue_decision_task_restores_queue_entry() {
         let store = InMemoryExecutionStore::new();
         store.register_domain_name("d");
@@ -8582,7 +8710,12 @@ mod advanced_tests {
         store
             .requeue_activity_task("d", "w", &started.run_id, schedule_id)
             .unwrap();
+        let pending = store.task_list_status("d", "tl", true);
+        assert!(!pending.empty);
+        assert_eq!(pending.backlog_count_hint, 1);
+        assert!(store.task_list_status("d", "tl", false).empty);
         assert!(store.poll_activity("d", "tl", "worker").is_some());
+        assert!(store.task_list_status("d", "tl", true).empty);
         assert!(store
             .requeue_activity_task("d", "w", &started.run_id, 9999)
             .is_err());

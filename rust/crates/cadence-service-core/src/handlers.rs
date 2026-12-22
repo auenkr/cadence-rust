@@ -3171,12 +3171,6 @@ pub fn describe_task_list_response(
             return Err(TaskListNotSet);
         }
     };
-    let (decision_backlog, activity_backlog) =
-        executions.task_list_backlog(&req.domain, &task_list_name);
-    let backlog = match req.task_list_type {
-        Some(cadence_api::enums::TaskListType::Activity) => activity_backlog,
-        _ => decision_backlog,
-    };
     // Go matching retains poller history for five minutes per domain, list, and task type.
     let cutoff = now_millis() - 300_000;
     let kind = if req.task_list_type == Some(cadence_api::enums::TaskListType::Activity) {
@@ -3218,6 +3212,9 @@ pub fn describe_task_list_response(
     } else {
         (Vec::new(), 0)
     };
+    let queue_status = req
+        .include_task_list_status
+        .then(|| executions.task_list_status(&req.domain, &task_list_name, kind == "activity"));
     let pollers_map = state.pollers.lock().expect("poller lock");
     let mut pollers: Vec<cadence_api::types::PollerInfo> = pollers_map
         .iter()
@@ -3235,7 +3232,7 @@ pub fn describe_task_list_response(
         .collect();
     pollers.sort_by(|a, b| a.identity.cmp(&b.identity));
     pollers.dedup_by(|a, b| a.identity == b.identity);
-    let task_list_status = if req.include_task_list_status {
+    let task_list_status = queue_status.map(|status| {
         // Window is configured in nanoseconds; `seen_millis` is milliseconds.
         let window_start = now_millis() - window / 1_000_000;
         let mut poller_counts: std::collections::HashMap<String, i64> =
@@ -3265,14 +3262,11 @@ pub fn describe_task_list_response(
                 )
             })
             .collect();
-        Some(cadence_api::types::TaskListStatus {
-            backlog_count_hint: backlog as i64,
+        cadence_api::types::TaskListStatus {
             isolation_group_metrics,
-            ..Default::default()
-        })
-    } else {
-        None
-    };
+            ..status
+        }
+    });
     drop(pollers_map);
     Ok(cadence_api::tasks::DescribeTaskListResponse {
         pollers,

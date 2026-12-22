@@ -379,6 +379,72 @@ mod tests {
     use prost::Message;
 
     #[test]
+    fn scaler_reads_go_new_config_values() {
+        let overlay = Arc::new(Mutex::new(DynamicConfigOverlay::default()));
+        let provider = config_provider(overlay.clone(), Arc::new(|_| Some("domain".into())));
+        let set = |key: &str, json: &str| {
+            overlay.lock().unwrap().update(
+                false,
+                key,
+                vec![DynamicConfigValue {
+                    value: Some(DataBlob::new(EncodingType::JSON, json.as_bytes().to_vec())),
+                    filters: vec![],
+                }],
+            );
+        };
+        for (key, json) in [
+            ("matching.enableAdaptiveScaler", "true"),
+            ("matching.enableGetNumberOfPartitionsFromCache", "false"),
+            ("matching.enablePartitionEmptyCheck", "true"),
+            ("matching.enablePartitionIsolationGroupAssignment", "true"),
+            ("matching.partitionUpscaleRPS", "30"),
+            ("matching.partitionDownscaleFactor", "31.0"),
+            ("matching.partitionUpscaleSustainedDuration", r#""32ns""#),
+            ("matching.partitionDownscaleSustainedDuration", r#""33ns""#),
+            ("matching.adaptiveScalerUpdateInterval", r#""34ns""#),
+            ("matching.taskIsolationPollerWindow", r#""36ns""#),
+            ("matching.isolationGroupUpscaleSustainedDuration", r#""37ns""#),
+            ("matching.isolationGroupDownscaleSustainedDuration", r#""38ns""#),
+            ("matching.isolationGroupHasPollersSustainedDuration", r#""39ns""#),
+            ("matching.isolationGroupNoPollersSustainedDuration", r#""40ns""#),
+            ("matching.isolationGroupsPerPartition", "41"),
+            ("matching.taskListMinimumWritePartitions", "1"),
+            ("system.allIsolationGroups", r#"["zone-1","zone-2"]"#),
+        ] {
+            set(key, json);
+        }
+        let read = || provider(&GoString::from("id"), &GoString::from("queue"), 0);
+        let config = read();
+        let s = config.settings;
+        assert!(s.enabled);
+        assert!(!s.cache_enabled);
+        assert!(s.empty_check);
+        assert!(s.isolation_assignment);
+        assert_eq!(s.upscale_rps, 30.0);
+        assert_eq!(s.downscale_factor, 31.0);
+        assert_eq!(s.upscale_sustain_nanos, 32);
+        assert_eq!(s.downscale_sustain_nanos, 33);
+        assert_eq!(s.update_interval_nanos, 34);
+        assert_eq!(s.poller_window_nanos, 36);
+        assert_eq!(s.group_upscale_sustain_nanos, 37);
+        assert_eq!(s.group_downscale_sustain_nanos, 38);
+        assert_eq!(s.group_has_pollers_sustain_nanos, 39);
+        assert_eq!(s.group_no_pollers_sustain_nanos, 40);
+        assert_eq!(s.groups_per_partition, 41);
+        assert_eq!(s.min_write_partitions, 1);
+        assert_eq!(
+            config.isolation_groups,
+            [GoString::from("zone-1"), GoString::from("zone-2")]
+        );
+        // Distinguish explicit Go values from coincidentally equal defaults.
+        set("matching.enableGetNumberOfPartitionsFromCache", "true");
+        set("matching.taskListMinimumWritePartitions", "3");
+        let updated = read().settings;
+        assert!(updated.cache_enabled);
+        assert_eq!(updated.min_write_partitions, 3);
+    }
+
+    #[test]
     fn config_is_sampled_with_raw_task_list_filters() {
         let overlay = Arc::new(Mutex::new(DynamicConfigOverlay::default()));
         let provider = config_provider(overlay.clone(), Arc::new(|_| Some("domain".into())));
