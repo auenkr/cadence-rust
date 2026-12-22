@@ -79,7 +79,7 @@ def summarize_stage(path,mode,rate,status):
     result['resolved_compose']={arm:next(path.glob('*-'+arm+'-compose.yml')).read_text() for arm in ('go','rust') if list(path.glob('*-'+arm+'-compose.yml'))}
     return result
 
-def stage_passed(stage, capacity_repetitions):
+def stage_passed(stage, capacity_repetitions, require_targets=False):
     capacity = stage['mode'] == 'capacity'
     repetitions = capacity_repetitions if capacity else 3
     expected = {f'{i:02}-{arm}' for i in range(repetitions) for arm in ('go', 'rust')}
@@ -87,6 +87,10 @@ def stage_passed(stage, capacity_repetitions):
         return False
     for run in stage['runs'].values():
         if run['measured'] != stage['rate'] * 30:
+            return False
+        if require_targets and stage['mode'] != 'recovery' and not run.get('target_met'):
+            return False
+        if require_targets and not run.get('generator_valid'):
             return False
         if not capacity and (run['errors'] or run['correct'] != run['measured']):
             return False
@@ -126,7 +130,8 @@ def main():
         summary['elapsed_runtime_seconds']=time.monotonic()-began
         (OUT/'suite-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     # Capacity target misses are results. A runner error or missing arm is not a measurement.
-    failed = any(not stage_passed(s, int(reps)) for s in summary['stages'])
+    strict = os.environ.get('REQUIRE_TARGETS') == 'true'
+    failed = any(not stage_passed(s, int(reps), strict) for s in summary['stages'])
     raise SystemExit(int(failed))
 
 if __name__=='__main__':main()

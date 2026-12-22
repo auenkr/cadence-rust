@@ -106,6 +106,7 @@ jobs:
           SERVICE: ${{ inputs.service }}
           SUITE: ${{ inputs.stage != 'smoke' }}
           SUITE_STAGE: ${{ inputs.stage }}
+          REQUIRE_TARGETS: 'true'
           CAPACITY_RATES: ${{ inputs.rate }}
           CAPACITY_REPETITIONS: ${{ inputs.repetitions }}
           WORKER_POLLERS: ${{ inputs.worker_pollers }}

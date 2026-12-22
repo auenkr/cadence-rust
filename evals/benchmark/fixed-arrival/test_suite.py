@@ -5,6 +5,23 @@ from compare_suite import aggregate
 
 
 class SuiteTests(unittest.TestCase):
+    def test_strict_suite_checks_every_arm_and_uses_recovery_window(self):
+        runs = {f'{i:02}-{arm}': dict(measured=150, correct=150, errors={},
+                                      generator_valid=True, target_met=True,
+                                      recovery={'recovered': True})
+                for i in range(3) for arm in ('go', 'rust')}
+        stage = dict(mode='capacity', rate=5, runs=runs, exit_code=0, failures={})
+        self.assertTrue(stage_passed(stage, 3, require_targets=True))
+        runs['02-go']['target_met'] = False
+        self.assertTrue(stage_passed(stage, 3))
+        self.assertFalse(stage_passed(stage, 3, require_targets=True))
+        stage['mode'] = 'fixed'
+        self.assertFalse(stage_passed(stage, 3, require_targets=True))
+        stage['mode'] = 'recovery'
+        self.assertTrue(stage_passed(stage, 3, require_targets=True))
+        runs['01-rust']['generator_valid'] = False
+        self.assertFalse(stage_passed(stage, 3, require_targets=True))
+
     def test_both_arms_and_complete_recovery_are_required(self):
         runs = {f'{i:02}-{arm}': dict(measured=150, correct=150, errors={},
                                       recovery={'recovered': True})

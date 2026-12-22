@@ -185,3 +185,12 @@ See the [Actions ledger](runs.csv), [canary and E2E hashes](canary-hashes.csv)
 and [live fixture hashes](live-hashes.csv) for provenance. The Actions ledger
 reports the final attempt of each workflow. Original failures and superseded
 runs are retained in the notes and records above.
+
+## History connection reuse experiment
+
+[Harness CI](https://github.com/auenkr/cadence-rust/actions/runs/51131896026)
+passed on `01739d75d5cce0b91c505cad57a35bc3620d7817`. Three paired trials
+at 100 starts/s vary only History's default and visibility MySQL idle pool
+limits. The SDK workflow now checks both arms' latency and backlog targets
+in addition to measurement completeness. The initial three trials predate
+this stricter workflow exit check and require per-repetition review.

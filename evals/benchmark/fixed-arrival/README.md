@@ -188,3 +188,29 @@ python3 evals/benchmark/fixed-arrival/compare_suite.py downloads \
 ```
 
 The report keeps each input suite separate. It reads the source and harness revisions, measurement duration, repetition count and offset from each stage manifest. A failed stage, incomplete repetition set, invalid generator or incorrect workflow prevents a passing rate and suppresses performance medians. Recovery counts show the observed healthy windows separately. Missing metrics remain unavailable. Historical reports under `reports/` describe only their original source revisions.
+
+## Four-service qualification on GitHub Actions
+
+Run the SDK workflow on the public project with three fresh database pairs.
+This example reproduces the 100 starts/s workload with default pool settings.
+
+```sh
+gh workflow run sdk-matching-benchmark.yml --ref master \
+  -f service=all -f stage=capacity -f rate=100 -f repetitions=3 \
+  -f worker_pollers=16 -f fresh_build=true \
+  -f 'mysql_args=--innodb-flush-log-at-trx-commit=2 --sync-binlog=0'
+```
+
+Use separate runs at 25 and 50 starts/s and a separate `stage=fixed-recovery`
+run (fixed at 5 starts/s). The suite always uses 10 seconds of warmup and
+30 seconds of measurement. The MySQL flags trade crash durability for speed
+and belong only in this benchmark. Optional `history_idle` and `visibility_idle`
+set the two History MySQL idle pool limits identically in both arms.
+Leave them blank for the original configuration.
+
+The SDK workflow requires every Go and Rust repetition to meet its target.
+Download `sdk-all-benchmark-capacity` and inspect `suite-summary.json`
+for arrival validity, errors, completion p99, outstanding work and process hashes.
+Recovery requires a full healthy five-second window after connectivity returns.
+The separate exploratory paired workflow can record a capacity miss as a
+completed measurement. Check each repetition before drawing conclusions.
