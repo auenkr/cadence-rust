@@ -1021,8 +1021,53 @@ async function run() {
       }
     }
     if (Date.now() >= convergenceDeadline) throw new Error(`second Rust Matching instance did not join the original Ringpop cluster; last error: ${lastConvergenceError}`);
+    // A successful Frontend RPC can hit the first host before the new one
+    // has joined. Require both ownership maps, including the exact bucket,
+    // to agree before granting a token or choosing a crash target.
+    const primaryMembershipPeer = directMatchingClient(`127.0.0.1:${rustGrpcPort}`);
+    const secondaryPeer = directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`);
+    const primaryAddress = `127.0.0.1:${rustTChannel}`;
+    const secondaryAddress = `127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_TCHANNEL}`;
+    const ownerProbeNames = Array.from({ length: 64 }, (_, index) => `ringpop-convergence-${id}-${index}`);
+    const semaphoreName = `durable-${id}`;
+    const semaphoreRingKey = `${domainId}_${semaphoreName}_0`;
+    if (cassandraGate) ownerProbeNames.push(semaphoreRingKey);
+    const ringpopDeadline = Date.now() + 30000;
+    let observedOwners = new Map();
+    while (Date.now() < ringpopDeadline) {
+      let observations;
+      try {
+        observations = await Promise.all(ownerProbeNames.map(async name => {
+          const [primaryOwner, secondaryOwner] = await Promise.all([
+            directPartitionOwner(primaryMembershipPeer, domain, name),
+            directPartitionOwner(secondaryPeer, domain, name),
+          ]);
+          return [name, primaryOwner, secondaryOwner];
+        }));
+      } catch (error) {
+        // Configstore startup can finish after the first node is discoverable.
+        // A not-yet-bound second listener is not a membership observation.
+        if (error.code !== grpc.status.UNAVAILABLE) throw error;
+        if (secondaryRust.exitCode !== null || secondaryRust.signalCode !== null) {
+          throw new Error('secondary Rust Matching exited during membership convergence');
+        }
+        lastConvergenceError = String(error);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        continue;
+      }
+      observedOwners = new Map(observations.map(([name, primaryOwner, secondaryOwner]) => [name, { primaryOwner, secondaryOwner }]));
+      const owners = new Set(observations.flatMap(([, primaryOwner, secondaryOwner]) => [primaryOwner, secondaryOwner]));
+      if (observations.every(([, primaryOwner, secondaryOwner]) => primaryOwner === secondaryOwner)
+          && owners.has(primaryAddress) && owners.has(secondaryAddress)) break;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    const convergedOwnership = [...observedOwners.values()];
+    const convergedOwnerSet = new Set(convergedOwnership.map(owner => owner.primaryOwner));
+    assert(convergedOwnership.length === ownerProbeNames.length
+      && convergedOwnership.every(owner => owner.primaryOwner === owner.secondaryOwner)
+      && convergedOwnerSet.has(primaryAddress) && convergedOwnerSet.has(secondaryAddress),
+    'both Rust Matching members must expose the same Ringpop ownership map, including keys owned by each host');
     if (cassandraGate) {
-      const semaphoreName = `durable-${id}`;
       const createdSemaphore = await call('SemaphoreAPI', 'CreateSemaphore', {
         domain, semaphoreName, capacity: 1, bucketCapacity: 1,
       });
@@ -1056,7 +1101,6 @@ async function run() {
       // Go's semaphore.Identifier.RingKey is domainID_semaphoreName_bucket.
       // Resolve that exact key through both production Rust handlers before any
       // crash, so the durable hold is tied to the process that owns its manager.
-      const semaphoreRingKey = `${domainId}_${semaphoreName}_0`;
       const primarySemaphoreOwner = await directPartitionOwner(
         directMatchingClient(`127.0.0.1:${rustGrpcPort}`), domain, semaphoreRingKey,
       );
@@ -1085,46 +1129,6 @@ async function run() {
         semaphoreEvidence.workflowGrant = await verifyQueuedWorkflowGrant(domain, domainId, id, startRequest);
       }
     }
-    const primaryMembershipPeer = directMatchingClient(`127.0.0.1:${rustGrpcPort}`);
-    const secondaryPeer = directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`);
-    const primaryAddress = `127.0.0.1:${rustTChannel}`;
-    const secondaryAddress = `127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_TCHANNEL}`;
-    const ownerProbeNames = Array.from({ length: 64 }, (_, index) => `ringpop-convergence-${id}-${index}`);
-    const ringpopDeadline = Date.now() + 30000;
-    let observedOwners = new Map();
-    while (Date.now() < ringpopDeadline) {
-      let observations;
-      try {
-      observations = await Promise.all(ownerProbeNames.map(async name => {
-        const [primaryOwner, secondaryOwner] = await Promise.all([
-          directPartitionOwner(primaryMembershipPeer, domain, name),
-          directPartitionOwner(secondaryPeer, domain, name),
-        ]);
-        return [name, primaryOwner, secondaryOwner];
-      }));
-      } catch (error) {
-        // Configstore startup can finish after the first node is discoverable.
-        // A not-yet-bound second listener is not a membership observation.
-        if (error.code !== grpc.status.UNAVAILABLE) throw error;
-        if (secondaryRust.exitCode !== null || secondaryRust.signalCode !== null) {
-          throw new Error('secondary Rust Matching exited during membership convergence');
-        }
-        lastConvergenceError = String(error);
-        await new Promise(resolve => setTimeout(resolve, 250));
-        continue;
-      }
-      observedOwners = new Map(observations.map(([name, primaryOwner, secondaryOwner]) => [name, { primaryOwner, secondaryOwner }]));
-      const owners = new Set(observations.flatMap(([, primaryOwner, secondaryOwner]) => [primaryOwner, secondaryOwner]));
-      if (observations.every(([, primaryOwner, secondaryOwner]) => primaryOwner === secondaryOwner)
-          && owners.has(primaryAddress) && owners.has(secondaryAddress)) break;
-      await new Promise(resolve => setTimeout(resolve, 250));
-    }
-    const convergedOwnership = [...observedOwners.values()];
-    const convergedOwnerSet = new Set(convergedOwnership.map(owner => owner.primaryOwner));
-    assert(convergedOwnership.length === ownerProbeNames.length
-      && convergedOwnership.every(owner => owner.primaryOwner === owner.secondaryOwner)
-      && convergedOwnerSet.has(primaryAddress) && convergedOwnerSet.has(secondaryAddress),
-    'both Rust Matching members must expose the same Ringpop ownership map, including keys owned by each host');
     const idleList = { name: `production-idle-${id}` };
     const pendingIdlePoll = call('WorkerAPI', 'PollForDecisionTask', { domain, taskList: idleList, identity: 'production-idle-probe' });
     let idlePollSettled = 'pending';
