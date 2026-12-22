@@ -319,3 +319,5 @@ jobs:
   canary-advanced:
     if: ${{ !inputs.worker_only && inputs.canary != 'false' }}
     uses: ./.github/workflows/canary-advanced.yml
+    with:
+      database: ${{ inputs.db || 'mysql' }}

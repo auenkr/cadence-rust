@@ -73,12 +73,12 @@ jobs:
           git -C /tmp/gobuild init -q && git -C /tmp/gobuild add -A >/dev/null
           GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker buildx build --builder default --load -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci \
-            --cache-from type=gha,scope=canary-go-image --cache-to type=gha,mode=max,scope=canary-go-image /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+            --cache-from type=gha,scope=canary-go-image /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
       - name: Build Rust binaries (only on cache miss)
         if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' }}
         run: |
           docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=.rust-bin \
-            --cache-from type=gha,scope=canary-rust-bin --cache-to type=gha,mode=max,scope=canary-rust-bin . > out/rust-bin-build.log 2>&1 || { tail -40 out/rust-bin-build.log; exit 1; }
+            --cache-from type=gha,scope=canary-rust-bin . > out/rust-bin-build.log 2>&1 || { tail -40 out/rust-bin-build.log; exit 1; }
       - uses: actions/cache/save@v4
         if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' && hashFiles('.rust-bin/cadence-server.sha256') != '' }}
         with:
@@ -163,11 +163,14 @@ jobs:
           ok=$(n COMPLETED); bad=0
           for st in FAILED TIMED_OUT TERMINATED CANCELED; do c=$(n $st); echo "sanity $st=$c"; bad=$((bad+c)); done
           echo "sanity completed=$ok not-completed=$bad" | tee -a out/summary.txt $GITHUB_STEP_SUMMARY
-          test "$ok" -gt 0 && test "$bad" = 0
+          test "$ok" -gt 0
+          test "$bad" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: canary-${{ matrix.arm }}
-          path: out
+          path: |
+            out/*.txt
+            out/*.log
+            out/rust-binary.sha256
           retention-days: 3
-# touch
