@@ -194,3 +194,23 @@ at 100 starts/s vary only History's default and visibility MySQL idle pool
 limits. The SDK workflow now checks both arms' latency and backlog targets
 in addition to measurement completeness. The initial three trials predate
 this stricter workflow exit check and require per-repetition review.
+
+[Per-repetition evidence](pool-results.csv) includes the rendered History
+configuration and service hashes. Each configuration matched in all six
+containers across the three pairs. All three experiments used the same
+cached Rust executables on source 597596240, four shards and 16 SDK pollers.
+
+| Default / visibility idle | CPU model | Rust correct | Rust p99 | Go correct | Go p99 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [20 / unchanged](https://github.com/auenkr/cadence-rust/actions/runs/51131970262) | EPYC 7763 | 9,000 | 33.5–36.3 s | 1,023 | 65.2–92.6 s |
+| [20 / 8](https://github.com/auenkr/cadence-rust/actions/runs/51131975474) | Xeon 6975P-C | 9,000 | 120–125 ms | 9,000 | 21.3–22.7 s |
+| [40 / 16](https://github.com/auenkr/cadence-rust/actions/runs/51131982885) | EPYC 9V74 | 9,000 | 17.6–18.5 s | 7,499 | 53.7–62.1 s |
+
+With 20 / 8 the Rust arm recorded 29–58 new database connections per
+3,000 measured workflows. It had 7–9 unfinished workflows at the end of
+arrivals, below the limit of 30. Go still had 1,378–1,516. Each arm
+eventually finished every workflow in this trial. The job finished green
+under the old collection rules, but it fails paired qualification. The
+[stricter checks](https://github.com/auenkr/cadence-rust/actions/runs/51133573246)
+passed their unit tests. CPU models varied between runs, so this comparison
+cannot isolate the effect of the pool settings.

@@ -115,6 +115,9 @@ def main():
     override = OUT / 'limits.yml'
     svc={s:{'cpuset':f'{cpus[2]},{cpus[3]}','cpus':1.0,'mem_limit':'1400m','memswap_limit':'1400m','pids_limit':2048}
          for s in ('frontend','matching','history','worker')}
+    if os.environ.get('SINGLE_THREAD') == 'true':
+        for service in svc.values():
+            service['environment'] = {'GOMAXPROCS': '1', 'TOKIO_WORKER_THREADS': '1'}
     svc['mysql']={'cpuset':f'{cpus[2]},{cpus[3]}'}
     # Variant knobs; always identical for the Go and Rust arms.
     if os.environ.get('MYSQL_ARGS') not in (None,'','none'):svc['mysql']['command']=os.environ['MYSQL_ARGS'].split()
@@ -150,7 +153,7 @@ def main():
                     driver_sha256=hashlib.sha256((ROOT/'bin/driver').read_bytes()).hexdigest(),
                     cpu_affinity={'generator':cpus[0], 'sdk_worker':cpus[1], 'services_and_db':cpus[2:4]},
                     hardware=capture(['lscpu']), protocol='open-loop-one-activity-v1',
-                    variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','HISTORY_MYSQL_IDLE','HISTORY_VISIBILITY_IDLE','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA')},
+                    variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','HISTORY_MYSQL_IDLE','HISTORY_VISIBILITY_IDLE','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA','SINGLE_THREAD')},
                     metrics_unavailable=['database query latency percentiles', 'server retry counters',
                                          'server queue backlog age'],
                     scope='Rust Frontend, Matching, History and system Worker' if a.service == 'all' else f'{a.service.title()} only; other core services and system Worker stay Go in both arms')
@@ -209,6 +212,9 @@ def main():
                         if not identity['State']['Running']:
                             raise RuntimeError(f'{service} exited ({identity["State"]["ExitCode"]}); see {key}-services.log')
                         if identity['Config']['Image']!=image: raise RuntimeError('unexpected service image')
+                        for name, value in svc[service].get('environment', {}).items():
+                            if f'{name}={value}' not in identity['Config']['Env']:
+                                raise RuntimeError(f'{service} missing {name} override')
                         run(['docker','exec',cid,'cat','/etc/cadence/config/docker.yaml'],key+'-config-'+service)
                         if service == 'history' and (default_idle or visibility_idle):
                             rendered = (OUT/(key+'-config-history.log')).read_text()

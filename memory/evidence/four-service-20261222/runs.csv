@@ -32,3 +32,8 @@ run,attempt,head_sha,workflow,conclusion,url
 51098839342,1,"eac5c76de1bddcf5ce44ccadd35301992a8f198f","rust-ci","cancelled","https://github.com/auenkr/cadence-rust/actions/runs/51098839342"
 51097635947,1,"e683bfd72b5d523e2d3054040171ea41e81ab2c0","Frontend + Matching paired benchmark","cancelled","https://github.com/auenkr/cadence-rust/actions/runs/51097635947"
 51097555752,1,"e683bfd72b5d523e2d3054040171ea41e81ab2c0","Evaluation harness checks","success","https://github.com/auenkr/cadence-rust/actions/runs/51097555752"
+51133573246,1,"7ae9b8c2bff6fd8bdece690da2146bfcff2fc2cd","Evaluation harness checks","success","https://github.com/auenkr/cadence-rust/actions/runs/51133573246"
+51131982885,1,"01739d75d5cce0b91c505cad57a35bc3620d7817","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51131982885"
+51131975474,1,"01739d75d5cce0b91c505cad57a35bc3620d7817","SDK service fixed arrival benchmark","success","https://github.com/auenkr/cadence-rust/actions/runs/51131975474"
+51131970262,1,"01739d75d5cce0b91c505cad57a35bc3620d7817","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51131970262"
+51131896026,1,"01739d75d5cce0b91c505cad57a35bc3620d7817","Evaluation harness checks","success","https://github.com/auenkr/cadence-rust/actions/runs/51131896026"

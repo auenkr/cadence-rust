@@ -11,6 +11,10 @@ on:
       worker_pollers:
         description: SDK pollers per task type for both arms (0 uses SDK defaults)
         default: '0'
+      single_thread:
+        description: Set GOMAXPROCS and TOKIO_WORKER_THREADS to 1 in all four service containers
+        type: boolean
+        default: false
       history_idle:
         description: History MySQL default store maxIdleConns in both arms (blank preserves defaults)
         default: ''
@@ -110,6 +114,7 @@ jobs:
           CAPACITY_RATES: ${{ inputs.rate }}
           CAPACITY_REPETITIONS: ${{ inputs.repetitions }}
           WORKER_POLLERS: ${{ inputs.worker_pollers }}
+          SINGLE_THREAD: ${{ inputs.single_thread }}
           HISTORY_MYSQL_IDLE: ${{ inputs.history_idle }}
           HISTORY_VISIBILITY_IDLE: ${{ inputs.visibility_idle }}
           MYSQL_ARGS: ${{ inputs.mysql_args }}
