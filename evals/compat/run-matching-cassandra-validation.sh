@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sequential Matching Cassandra validation. Prepare/run in tmux session cadence-rust.
+# Sequential Matching Cassandra validation. Run on the hosted Linux runner.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -86,9 +86,7 @@ if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Resolve the workspace lock separately so the local Scylla patch and all
-# newly introduced transitive packages can be reviewed before locked builds.
-phase lockfile-generate cargo generate-lockfile --manifest-path rust/Cargo.toml
+# Validate the checked-in lock without refreshing unrelated dependencies.
 if ! awk '
   /^name = "scylla"$/ { found=1; in_scylla=1; next }
   /^\[\[package\]\]/ { in_scylla=0 }
@@ -111,9 +109,8 @@ phase focused-cassandra-runtime-tests cargo test --locked --manifest-path rust/C
 phase focused-matching-cassandra-tests cargo test --locked --manifest-path rust/Cargo.toml -p cadence-persistence --lib matching_cassandra::tests -- --nocapture
 phase shared-semaphore-backend-tests cargo test --locked --manifest-path rust/Cargo.toml -p cadence-persistence --lib semaphores::tests -- --nocapture
 phase semaphore-rpc-test cargo test --locked --manifest-path rust/Cargo.toml -p cadence-server --lib matching_rpc_tests::matching_rpc_semaphore_acquire_grants_and_reports_no_slot -- --exact --nocapture
-phase persistence-all-targets-check cargo check --locked --manifest-path rust/Cargo.toml -p cadence-persistence --all-targets
 phase strict-persistence-clippy cargo clippy --locked --manifest-path rust/Cargo.toml -p cadence-persistence --all-targets -- -D warnings
-phase matching-server-build cargo build --locked --manifest-path rust/Cargo.toml -p cadence-server --bin cadence-server
+phase matching-server-build cargo build --locked --manifest-path rust/Cargo.toml -p cadence-matching --bin cadence-matching
 
 # Only now provision a pinned single-node test cluster and apply the existing
 # Go schema to a dedicated keyspace. The EXIT handler removes only the
@@ -121,6 +118,7 @@ phase matching-server-build cargo build --locked --manifest-path rust/Cargo.toml
 # its logs and inspect output under ARTIFACTS. Set
 # CADENCE_CASSANDRA_RETAIN_CONTAINER=1 to preserve that owned container.
 docker run --detach --name "$CONTAINER" --label "cadence-rust-validation-run=$CONTAINER_RUN_ID" --publish "127.0.0.1:${PORT}:9042" \
+  --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 --env MAX_HEAP_SIZE=1G \
   --env CASSANDRA_CLUSTER_NAME=cadence-rust-matching-validation "$IMAGE" \
   | tee "$ARTIFACTS/cassandra-container-id.txt"
 for attempt in $(seq 1 120); do
@@ -149,7 +147,7 @@ phase go-seed-rust-restart-go-verify python3 evals/compat/run-matching-cassandra
 # Mixed production gate: original Go Frontend/History/Worker and two Rust
 # Matching nodes share the Go Cassandra schema/keyspaces. No Go Matching starts.
 phase mixed-go-services-rust-matching-restart python3 evals/e2e/matching/run-matching-production-failure-recovery.py \
-  --rust-production-binary "$ROOT/rust/target/debug/cadence-server" \
+  --rust-production-binary "${CARGO_TARGET_DIR:-$ROOT/rust/target}/debug/cadence-matching" \
   --cassandra \
   --artifacts-dir "$ARTIFACTS/mixed-production-recovery"
 

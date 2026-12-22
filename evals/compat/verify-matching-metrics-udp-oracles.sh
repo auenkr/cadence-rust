@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-target_dir="/home/ubuntu/.t3/worktrees/cadence-rust/t3-6f14baa6/rust/target"
+target_dir="${CARGO_TARGET_DIR:-$repo_root/rust/target}"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 

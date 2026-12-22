@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 go_root="$repo_root/go"
-target_dir="/home/ubuntu/.t3/worktrees/cadence-rust/t3-6f14baa6/rust/target"
+target_dir="${CARGO_TARGET_DIR:-$repo_root/rust/target}"
 
 run_cargo() {
   CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$target_dir" cargo "$@"

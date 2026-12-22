@@ -2,10 +2,11 @@
 """Run Rust direct PING sender against the pinned Ringpop v0.10.0 Go node."""
 import json, os, shutil, stat, subprocess, tempfile
 from pathlib import Path
+from probe_paths import cargo_target, ringpop_module
 root = Path(__file__).resolve().parents[2]
-module = Path('/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0')
+module = ringpop_module()
 example = Path(os.environ.get('RINGPOP_PING_PROBE', '/tmp/cadence-ringpop-ping-probe'))
-target = Path(os.environ.get('CARGO_TARGET_DIR', root / 'rust/target'))
+target = cargo_target(root / "rust")
 if not example.exists():
     subprocess.run(['cargo', 'build', '--locked', '--manifest-path', str(root/'rust/Cargo.toml'), '-p', 'cadence-server', '--example', 'ringpop_ping_probe'], cwd=root/'rust', check=True)
     shutil.copy2(target/'debug/examples/ringpop_ping_probe', example)

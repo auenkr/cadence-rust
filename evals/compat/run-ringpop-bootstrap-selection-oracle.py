@@ -5,13 +5,14 @@ import argparse
 from collections import Counter
 import os
 from pathlib import Path
+from probe_paths import ringpop_module
 import shutil
 import stat
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = Path("/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0")
+MODULE = ringpop_module()
 TEST = ROOT / "evals/compat/ringpop-bootstrap-selection-oracle_test.go"
 FIXTURE = ROOT / "evals/fixtures/ringpop_bootstrap_selection.json"
 

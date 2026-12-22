@@ -7,9 +7,10 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from probe_paths import ringpop_module
 
 root = Path(__file__).resolve().parents[2]
-module = Path('/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0')
+module = ringpop_module()
 
 with tempfile.TemporaryDirectory(prefix='ringpop-swim-runtime-oracle-') as directory:
     temp = Path(directory)

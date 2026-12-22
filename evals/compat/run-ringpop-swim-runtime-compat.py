@@ -7,10 +7,11 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from probe_paths import cargo_target, ringpop_module
 
 root = Path(__file__).resolve().parents[2]
-module = Path('/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0')
-target = Path(os.environ.get('CARGO_TARGET_DIR', root / 'rust/target'))
+module = ringpop_module()
+target = cargo_target(root / "rust")
 example = target / 'debug/examples/ringpop_swim_runtime_probe'
 subprocess.run([
     'cargo', 'build', '--locked', '--manifest-path', str(root / 'rust/Cargo.toml'),

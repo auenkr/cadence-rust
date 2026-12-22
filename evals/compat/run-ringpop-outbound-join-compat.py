@@ -2,11 +2,12 @@
 """Run Rust's one-seed JOIN sender against a bootstrapped Ringpop v0.10.0 node."""
 import json, os, shutil, stat, subprocess, tempfile
 from pathlib import Path
+from probe_paths import cargo_target, ringpop_module
 
 root = Path(__file__).resolve().parents[2]
-module = Path('/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0')
+module = ringpop_module()
 probe_override = os.environ.get('RINGPOP_JOIN_PROBE')
-target = Path(os.environ.get('CARGO_TARGET_DIR', root / 'rust/target'))
+target = cargo_target(root / "rust")
 
 if probe_override:
     # Explicit overrides are caller-owned binaries; validate them, but do not
@@ -18,8 +19,6 @@ if probe_override:
 else:
     subprocess.run(['cargo', 'build', '--locked', '--manifest-path', str(root/'rust/Cargo.toml'), '-p', 'cadence-server', '--example', 'ringpop_join_probe'], cwd=root/'rust', check=True)
     built = target/'debug/examples/ringpop_join_probe'
-    if not built.exists():
-        built = root/'rust/target/debug/examples/ringpop_join_probe'
     if not built.is_file() or not os.access(built, os.X_OK):
         raise SystemExit(f'cargo build did not produce executable probe: {built}')
     probe_temp = tempfile.TemporaryDirectory(prefix='ringpop-join-probe-')

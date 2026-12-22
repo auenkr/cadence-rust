@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from probe_paths import ringpop_module
 import re
 import shutil
 import stat
@@ -10,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = Path("/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0")
+MODULE = ringpop_module()
 TEST = ROOT / "evals/compat/ringpop-inbound-handler-oracle_test.go"
 FIXTURE = ROOT / "rust/crates/cadence-server/tests/fixtures/ringpop_inbound_go.json"
 if not (MODULE / "swim/join_handler.go").is_file():

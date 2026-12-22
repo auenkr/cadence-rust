@@ -3,13 +3,14 @@
 import json
 import os
 from pathlib import Path
+from probe_paths import ringpop_module
 import shutil
 import stat
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = Path("/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0")
+MODULE = ringpop_module()
 TEST = ROOT / "evals/compat/ringpop-memberlist-update-oracle_test.go"
 FIXTURE = ROOT / "rust/crates/cadence-common/tests/fixtures/ringpop_memberlist_update.json"
 

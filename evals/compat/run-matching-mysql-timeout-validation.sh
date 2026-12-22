@@ -5,11 +5,6 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 vendor_tmp="$(mktemp -d "${TMPDIR:-/tmp}/cadence-mysql-vendor-tests.XXXXXX")"
 trap 'rm -rf "$vendor_tmp"' EXIT
 
-# This first command resolves the newly declared driver into the existing lock
-# without refreshing unrelated packages. Workspace commands after it are locked.
-cargo check --workspace --manifest-path "$repo_root/rust/Cargo.toml"
-cargo check --workspace --manifest-path "$repo_root/rust/Cargo.toml" --locked
-
 # mysql_async is a patched dependency, so test its private Endpoint unit tests
 # from an isolated copy instead of adding the vendored crate to the workspace.
 cp -a "$repo_root/rust/vendor/mysql_async-0.37.1" "$vendor_tmp/mysql_async-0.37.1"

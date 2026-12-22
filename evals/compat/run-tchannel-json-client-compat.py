@@ -2,10 +2,11 @@
 """Run outbound Rust JSON calls against the pinned Go tchannel-go server."""
 import socket, subprocess, time, tempfile
 from pathlib import Path
+from probe_paths import cargo_target
 root=Path(__file__).resolve().parents[2]
 artifacts=Path(tempfile.mkdtemp(prefix="tchannel-json-client-"))
 port_sock=socket.socket();port_sock.bind(("127.0.0.1",0));port=port_sock.getsockname()[1];port_sock.close()
-go_bin=artifacts/"go-server"; probe=root/"rust/target/debug/examples/tchannel_json_client_probe"
+go_bin=artifacts/"go-server"; probe=cargo_target(root / "rust") / "debug/examples/tchannel_json_client_probe"
 subprocess.run(["go","build","-o",str(go_bin),"./cmd/tchannel-json-test-server"],cwd=root/"go",check=True)
 subprocess.run(["cargo","build","-p","cadence-server","--example","tchannel_json_client_probe"],cwd=root/"rust",check=True)
 with (artifacts/"server.log").open("w") as log:

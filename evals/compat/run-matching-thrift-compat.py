@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+from probe_paths import cargo_target
 import re
 import signal
 import socket
@@ -17,7 +18,7 @@ import urllib.request
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--server-bin', type=Path, default=root / 'rust/target/debug/cadence-server')
+parser.add_argument('--server-bin', type=Path, default=cargo_target(root) / "debug/cadence-server")
 parser.add_argument('--artifacts-dir', type=Path)
 parser.add_argument('--history-bin', type=Path, help='cadence-history binary; enables the real-stack MySQL stage')
 parser.add_argument('--mysql-addr', default=os.environ.get('CADENCE_MYSQL_ADDR', '127.0.0.1:3306'))

@@ -8,10 +8,11 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from probe_paths import cargo_target
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--server-example", type=Path, default=root / "rust/target/debug/examples/ringpop_tchannel_probe")
+parser.add_argument("--server-example", type=Path, default=cargo_target(root / "rust") / "debug/examples/ringpop_tchannel_probe")
 parser.add_argument("--artifacts-dir", type=Path)
 args = parser.parse_args()
 

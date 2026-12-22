@@ -3,10 +3,11 @@
 import argparse
 import json, os, socket, subprocess, tempfile, time
 from pathlib import Path
+from probe_paths import cargo_target
 
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--server-example", type=Path, default=root / "rust/target/debug/examples/ringpop_node_probe")
+parser.add_argument("--server-example", type=Path, default=cargo_target(root / "rust") / "debug/examples/ringpop_node_probe")
 args = parser.parse_args()
 artifacts = Path(tempfile.mkdtemp(prefix="ringpop-node-compat-"))
 if not args.server_example.exists():

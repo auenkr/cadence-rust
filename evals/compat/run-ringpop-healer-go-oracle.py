@@ -4,6 +4,7 @@ import json
 import hashlib
 import os
 from pathlib import Path
+from probe_paths import ringpop_module
 import shutil
 import stat
 import subprocess
@@ -11,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = Path("/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0")
+MODULE = ringpop_module()
 TEST = ROOT / "evals/compat/ringpop-healer-go_test.go"
 FIXTURE = ROOT / "rust/crates/cadence-server/tests/fixtures/ringpop_healer_go_expected.json"
 PINNED_SOURCES = (

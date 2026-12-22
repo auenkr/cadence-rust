@@ -4,13 +4,14 @@
 All processes are local. Standalone Rust checks run without Go services; a separate
 boundary probe boots original Go roles; the final mixed probe replaces Go Matching
 with the Rust protobuf listener and tests the existing SDK through Go Frontend.
-Run long checks in tmux session cadence-rust, per the repository instructions.
+Run builds and service checks on GitHub Actions.
 """
 import argparse
 import base64
 import json
 import os
 from pathlib import Path
+from probe_paths import cargo_target
 import socket
 import shutil
 import subprocess
@@ -57,9 +58,9 @@ def main():
 
     manifest = str(root / "rust/Cargo.toml")
     if not args.skip_rust_checks:
-        run("workspace-tests", ["cargo", "test", "--manifest-path", manifest, "--workspace"])
         run("workspace-clippy", ["cargo", "clippy", "--manifest-path", manifest,
-                                 "--workspace", "--all-targets", "--", "-D", "warnings"])
+                                 "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"])
+        run("workspace-tests", ["cargo", "test", "--locked", "--manifest-path", manifest, "--workspace"])
     run("clock-rate-differential", [sys.executable, str(root / "evals/compat/run-clock-rate-compat.py")], timeout=300)
     run("matching-rate-differential", [sys.executable, str(root / "evals/compat/run-matching-rate-compat.py")], timeout=300)
     run("matching-membership-differential", [sys.executable, str(root / "evals/compat/run-matching-membership-compat.py")], timeout=300)
@@ -80,7 +81,7 @@ def main():
     run("cluster-metadata-differential", [sys.executable, str(root / "evals/compat/run-cluster-metadata-compat.py")])
     run("active-active-differential", [sys.executable, str(root / "evals/compat/run-active-active-compat.py")])
     run("domain-update-differential", [sys.executable, str(root / "evals/compat/run-domain-update-compat.py")])
-    run("server-build", ["cargo", "build", "--manifest-path", manifest, "-p", "cadence-server"])
+    run("server-build", ["cargo", "build", "--locked", "--manifest-path", manifest, "-p", "cadence-server"])
     run("matching-native-thrift", [sys.executable, str(root / "evals/compat/run-matching-thrift-compat.py"),
         "--artifacts-dir", str(artifacts / "matching-native-thrift")], timeout=300)
     # Reserve all six ports together to avoid selecting the same port twice.
@@ -97,7 +98,7 @@ def main():
     server_workdir = artifacts / "standalone"
     server_workdir.mkdir(exist_ok=True)
     binary = server_workdir / "cadence-server"
-    shutil.copy2(root / "rust/target/debug/cadence-server", binary)
+    shutil.copy2(cargo_target(root) / "debug/cadence-server", binary)
     run("service-listeners", [sys.executable, str(root / "evals/compat/check-service-listeners.py"), str(binary)], cwd=server_workdir)
     run("go-config-compat", [str(binary), "check-config", "--config",
                              str(root / "go/config/development.yaml")], cwd=server_workdir)

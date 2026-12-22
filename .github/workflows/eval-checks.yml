@@ -28,6 +28,7 @@ jobs:
             python3 -m unittest discover -v -s "evals/benchmark/$suite" -p 'test_*.py'
           done
           python3 evals/e2e/gates/test-system-heap-symbolize.py -v
+          python3 -m unittest discover -v -s evals/compat -p 'test_*.py'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -37,9 +38,11 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           node e2e/matching/matching-task-observer-self-check.cjs
           ./node_modules/.bin/eslint compat e2e
+      - name: Initialize the pinned Go reference
+        run: git submodule update --init --depth 1 go
       - uses: actions/setup-go@v5
         with:
-          go-version-file: evals/e2e/frontend-gate/go.mod
+          go-version-file: go/go.mod
           cache: false
       - name: Verify fixed-arrival and SDK capacity drivers
         run: |
@@ -48,3 +51,7 @@ jobs:
           go vet -mod=readonly -tags sdkcapacity ./benchmark
           go test -mod=readonly -tags sdkcapacity ./benchmark
           go build -mod=readonly -o "$RUNNER_TEMP/frozen" ./benchmark
+      - name: Reproduce the pinned Go Ringpop SWIM fixture
+        run: |
+          python3 evals/compat/run-ringpop-swim-runtime-go-oracle.py
+          git diff --exit-code -- evals/fixtures/ringpop_swim_runtime_oracle.json

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cadence_cli=${CADENCE_CLI_BIN:-/home/ubuntu/.local/bin/cadence}
+cadence_cli=${CADENCE_CLI_BIN:-$HOME/.local/bin/cadence}
 cli_domain="rust-cli-$(date +%s)-$RANDOM"
 cli_grpc=${CADENCE_GRPC_PEER:-127.0.0.1:7833}
 cli_tchannel=${CADENCE_TCHANNEL_PEER:-127.0.0.1:7933}

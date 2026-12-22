@@ -7,9 +7,10 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from probe_paths import cargo_target, ringpop_module
 
 root = Path(__file__).resolve().parents[2]
-target = Path(os.environ.get("CARGO_TARGET_DIR", root / "rust/target"))
+target = cargo_target(root / "rust")
 artifact = target / "debug/examples/ringpop_ping_req_relay_probe"
 with tempfile.TemporaryDirectory(prefix="ringpop-ping-req-relay-bin-") as binary_dir:
     binary = Path(binary_dir) / "ringpop_ping_req_relay_probe"
@@ -23,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="ringpop-ping-req-relay-bin-") as binary
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
     with tempfile.TemporaryDirectory(prefix="ringpop-ping-req-relay-") as temp:
         temp = Path(temp)
-        module = Path("/home/ubuntu/go/pkg/mod/github.com/uber/ringpop-go@v0.10.0")
+        module = ringpop_module()
         copied = temp / "ringpop-go"
         shutil.copytree(module, copied, ignore=shutil.ignore_patterns(".git"))
         for current, _dirs, _files in os.walk(copied):

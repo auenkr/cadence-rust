@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from probe_paths import cargo_target
 import socket
 import subprocess
 import tempfile
@@ -10,7 +11,7 @@ import time
 
 root = Path(__file__).resolve().parents[2]
 artifacts = Path(tempfile.mkdtemp(prefix="combined-matching-ringpop-tchannel-"))
-probe = root / "rust/target/debug/examples/matching_ringpop_tchannel_probe"
+probe = cargo_target(root / "rust") / "debug/examples/matching_ringpop_tchannel_probe"
 subprocess.run([
     "cargo", "build", "--locked", "-p", "cadence-server",
     "--example", "matching_ringpop_tchannel_probe",
