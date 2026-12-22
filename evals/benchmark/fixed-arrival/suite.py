@@ -79,11 +79,36 @@ def summarize_stage(path,mode,rate,status):
     result['resolved_compose']={arm:next(path.glob('*-'+arm+'-compose.yml')).read_text() for arm in ('go','rust') if list(path.glob('*-'+arm+'-compose.yml'))}
     return result
 
+def stage_passed(stage, capacity_repetitions):
+    capacity = stage['mode'] == 'capacity'
+    repetitions = capacity_repetitions if capacity else 3
+    expected = {f'{i:02}-{arm}' for i in range(repetitions) for arm in ('go', 'rust')}
+    if stage['exit_code'] or stage['failures'] or set(stage['runs']) != expected:
+        return False
+    for run in stage['runs'].values():
+        if run['measured'] != stage['rate'] * 30:
+            return False
+        if not capacity and (run['errors'] or run['correct'] != run['measured']):
+            return False
+        if stage['mode'] == 'recovery' and not run.get('recovery', {}).get('recovered'):
+            return False
+    return True
+
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('--service',choices=('matching','frontend','history','all'),required=True);a=p.parse_args()
     rates=[int(x) for x in os.environ.get('CAPACITY_RATES','25,100').split(',') if x.strip()]
     reps=os.environ.get('CAPACITY_REPETITIONS','3')
-    stages=[('capacity',r) for r in rates] if os.environ.get('CAPACITY_ONLY')=='true' else [('fixed',5)]+[('capacity',r) for r in rates]+[('recovery',5)]
+    stage = os.environ.get('SUITE_STAGE', 'capacity' if os.environ.get('CAPACITY_ONLY') == 'true' else 'all')
+    if stage not in ('all', 'fixed-recovery', 'capacity'):
+        p.error(f'unknown suite stage: {stage}')
+    if stage == 'fixed-recovery':
+        rates = []
+    elif not rates or any(rate <= 0 for rate in rates):
+        p.error('capacity requires positive arrival rates')
+    stages = [('capacity', rate) for rate in rates]
+    if stage != 'capacity':
+        stages = [('fixed', 5)] + stages + [('recovery', 5)]
     summary={'service':a.service,'source_head':os.environ.get('SOURCE_REF'),
              'protocol':{'workload':'one-activity','warmup_seconds':10,'measurement_seconds':30,'repetitions':3,'payload_bytes':1024,'activity_ms':10,'capacity_rates':rates,'capacity_repetitions':reps,'completion_p99_target_ms':1000,'error_target':0,'max_end_outstanding':'max(2, 1% of arrivals)','recovery':'3s MySQL TCP INPUT DROP, 10s after collector ready'},
              'stages':[],'limitations':['Smoke protocol, not 10min/30min production protocol.','Capacity is highest TESTED passing rate; a passing highest step is a lower bound.','Recovery API retries are included in latency; server retry counters unavailable.','Short RSS peaks cannot establish memory stability; this benchmark uses musl System, not glibc.']}
@@ -100,8 +125,8 @@ def main():
         summary['stages'].append(summarize_stage(path,mode,rate,status))
         summary['elapsed_runtime_seconds']=time.monotonic()-began
         (OUT/'suite-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
-    # Capacity target misses are results. Fixed/recovery correctness failures fail CI.
-    failed=any(s['exit_code'] for s in summary['stages'] if s['mode'] in ('fixed','recovery'))
+    # Capacity target misses are results. A runner error or missing arm is not a measurement.
+    failed = any(not stage_passed(s, int(reps)) for s in summary['stages'])
     raise SystemExit(int(failed))
 
 if __name__=='__main__':main()

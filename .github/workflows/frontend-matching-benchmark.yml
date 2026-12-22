@@ -106,6 +106,10 @@ jobs:
     if: ${{ inputs.sdk_openloop == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ${{ fromJSON(inputs.sdk_suite && '["fixed-recovery","capacity"]' || '["smoke"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,6 +141,7 @@ jobs:
       - run: bash evals/benchmark/fixed-arrival/ci.sh
         env:
           SUITE: ${{ inputs.sdk_suite }}
+          SUITE_STAGE: ${{ matrix.stage }}
           CAPACITY_RATES: ${{ inputs.capacity_rates }}
           WORKER_POLLERS: ${{ inputs.worker_pollers }}
           MYSQL_ARGS: ${{ inputs.mysql_args }}
@@ -161,7 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() && inputs.sdk_suite }}
         with:
-          name: sdk-${{ inputs.service || 'matching' }}-benchmark
+          name: sdk-${{ inputs.service || 'matching' }}-benchmark-${{ matrix.stage }}
           path: |
             evals/benchmark/fixed-arrival/evidence/run/suite-summary.json
             evals/benchmark/fixed-arrival/evidence/run/ci.exit

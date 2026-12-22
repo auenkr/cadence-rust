@@ -126,7 +126,11 @@ python3 evals/benchmark/fixed-arrival/watch-benchmark.py <run-id> --service hist
 
 Set `sdk_suite=true` on `frontend-matching-benchmark.yml` with `sdk_openloop=true`
 and `service=matching|frontend|history|all`. Each lane pairs its Rust deployment
-with All Go on the same runner. Fixed and recovery stages use three alternating
+with All Go on the same runner. Actions splits the suite into two jobs to keep
+each under 90 minutes. Download both the `fixed-recovery` and `capacity`
+artifacts and keep their summaries in separate directories. Compare each
+Rust measurement with the Go baseline from its own job.
+Fixed and recovery stages use three alternating
 fresh-database repetitions. Capacity uses `sdk_repetitions`, which defaults to one.
 `all` replaces all three core services and retains the Go system Worker; both
 Rust launcher binary hashes are recorded. Use an exact `source_ref`.

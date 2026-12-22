@@ -1,10 +1,24 @@
 import unittest
 from datetime import datetime,timezone
-from suite import recovery_result
+from suite import recovery_result, stage_passed
 from compare_suite import aggregate
 
 
 class SuiteTests(unittest.TestCase):
+    def test_both_arms_and_complete_recovery_are_required(self):
+        runs = {f'{i:02}-{arm}': dict(measured=150, correct=150, errors={},
+                                      recovery={'recovered': True})
+                for i in range(3) for arm in ('go', 'rust')}
+        stage = dict(mode='recovery', rate=5, runs=runs, exit_code=0, failures={})
+        self.assertTrue(stage_passed(stage, 1))
+        runs['00-rust']['recovery']['recovered'] = False
+        self.assertFalse(stage_passed(stage, 1))
+        stage['mode'] = 'capacity'
+        runs['00-rust']['target_met'] = False
+        self.assertTrue(stage_passed(stage, 3))
+        runs['00-other'] = runs.pop('00-go')
+        self.assertFalse(stage_passed(stage, 3))
+
     def rows(self):
         return [{'scheduled':datetime.fromtimestamp(100+i/5,timezone.utc).isoformat(),
                  'correct':True,'completion_ms':50} for i in range(60)]
