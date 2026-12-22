@@ -70,6 +70,7 @@ jobs:
               ;;
             cassandra)
               export CADENCE_CASSANDRA_VALIDATION_ARTIFACTS="$RUNNER_TEMP/cassandra"
+              trap 'tail -60 "$RUNNER_TEMP/cassandra/mixed-production-recovery/server.log" >&2 || true' ERR
               bash evals/compat/run-matching-cassandra-validation.sh 2>&1 | tee out/test.log
               grep -R -F 'go_seed_rust_write_restart_go_verify ... ok' "$RUNNER_TEMP/cassandra/go-rust-go"
               ;;

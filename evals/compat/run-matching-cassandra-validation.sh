@@ -134,23 +134,18 @@ done
 printf "CREATE KEYSPACE IF NOT EXISTS %s WITH replication = {'class':'SimpleStrategy','replication_factor':1};\nCREATE KEYSPACE IF NOT EXISTS %s WITH replication = {'class':'SimpleStrategy','replication_factor':1};\n" "$KEYSPACE" "$VISIBILITY_KEYSPACE" \
   | docker exec -i "$CONTAINER" cqlsh
 
-docker exec -i "$CONTAINER" cqlsh -k "$KEYSPACE" \
-  < "$ROOT/go/schema/cassandra/cadence/schema.cql" 2>&1 | tee "$ARTIFACTS/apply-go-schema.log"
-docker exec -i "$CONTAINER" cqlsh -k "$VISIBILITY_KEYSPACE" \
-  < "$ROOT/go/schema/cassandra/visibility/schema.cql" 2>&1 | tee "$ARTIFACTS/apply-go-visibility-schema.log"
 export CADENCE_CASSANDRA_CONTACT_POINTS=127.0.0.1
 export CADENCE_CASSANDRA_KEYSPACE=$KEYSPACE
 export CADENCE_CASSANDRA_VISIBILITY_KEYSPACE=$VISIBILITY_KEYSPACE
 export CADENCE_CASSANDRA_PORT=$PORT
 export CADENCE_CASSANDRA_ARTIFACTS="$ARTIFACTS/go-rust-go"
-phase go-seed-rust-restart-go-verify python3 evals/compat/run-matching-cassandra-interop.py
-
-# Mixed production gate: original Go Frontend/History/Worker and two Rust
-# Matching nodes share the Go Cassandra schema/keyspaces. No Go Matching starts.
+# Go --auto-setup owns schema creation and records schema_version. Applying
+# schema.cql first leaves unversioned types that collide during startup.
 phase mixed-go-services-rust-matching-restart python3 evals/e2e/matching/run-matching-production-failure-recovery.py \
   --rust-production-binary "${CARGO_TARGET_DIR:-$ROOT/rust/target}/debug/cadence-matching" \
   --cassandra \
   --artifacts-dir "$ARTIFACTS/mixed-production-recovery"
+phase go-seed-rust-restart-go-verify python3 evals/compat/run-matching-cassandra-interop.py
 
 printf 'All scripted gates passed. Evidence: %s\n' "$ARTIFACTS"
 printf '%s\n' 'The mixed service gate uses original Go Frontend/History/Worker and no Go Matching, with Rust Matching on the same Cassandra schema/keyspaces.'
