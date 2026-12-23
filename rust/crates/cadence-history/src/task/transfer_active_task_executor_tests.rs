@@ -893,6 +893,12 @@ fn closed_with_parent(h: &H) {
 async fn close_with_parent_records_visibility_and_replies_to_parent() {
     let h = harness();
     closed_with_parent(&h);
+    h.ms.set(|s| {
+        s.info.memo = Some(BytesMap::from([("memo".into(), vec![0, 255])]));
+        s.info.search_attributes.insert("attr".into(), vec![7]);
+        s.start.headers = Some(BytesMap::from([("header".into(), vec![8])]));
+        s.info.cron_schedule = "0 * * * *".into();
+    });
     h.exec
         .process_close_execution(&CloseExecutionTask {
             workflow_identifier: wi(),
@@ -907,6 +913,11 @@ async fn close_with_parent_records_visibility_and_replies_to_parent() {
     let closed = h.tdeps.closed.lock().unwrap().clone();
     assert_eq!(closed.len(), 1);
     assert_eq!(closed[0].workflow_type_name, "wt");
+    assert_eq!(closed[0].memo.as_ref().unwrap()["memo"], [0, 255]);
+    assert_eq!(closed[0].search_attributes["attr"], [7]);
+    assert_eq!(closed[0].headers["header"], [8]);
+    assert!(closed[0].is_cron);
+    assert_eq!(closed[0].cron_schedule, "0 * * * *");
     assert_eq!(closed[0].close_timestamp, NOW - 5);
     assert_eq!(closed[0].history_length, 9);
     assert_eq!(closed[0].domain, "vis-domain");

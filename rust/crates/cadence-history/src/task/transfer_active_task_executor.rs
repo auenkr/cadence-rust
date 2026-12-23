@@ -994,8 +994,6 @@ impl TransferActiveTaskExecutor {
         let update_timestamp = self.now();
         let start_event = ms.start_event().await?;
         let workflow_execution_timestamp = get_workflow_execution_timestamp(Some(&start_event));
-        let visibility_memo = get_workflow_memo(execution_info.memo.as_ref());
-        let headers = get_workflow_headers(Some(&start_event));
         let domain_name = ms.domain_name();
         let children = ms.pending_child_execution_infos();
         let execution_status = get_workflow_execution_status(ms.as_ref(), &completion_event);
@@ -1024,20 +1022,20 @@ impl TransferActiveTaskExecutor {
         // publish workflow closed visibility records
         if record_workflow_closed {
             let mut record = self.blank_record(task);
-            record.workflow_type_name = execution_info.workflow_type_name.clone();
+            record.workflow_type_name = execution_info.workflow_type_name;
             record.start_timestamp = start_event.timestamp;
             record.execution_timestamp = workflow_execution_timestamp.unix_nano();
             record.close_timestamp = wf_close_time;
             record.close_status = execution_info.close_status;
             record.history_length = workflow_history_length;
-            record.memo = visibility_memo;
-            record.task_list = execution_info.task_list.clone();
+            record.memo = execution_info.memo;
+            record.task_list = execution_info.task_list;
             record.is_cron = !execution_info.cron_schedule.is_empty();
-            record.cron_schedule = execution_info.cron_schedule.clone();
+            record.cron_schedule = execution_info.cron_schedule;
             record.num_clusters = num_clusters;
             record.update_timestamp = update_timestamp.unix_nano();
-            record.search_attributes = execution_info.search_attributes.clone();
-            record.headers = headers.unwrap_or_default();
+            record.search_attributes = execution_info.search_attributes;
+            record.headers = start_event.headers.unwrap_or_default();
             record.cluster_attribute = execution_info
                 .active_cluster_selection_policy
                 .as_ref()
@@ -1072,7 +1070,7 @@ impl TransferActiveTaskExecutor {
                 ),
                 initiated_id: execution_info.initiated_id,
                 completed_execution: execution_ref(task.get_workflow_id(), task.get_run_id()),
-                completion_event: completion_event.clone(),
+                completion_event,
                 first_execution_run_id: first_run_id.clone(),
                 child_start_version,
             };
@@ -1710,15 +1708,7 @@ impl TransferActiveTaskExecutor {
         let workflow_timeout = execution_info.workflow_timeout;
         let start_event = ms.start_event().await?;
         let execution_timestamp = get_workflow_execution_timestamp(Some(&start_event));
-        let visibility_memo = get_workflow_memo(execution_info.memo.as_ref());
-        let search_attr = copy_search_attributes(Some(&execution_info.search_attributes));
-        let headers = get_workflow_headers(Some(&start_event));
         let is_cron = !execution_info.cron_schedule.is_empty();
-        let cron_schedule = if is_cron {
-            execution_info.cron_schedule.clone()
-        } else {
-            String::new()
-        };
         let num_clusters = domain_entry.get_replication_config().clusters.len() as i16;
         let update_timestamp = self.now();
         let is_advanced_visibility_enabled =
@@ -1733,22 +1723,22 @@ impl TransferActiveTaskExecutor {
         // the rest of logic is making RPC call, which takes time.
         ctx.release(None);
         let mut record = self.blank_record(task);
-        record.workflow_type_name = execution_info.workflow_type_name.clone();
+        record.workflow_type_name = execution_info.workflow_type_name;
         record.start_timestamp = start_event.timestamp;
         record.execution_timestamp = execution_timestamp.unix_nano();
         record.workflow_timeout = i64::from(workflow_timeout);
-        record.task_list = execution_info.task_list.clone();
+        record.task_list = execution_info.task_list;
         record.is_cron = is_cron;
         record.num_clusters = num_clusters;
-        record.memo = visibility_memo;
+        record.memo = execution_info.memo;
         record.update_timestamp = update_timestamp.unix_nano();
-        record.search_attributes = search_attr.unwrap_or_default();
-        record.headers = headers.unwrap_or_default();
+        record.search_attributes = execution_info.search_attributes;
+        record.headers = start_event.headers.unwrap_or_default();
         record.cluster_attribute = execution_info
             .active_cluster_selection_policy
             .as_ref()
             .and_then(|p| p.cluster_attribute.clone());
-        record.cron_schedule = cron_schedule;
+        record.cron_schedule = execution_info.cron_schedule;
         record.execution_status = execution_status;
         record.scheduled_execution_timestamp = scheduled_execution_timestamp;
         if record_start {
