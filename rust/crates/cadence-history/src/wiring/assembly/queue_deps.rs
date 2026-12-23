@@ -5,9 +5,8 @@
 //!
 //! Done here: `TransferDependencies` (`TransferDepsImpl`) and
 //! `CleanupDependencies` (`CleanupDepsImpl`). `archive` / `archive_visibility` go through
-//! `archiver_client` (Go archiver.Client), whose inline write archivers and archival-workflow
-//! signal seams are not ported yet and fail explicitly (TODO(link)); the domain archival flag is honoured so history is never deleted
-//! silently when archival is enabled.
+//! `archiver_client` (Go archiver.Client). Visibility and history archival
+//! run in separate transfer and timer tasks.
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -98,12 +97,12 @@ fn visibility_execution_status(status: WorkflowExecutionStatus) -> i32 {
 }
 
 /// Go `serializeMemo` (ThriftRW `Memo` blob; empty for a missing memo).
-fn encode_memo(memo: &Option<BTreeMap<String, Vec<u8>>>) -> Vec<u8> {
+fn encode_memo(memo: Option<BTreeMap<String, Vec<u8>>>) -> Vec<u8> {
     let Some(fields) = memo else {
         return Vec::new();
     };
     let memo = cadence_api::types::Memo {
-        fields: Some(fields.clone().into_iter().collect()),
+        fields: Some(fields.into_iter().collect()),
     };
     let mut writer = Writer::new();
     writer.write_u8(0x59);
@@ -111,7 +110,7 @@ fn encode_memo(memo: &Option<BTreeMap<String, Vec<u8>>>) -> Vec<u8> {
     writer.into_bytes()
 }
 
-fn to_row(record: &VisibilityRecord, closed: bool) -> VisibilityWriteRow {
+fn into_row(record: VisibilityRecord, closed: bool) -> VisibilityWriteRow {
     let execution_status = if closed {
         // The close status decides the visibility status of a closed run (Go sql visibility store).
         match record.close_status {
@@ -126,17 +125,18 @@ fn to_row(record: &VisibilityRecord, closed: bool) -> VisibilityWriteRow {
     } else {
         visibility_execution_status(record.execution_status)
     };
+    let cluster = record.cluster_attribute.unwrap_or_default();
     VisibilityWriteRow {
-        domain_id: record.domain_id.clone(),
-        workflow_id: record.workflow_id.clone(),
-        run_id: record.run_id.clone(),
+        domain_id: record.domain_id,
+        workflow_id: record.workflow_id,
+        run_id: record.run_id,
         start_time: record.start_timestamp,
         execution_time: record.execution_timestamp,
-        workflow_type_name: record.workflow_type_name.clone(),
-        memo: encode_memo(&record.memo),
+        workflow_type_name: record.workflow_type_name,
+        memo: encode_memo(record.memo),
         encoding: "thriftrw".to_string(),
         is_cron: record.is_cron,
-        cron_schedule: record.cron_schedule.clone(),
+        cron_schedule: record.cron_schedule,
         num_clusters: record.num_clusters,
         update_time: record.update_timestamp,
         shard_id: record.shard_id,
@@ -149,22 +149,14 @@ fn to_row(record: &VisibilityRecord, closed: bool) -> VisibilityWriteRow {
                 record.history_length,
             )
         }),
-        task_list: record.task_list.clone(),
+        task_list: record.task_list,
         workflow_timeout_seconds: record.workflow_timeout,
         retention_seconds: record.retention_seconds,
         task_id: record.task_id,
         request_execution_status: visibility_execution_status(record.execution_status),
-        cluster_attribute_scope: record
-            .cluster_attribute
-            .as_ref()
-            .map(|a| a.scope.clone())
-            .unwrap_or_default(),
-        cluster_attribute_name: record
-            .cluster_attribute
-            .as_ref()
-            .map(|a| a.name.clone())
-            .unwrap_or_default(),
-        search_attributes: record.search_attributes.clone(),
+        cluster_attribute_scope: cluster.scope,
+        cluster_attribute_name: cluster.name,
+        search_attributes: record.search_attributes,
     }
 }
 
@@ -517,7 +509,7 @@ impl TransferDependencies for TransferDepsImpl {
         // Go sql visibility store: no-op; the ES store publishes a Create message.
         self.env
             .visibility
-            .record_uninitialized_row(to_row(record, false))
+            .record_uninitialized_row(into_row(record.clone(), false))
             .await
             .map_err(pe)
     }
@@ -531,7 +523,7 @@ impl TransferDependencies for TransferDepsImpl {
         }
         self.env
             .visibility
-            .record_started_async(to_row(&record, false))
+            .record_started_async(into_row(record, false))
             .await
             .map_err(pe)
     }
@@ -544,7 +536,7 @@ impl TransferDependencies for TransferDepsImpl {
         }
         // Go sql visibility store: UpsertWorkflowExecution returns the
         // *types.BadRequestError ErrVisibilityOperationNotSupported.
-        self.env.visibility.upsert_row(to_row(&record, false)).await.map_err(|e| match e {
+        self.env.visibility.upsert_row(into_row(record, false)).await.map_err(|e| match e {
             PersistenceError::Internal(m) if m == crate::wiring::persistence::visibility::VISIBILITY_OPERATION_NOT_SUPPORTED => {
                 TaskError::BadRequest(m)
             }
@@ -560,7 +552,7 @@ impl TransferDependencies for TransferDepsImpl {
         }
         self.env
             .visibility
-            .record_closed_async(to_row(&record, true))
+            .record_closed_async(into_row(record, true))
             .await
             .map_err(pe)
     }
@@ -886,6 +878,53 @@ impl CleanupDependencies for CleanupDepsImpl {
                 .map_err(pe)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod visibility_row_tests {
+    use super::*;
+
+    #[test]
+    fn closed_row_reuses_buffers_and_preserves_status_and_memo() {
+        let record = VisibilityRecord {
+            domain_id: "domain-id".into(),
+            domain: "domain".into(),
+            workflow_id: "workflow".into(),
+            run_id: "run".into(),
+            workflow_type_name: "echo".into(),
+            start_timestamp: 1,
+            execution_timestamp: 2,
+            close_timestamp: 3,
+            workflow_timeout: 60,
+            task_id: 4,
+            memo: Some(BTreeMap::from([("key".into(), vec![0, 255])])),
+            task_list: "tasks".into(),
+            is_cron: false,
+            cron_schedule: String::new(),
+            num_clusters: 1,
+            cluster_attribute: None,
+            update_timestamp: 5,
+            search_attributes: BTreeMap::from([("custom".into(), vec![1, 2])]),
+            headers: BTreeMap::new(),
+            shard_id: 6,
+            execution_status: WorkflowExecutionStatus::Started,
+            scheduled_execution_timestamp: 1,
+            close_status: 1,
+            history_length: 7,
+            retention_seconds: 86400,
+        };
+        let id = record.workflow_id.as_ptr();
+        let value = record.search_attributes["custom"].as_ptr();
+        let row = into_row(record, true);
+        assert_eq!(row.workflow_id.as_ptr(), id);
+        assert_eq!(row.search_attributes["custom"].as_ptr(), value);
+        assert_eq!(row.closed, Some((3, 0, 7)));
+        assert_eq!(row.execution_status, 2);
+        assert_eq!(row.request_execution_status, 1);
+        assert_eq!(row.encoding, "thriftrw");
+        assert_eq!(row.memo[0], 0x59);
+        assert!(row.memo.windows(2).any(|bytes| bytes == [0, 255]));
     }
 }
 
