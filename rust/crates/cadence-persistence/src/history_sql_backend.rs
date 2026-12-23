@@ -176,13 +176,6 @@ struct MySqlTx<'a, Q: Queryable> {
     discard: &'a std::sync::atomic::AtomicBool,
 }
 impl<Q: Queryable> MySqlTx<'_, Q> {
-    fn fail(&self, error: mysql::Error) -> PersistenceError {
-        if error.is_connectivity_error() {
-            self.discard
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        mysql_error(error)
-    }
     fn execute_params(
         &mut self,
         sql: &str,
