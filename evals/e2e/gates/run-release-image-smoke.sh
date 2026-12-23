@@ -20,7 +20,7 @@ docker network create release-smoke
 
 smoke() {
   local backend=$1
-  local processes
+  local processes phase workflow run
   shift
   docker run -d --name cadence --network release-smoke \
     --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
@@ -35,16 +35,30 @@ smoke() {
     sleep 3
   done
   cli domain describe
-  # Docker identifies the container's processes by the PID column in this host ps output.
-  processes=$(docker top cadence -eo pid,args)
-  printf '%s\n' "$processes"
-  for service in frontend matching history worker; do
-    grep -Fq -- "--services=$service" <<< "$processes"
+  for phase in initial restarted; do
+    if [[ "$phase" == restarted ]]; then
+      docker restart --time 30 cadence
+      # Do not register the domain again. It must survive the restart.
+      for ((attempt = 0; attempt < 45; attempt++)); do
+        if cli domain describe; then break; fi
+        test "$(docker inspect --format '{{.State.Running}}' cadence)" = true
+        sleep 3
+      done
+      cli domain describe | grep -Fx 'Status: REGISTERED'
+    fi
+    processes=$(docker top cadence -eo pid,args)
+    printf '%s\n' "$processes"
+    for service in frontend matching history worker; do
+      grep -Fq -- "--services=$service" <<< "$processes"
+    done
+    timeout 180 "$work/sdk" -label "$backend-$phase" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
+      -output "$work/$phase.json"
+    jq -e '.successful == 1 and .failed == 0' "$work/$phase.json"
   done
-  timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
-    -output "$work/$backend.json"
-  jq -e '.successful == 1 and .failed == 0' "$work/$backend.json"
-  printf -- '- %s release image passed the Go SDK echo workflow.\n' "$backend" >> "$GITHUB_STEP_SUMMARY"
+  workflow=$(jq -er '.[0].workflow_id | select(length > 0)' "$work/initial-samples.json")
+  run=$(jq -er '.[0].run_id | select(length > 0)' "$work/initial-samples.json")
+  cli workflow show --workflow_id "$workflow" --run_id "$run" | grep -F WorkflowExecutionCompleted
+  printf -- '- %s passed SDK echo before and after restart and retained the original history.\n' "$backend" >> "$GITHUB_STEP_SUMMARY"
   docker rm -f cadence db
 }
 

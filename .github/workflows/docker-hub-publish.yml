@@ -23,6 +23,10 @@ on:
         description: Also push the `latest` tag
         type: boolean
         default: true
+      verify_only:
+        description: Build and test the release image without logging in or pushing tags
+        type: boolean
+        default: false
 concurrency:
   group: docker-hub-publish-${{ github.ref }}
   cancel-in-progress: true
@@ -41,6 +45,7 @@ jobs:
           go-version-file: go/go.mod
           cache: false
       - name: Docker Hub login
+        if: ${{ !inputs.verify_only }}
         env:
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -49,11 +54,15 @@ jobs:
           echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
       - name: Resolve names
         env:
-          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_USER: ${{ !inputs.verify_only && secrets.DOCKERHUB_USERNAME || '' }}
           REQUESTED_NS: ${{ inputs.namespace }}
           REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          NS="${REQUESTED_NS:-$DH_USER}"
+          if [[ "${{ inputs.verify_only }}" == true ]]; then
+            NS=local
+          else
+            NS="${REQUESTED_NS:-$DH_USER}"
+          fi
           TAG="${REQUESTED_TAG:-$(git rev-parse --short=12 HEAD)}"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C go rev-parse HEAD)" = "$(git rev-parse HEAD:go)"
@@ -90,6 +99,7 @@ jobs:
       - name: Run Go SDK workflow against the release image on MySQL and DynamoDB Local
         run: bash evals/e2e/gates/run-release-image-smoke.sh "$NS/server:$TAG-auto-setup"
       - name: Build and push per-service images
+        if: ${{ !inputs.verify_only }}
         run: |
           set -eu
           build_push() { # <base> <repo> <services>
@@ -108,6 +118,7 @@ jobs:
           build_push cadence-rust:ci cadence-rust-history  history
           build_push cadence-rust:ci cadence-rust-worker   worker
       - name: Push all-in-one auto-setup image (<ns>/server:<tag>-auto-setup)
+        if: ${{ !inputs.verify_only }}
         run: |
           set -eu
           img="$NS/server:$TAG-auto-setup"
@@ -120,5 +131,5 @@ jobs:
             echo "- \`$NS/server:master-auto-setup\`" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Logout
-        if: always()
+        if: always() && !inputs.verify_only
         run: docker logout || true
