@@ -585,11 +585,9 @@ impl SqlVisibilityWriter {
             time_value(d, row.scheduled_execution_time)?,
         ];
         let sql = closed_sql(d);
-        let affected = self
-            .backend
-            .autocommit_once(|tx: &mut dyn SqlTx| {
-                tx.execute_owned(&sql, std::mem::take(&mut params))
-            })?;
+        let affected = self.backend.autocommit_once(|tx: &mut dyn SqlTx| {
+            tx.execute_owned(&sql, std::mem::take(&mut params))
+        })?;
         if affected > 2 {
             // either adds a new row or deletes the old row and adds a new row
             return Err(PersistenceError::Internal(format!(
