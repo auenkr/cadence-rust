@@ -9,9 +9,7 @@ use crate::{
         workflow_state_map_statement, Statement, WorkflowMapOperation, WorkflowStateMap,
     },
     history_task_sql::{multi_row_insert, SqlHistoryTasks},
-    sql_execution_store::{
-        decode_execution_info, snapshot_to_execution_row, validate_create_transition,
-    },
+    sql_execution_store::{decode_execution_info, validate_create_transition, ExecutionFields},
 };
 
 #[derive(Clone)]
@@ -212,33 +210,33 @@ impl SqlWorkflowStore {
     fn execution_write(
         &self,
         tx: &mut dyn SqlTx,
-        shard: i32,
-        snapshot: &WorkflowSnapshot,
+        key: &[Value],
+        fields: ExecutionFields<'_>,
         insert: bool,
     ) -> Result<(), PersistenceError> {
-        let info = &snapshot.execution_info;
+        let info = fields.info;
         validate_workflow_state_close(info, insert)?;
-        let mut snapshot = snapshot.clone();
-        if insert && snapshot.execution_info.start_time_unix_nanos == 0 {
-            snapshot.execution_info.start_time_unix_nanos = chrono::Utc::now()
+        let mut start_time = info.start_time_unix_nanos;
+        if insert && start_time == 0 {
+            start_time = chrono::Utc::now()
                 .timestamp_nanos_opt()
                 .ok_or_else(|| internal("creation timestamp out of range"))?;
         }
-        let row = snapshot_to_execution_row(&snapshot, shard, self.encoding)?;
-        let k = key(shard, info)?;
-        let mut values = vec![
-            Value::I64(row.next_event_id),
-            Value::I64(row.last_write_version),
-            Value::Bytes(row.data),
-            Value::Text(row.data_encoding),
-        ];
+        let blob = fields.encode(self.encoding, start_time)?;
+        let mut values = Vec::with_capacity(key.len() + 4);
+        if insert {
+            values.extend_from_slice(key);
+        }
+        values.extend([
+            Value::I64(info.next_event_id),
+            Value::I64(fields.last_write_version),
+            Value::Bytes(blob.data),
+            Value::Text(blob.encoding),
+        ]);
         let statement = if insert {
-            let mut prefix = k;
-            prefix.extend(values);
-            values = prefix;
             Statement::InsertExecution
         } else {
-            values.extend(k);
+            values.extend_from_slice(key);
             Statement::UpdateExecution
         };
         let result = tx.execute(self.backend.dialect().statement(statement), &values);
@@ -253,7 +251,7 @@ impl SqlWorkflowStore {
                     run_id: info.run_id.clone(),
                     state: info.state,
                     close_status: info.close_status,
-                    last_write_version: snapshot.last_write_version,
+                    last_write_version: fields.last_write_version,
                 })
             }
             other => other?,
@@ -389,7 +387,7 @@ impl SqlWorkflowStore {
             ]);
             tx.execute(&self.query("INSERT INTO active_cluster_selection_policy(shard_id,domain_id,workflow_id,run_id,data,data_encoding) VALUES(?,?,?,?,?,?)"),&params)?;
         }
-        self.execution_write(tx, shard, snapshot, !reset)?;
+        self.execution_write(tx, &k, snapshot.into(), !reset)?;
         self.tasks(tx, shard, &snapshot.tasks_by_category)?;
         self.maps(
             tx,
@@ -455,19 +453,7 @@ impl SqlWorkflowStore {
     ) -> Result<(), PersistenceError> {
         let k = key(shard, &m.execution_info)?;
         self.lock_condition(tx, &k, m.condition)?;
-        self.execution_write(
-            tx,
-            shard,
-            &WorkflowSnapshot {
-                execution_info: m.execution_info.clone(),
-                start_version: m.start_version,
-                last_write_version: m.last_write_version,
-                version_histories: m.version_histories.clone(),
-                checksum: m.checksum.clone(),
-                ..Default::default()
-            },
-            false,
-        )?;
+        self.execution_write(tx, &k, m.into(), false)?;
         self.tasks(tx, shard, &m.tasks_by_category)?;
         self.maps(
             tx,

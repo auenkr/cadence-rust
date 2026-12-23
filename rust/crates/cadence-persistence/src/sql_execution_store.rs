@@ -261,9 +261,16 @@ pub fn encode_execution_info(
     encoding: crate::sqlblobs::Encoding,
 ) -> Result<DataBlob, PersistenceError> {
     let sql = execution_info_to_sql(info, start_version)?;
+    encode_sql_info(&sql, encoding)
+}
+
+fn encode_sql_info(
+    sql: &SqlWorkflowExecutionInfo,
+    encoding: crate::sqlblobs::Encoding,
+) -> Result<DataBlob, PersistenceError> {
     // Go leaves the deprecated LastWriteEventID pointer nil for NDC writes.
     // Emitting even zero would make Go reconstruct a legacy ReplicationState.
-    let mut value = crate::sqlblobs::sql_workflow_execution_info_to_struct(&sql);
+    let mut value = crate::sqlblobs::sql_workflow_execution_info_to_struct(sql);
     value.fields.retain(|(id, _)| *id != 44);
     let data = encoding
         .encode(&value)
@@ -272,6 +279,60 @@ pub fn encode_execution_info(
         data,
         encoding: encoding.as_str().into(),
     })
+}
+
+/// Only the execution row fields are needed here. Maps, tasks and buffered
+/// events are written separately in the same transaction.
+pub(crate) struct ExecutionFields<'a> {
+    pub info: &'a WorkflowExecutionInfo,
+    pub start_version: i64,
+    pub last_write_version: i64,
+    pub version_histories: Option<&'a DataBlob>,
+    pub checksum: Option<&'a DataBlob>,
+}
+
+impl<'a> From<&'a crate::history_contract::WorkflowSnapshot> for ExecutionFields<'a> {
+    fn from(snapshot: &'a crate::history_contract::WorkflowSnapshot) -> Self {
+        Self {
+            info: &snapshot.execution_info,
+            start_version: snapshot.start_version,
+            last_write_version: snapshot.last_write_version,
+            version_histories: snapshot.version_histories.as_ref(),
+            checksum: snapshot.checksum.as_ref(),
+        }
+    }
+}
+
+impl<'a> From<&'a crate::history_contract::WorkflowMutation> for ExecutionFields<'a> {
+    fn from(mutation: &'a crate::history_contract::WorkflowMutation) -> Self {
+        Self {
+            info: &mutation.execution_info,
+            start_version: mutation.start_version,
+            last_write_version: mutation.last_write_version,
+            version_histories: mutation.version_histories.as_ref(),
+            checksum: mutation.checksum.as_ref(),
+        }
+    }
+}
+
+impl ExecutionFields<'_> {
+    pub(crate) fn encode(
+        &self,
+        encoding: crate::sqlblobs::Encoding,
+        start_time_unix_nanos: i64,
+    ) -> Result<DataBlob, PersistenceError> {
+        let mut sql = execution_info_to_sql(self.info, self.start_version)?;
+        sql.start_time_unix_nanos = start_time_unix_nanos;
+        if let Some(blob) = self.version_histories {
+            sql.version_histories.clone_from(&blob.data);
+            sql.version_histories_encoding.clone_from(&blob.encoding);
+        }
+        if let Some(blob) = self.checksum {
+            sql.checksum.clone_from(&blob.data);
+            sql.checksum_encoding.clone_from(&blob.encoding);
+        }
+        encode_sql_info(&sql, encoding)
+    }
 }
 
 /// Convert a persistence snapshot into the Go-compatible execution row.
@@ -285,22 +346,8 @@ pub fn snapshot_to_execution_row(
         .map_err(|e| PersistenceError::InvalidArgument(format!("domain_id: {e}")))?;
     let run_id = uuid::Uuid::parse_str(&snapshot.execution_info.run_id)
         .map_err(|e| PersistenceError::InvalidArgument(format!("run_id: {e}")))?;
-    let mut sql = execution_info_to_sql(&snapshot.execution_info, snapshot.start_version)?;
-    if let Some(blob) = &snapshot.version_histories {
-        sql.version_histories.clone_from(&blob.data);
-        sql.version_histories_encoding.clone_from(&blob.encoding);
-    }
-    if let Some(blob) = &snapshot.checksum {
-        sql.checksum.clone_from(&blob.data);
-        sql.checksum_encoding.clone_from(&blob.encoding);
-    }
-    // Go leaves the deprecated LastWriteEventID pointer nil for NDC writes.
-    // Emitting even zero would make Go reconstruct a legacy ReplicationState.
-    let mut value = crate::sqlblobs::sql_workflow_execution_info_to_struct(&sql);
-    value.fields.retain(|(id, _)| *id != 44);
-    let data = encoding
-        .encode(&value)
-        .map_err(|e| PersistenceError::InvalidArgument(e.to_string()))?;
+    let blob = ExecutionFields::from(snapshot)
+        .encode(encoding, snapshot.execution_info.start_time_unix_nanos)?;
     Ok(ExecutionRow {
         key: WorkflowKey {
             shard_id,
@@ -310,8 +357,8 @@ pub fn snapshot_to_execution_row(
         },
         next_event_id: snapshot.execution_info.next_event_id,
         last_write_version: snapshot.last_write_version,
-        data,
-        data_encoding: encoding.as_str().into(),
+        data: blob.data,
+        data_encoding: blob.encoding,
     })
 }
 
@@ -1116,6 +1163,50 @@ mod tests {
             run_id: run_id.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn borrowed_mutation_preserves_execution_bytes_and_creation_time() {
+        use crate::history_contract::WorkflowMutation;
+        use crate::sqlblobs::Encoding;
+
+        let mut execution_info = info("00000000-0000-0000-0000-000000000002");
+        execution_info.domain_id = "00000000-0000-0000-0000-000000000001".into();
+        execution_info.execution_context = vec![0xab; 4096];
+        let mutation = WorkflowMutation {
+            execution_info,
+            start_version: 7,
+            last_write_version: 11,
+            version_histories: Some(DataBlob {
+                data: vec![0, 1, 255],
+                encoding: "thriftrw".into(),
+            }),
+            checksum: Some(DataBlob {
+                data: vec![2, 3],
+                encoding: "thriftrw_snappy".into(),
+            }),
+            ..Default::default()
+        };
+        let fields = ExecutionFields::from(&mutation);
+        assert!(std::ptr::eq(fields.info, &mutation.execution_info));
+        assert_eq!(fields.last_write_version, 11);
+        for start in [0, 1_700_000_000_123_456_789] {
+            let mut original = mutation.execution_info.clone();
+            original.start_time_unix_nanos = start;
+            let mut sql = execution_info_to_sql(&original, 7).unwrap();
+            sql.version_histories = vec![0, 1, 255];
+            sql.version_histories_encoding = "thriftrw".into();
+            sql.checksum = vec![2, 3];
+            sql.checksum_encoding = "thriftrw_snappy".into();
+            let mut wire = crate::sqlblobs::sql_workflow_execution_info_to_struct(&sql);
+            wire.fields.retain(|(id, _)| *id != 44);
+            for encoding in [Encoding::ThriftRW, Encoding::ThriftRWSnappy] {
+                let blob = fields.encode(encoding, start).unwrap();
+                assert_eq!(blob.encoding, encoding.as_str());
+                assert_eq!(blob.data, encoding.encode(&wire).unwrap());
+            }
+        }
+        assert_eq!(mutation.execution_info.start_time_unix_nanos, 0);
     }
 
     #[test]
