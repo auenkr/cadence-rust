@@ -420,3 +420,30 @@ deletion jitter allows a zero-second delay in both implementations.
 The checks still require every enabled case to pass. Subsequent canary
 reports include failed run IDs and timestamps. Advanced archives list the
 relative path, byte count and modification time in Unix seconds.
+
+## SQL candidate arrival rates
+
+The four Rust services from `dac5f71b4` used identical executable hashes
+in [the lower-rate run](https://github.com/auenkr/cadence-rust/actions/runs/51286858580),
+[the fresh build](https://github.com/auenkr/cadence-rust/actions/runs/51275191986)
+and [recovery](https://github.com/auenkr/cadence-rust/actions/runs/51286865167).
+Each row combines three 30-second windows. The ranges show the p99 from
+each repetition, measured from the scheduled arrival. See
+[raw results](matching-results.csv) and [recovery results](pool-results.csv).
+
+| Starts/s | Runner CPU | Rust correct | Rust p99 | Go correct | Go p99 | Both pass |
+|---:|---|---:|---:|---:|---:|---|
+| 25 | EPYC 9V74 | 2,250/2,250 | 90–108 ms | 2,250/2,250 | 110–119 ms | Yes |
+| 50 | EPYC 9V74 | 4,500/4,500 | 113–119 ms | 4,500/4,500 | 242–305 ms | Yes |
+| 100 | EPYC 7763 | 9,000/9,000 | 28.17–28.46 s | 1,391/9,000 | 64.15–64.41 s | No |
+
+At 100/s Rust still had 1,879–1,882 workflows outstanding at the end
+of each window. Including MySQL it used 32.58–32.66 CPU-ms per workflow,
+above the 20 CPU-ms available on two cores at this rate. Go recorded
+7,609 start-to-close timeouts. Runner differences limit comparisons
+between rates. The candidate remains unreleased.
+
+At 5/s each implementation completed all 450 fixed and 450 interrupted
+requests. After the three-second interruption Rust recovered in five
+seconds each time and Go in six, five and five seconds. The recovery
+check allows the interruption to affect latency.
