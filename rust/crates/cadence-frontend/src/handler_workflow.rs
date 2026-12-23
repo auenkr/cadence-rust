@@ -1242,7 +1242,7 @@ impl<B: WorkflowBackend> Handler<B> {
         ) {
             self.validate_long_poll_deadline(operation, &request, caller.deadline)?;
         }
-        let request = self.validate_request(operation, request)?;
+        let (request, start_size) = self.validate_request(operation, request)?;
         if operation == WorkflowOperation::GetWorkflowExecutionHistory
             && !request
                 .get("skipArchival")
@@ -1321,7 +1321,11 @@ impl<B: WorkflowBackend> Handler<B> {
                 let configured_warning_limit = policy.warning_limit(domain);
                 let warning_limit = configured_warning_limit.min(error_limit);
                 let (workflow_id, run_id) = workflow_payload_execution(&request);
-                for size in workflow_payload_sizes(operation, &request)? {
+                let sizes = match start_size {
+                    Some(size) => vec![size],
+                    None => workflow_payload_sizes(operation, &request)?,
+                };
+                for size in sizes {
                     let outcome = if size > error_limit {
                         BlobSizeOutcome::Exceeded
                     } else if size > warning_limit {
@@ -1875,7 +1879,7 @@ impl<B: WorkflowBackend> Handler<B> {
             "identity": identity,
             "workflowIdReusePolicy": 1
         });
-        let start_request =
+        let (start_request, _) =
             self.validate_request(WorkflowOperation::StartWorkflowExecution, start_request)?;
         if let Some(state) = &self.isolation_group_state {
             if state
@@ -2137,7 +2141,7 @@ impl<B: WorkflowBackend> Handler<B> {
         &self,
         operation: WorkflowOperation,
         mut value: Value,
-    ) -> Result<Value, CadenceError> {
+    ) -> Result<(Value, Option<usize>), CadenceError> {
         if matches!(
             operation,
             WorkflowOperation::StartWorkflowExecution
@@ -2150,15 +2154,15 @@ impl<B: WorkflowBackend> Handler<B> {
                 WorkflowOperation::StartWorkflowExecutionAsync
                     | WorkflowOperation::SignalWithStartWorkflowExecutionAsync
             ) {
-                value.get("request").cloned().unwrap_or(Value::Null)
+                value.get("request").unwrap_or(&Value::Null)
             } else {
-                value.clone()
+                &value
             };
             if request_value.is_null() {
                 return Err(cadence_api::validation::err_request_not_set().into());
             }
             let request: cadence_api::types::StartWorkflowExecutionRequest =
-                serde_json::from_value(request_value.clone()).map_err(|error| {
+                serde::Deserialize::deserialize(request_value).map_err(|error| {
                     CadenceError::BadRequest(BadRequestError::new(error.to_string()))
                 })?;
             let limits = self.validator.id_limits(&request.domain);
@@ -2217,7 +2221,12 @@ impl<B: WorkflowBackend> Handler<B> {
                     )));
                 }
             }
-            return Ok(value);
+            // The start request is already decoded. Preserve the later domain
+            // lookup and blob policy order without decoding the payload again.
+            let size = (operation == WorkflowOperation::StartWorkflowExecution
+                && self.blob_size_policy.is_some())
+            .then(|| request.input.len() + memo_payload_size(request.memo.as_ref()));
+            return Ok((value, size));
         }
         if operation == WorkflowOperation::GetWorkflowExecutionHistory {
             if value.is_null() {
@@ -2264,7 +2273,7 @@ impl<B: WorkflowBackend> Handler<B> {
             }
             request.maximum_page_size = request.maximum_page_size.min(1000);
             set_i32_field(&mut value, "maximumPageSize", request.maximum_page_size);
-            return Ok(value);
+            return Ok((value, None));
         }
         if matches!(
             operation,
@@ -2523,7 +2532,7 @@ impl<B: WorkflowBackend> Handler<B> {
                 )));
             }
         }
-        Ok(value)
+        Ok((value, None))
     }
 }
 
@@ -2820,7 +2829,7 @@ fn workflow_payload_sizes(
     let sizes = match operation {
         WorkflowOperation::QueryWorkflow => {
             let request: tasks::QueryWorkflowRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
+                serde::Deserialize::deserialize(request).map_err(invalid)?;
             vec![request
                 .query
                 .as_ref()
@@ -2828,17 +2837,17 @@ fn workflow_payload_sizes(
         }
         WorkflowOperation::SignalWorkflowExecution => {
             let request: cadence_api::types::SignalWorkflowExecutionRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
+                serde::Deserialize::deserialize(request).map_err(invalid)?;
             vec![request.input.len()]
         }
         WorkflowOperation::StartWorkflowExecution => {
             let request: cadence_api::types::StartWorkflowExecutionRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
+                serde::Deserialize::deserialize(request).map_err(invalid)?;
             vec![request.input.len() + memo_payload_size(request.memo.as_ref())]
         }
         WorkflowOperation::SignalWithStartWorkflowExecution => {
             let request: cadence_api::service_types::SignalWithStartWorkflowExecutionRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
+                serde::Deserialize::deserialize(request).map_err(invalid)?;
             vec![
                 request.signal_input.len(),
                 request.input.len() + memo_payload_size(request.memo.as_ref()),
@@ -5011,6 +5020,9 @@ mod tests {
         let request = serde_json::json!({
             "domain": "shop",
             "workflowId": "order-24",
+            "requestId": "request-24",
+            "executionStartToCloseTimeoutSeconds": 60,
+            "taskStartToCloseTimeoutSeconds": 10,
             "workflowType": {"name": "Order"},
             "taskList": {"name": "orders"},
             "input": "AQI=",
@@ -5020,6 +5032,52 @@ mod tests {
         assert_eq!(
             workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request).unwrap(),
             vec![55]
+        );
+        let handler = Handler::new(CapturingBackend::default())
+            .with_blob_size_policy(Arc::new(SmallQueryBlobLimit));
+        let (validated, size) = handler
+            .validate_request(WorkflowOperation::StartWorkflowExecution, request.clone())
+            .unwrap();
+        assert_eq!(validated, request);
+        assert_eq!(size, Some(55));
+    }
+
+    #[test]
+    fn present_empty_memo_fields_keep_go_map_overhead() {
+        let request = serde_json::json!({"input": "", "memo": {"fields": {}}});
+
+        assert_eq!(
+            workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request).unwrap(),
+            vec![48]
+        );
+    }
+
+    #[test]
+    fn blob_size_rejects_invalid_base64_without_length_underflow() {
+        for encoded in ["=", "====", "AA=A", "AB=="] {
+            let request = serde_json::json!({"input": encoded});
+            assert!(
+                workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn signal_with_start_counts_decoded_bytes_and_memo() {
+        let request = serde_json::json!({
+            "input": "AQIDBA==",
+            "signalInput": "BQY=",
+            "memo": {"fields": {"a": "Bw==", "longer": "CAk="}}
+        });
+
+        assert_eq!(
+            workflow_payload_sizes(
+                WorkflowOperation::SignalWithStartWorkflowExecution,
+                &request
+            )
+            .unwrap(),
+            vec![2, 4 + (1 + 1 + 6 + 2) + 48]
         );
     }
 
