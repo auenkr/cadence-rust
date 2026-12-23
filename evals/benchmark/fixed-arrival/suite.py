@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 from report import percentiles
+from compare_suite import verified_deployment, verified_outage
 
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'evidence/run'
@@ -16,7 +17,8 @@ def stamp(value):return datetime.fromisoformat(value.replace('Z','+00:00')).time
 
 def recovery_result(rows,fault,rate):
     restored=fault.get('restored_unix_seconds')
-    if restored is None:return {'recovered':False,'reason':'fault not restored'}
+    if not verified_outage(fault):
+        return {'recovered':False,'reason':'missing or incomplete three-second database interruption'}
     end=max((stamp(r['scheduled']) for r in rows),default=restored)
     # Five consecutive seconds of arrivals after restoration must all complete
     # correctly within the same 1s latency target. Recovery time is the END of
@@ -79,13 +81,15 @@ def summarize_stage(path,mode,rate,status):
     result['resolved_compose']={arm:next(path.glob('*-'+arm+'-compose.yml')).read_text() for arm in ('go','rust') if list(path.glob('*-'+arm+'-compose.yml'))}
     return result
 
-def stage_passed(stage, capacity_repetitions, require_targets=False):
+def stage_passed(stage, capacity_repetitions, require_targets=False, service=None):
     capacity = stage['mode'] == 'capacity'
     repetitions = capacity_repetitions if capacity else 3
     expected = {f'{i:02}-{arm}' for i in range(repetitions) for arm in ('go', 'rust')}
     if stage['exit_code'] or stage['failures'] or set(stage['runs']) != expected:
         return False
-    for run in stage['runs'].values():
+    for key, run in stage['runs'].items():
+        if not verified_deployment(stage.get('manifest', {}), key, key.split('-')[-1], service):
+            return False
         if run['measured'] != stage['rate'] * 30:
             return False
         if require_targets and stage['mode'] != 'recovery' and not run.get('target_met'):
@@ -94,7 +98,9 @@ def stage_passed(stage, capacity_repetitions, require_targets=False):
             return False
         if not capacity and (run['errors'] or run['correct'] != run['measured']):
             return False
-        if stage['mode'] == 'recovery' and not run.get('recovery', {}).get('recovered'):
+        if stage['mode'] == 'recovery' and not (
+            verified_outage(run.get('fault', {})) and run.get('recovery', {}).get('recovered')
+        ):
             return False
     return True
 
@@ -131,7 +137,7 @@ def main():
         (OUT/'suite-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
     # Capacity target misses are results. A runner error or missing arm is not a measurement.
     strict = os.environ.get('REQUIRE_TARGETS') == 'true'
-    failed = any(not stage_passed(s, int(reps), strict) for s in summary['stages'])
+    failed = any(not stage_passed(s, int(reps), strict, a.service) for s in summary['stages'])
     raise SystemExit(int(failed))
 
 if __name__=='__main__':main()

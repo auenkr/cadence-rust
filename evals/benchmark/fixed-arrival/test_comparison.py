@@ -14,7 +14,7 @@ class ComparisonTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.stage = {
             "mode": "capacity", "rate": 7, "exit_code": 0,
-            "manifest": {"source_head": "tested-source", "head": "tested-harness",
+            "manifest": {"service": "history", "source_head": "tested-source", "head": "tested-harness",
                          "duration": 10, "repetitions": 1, "repetition_offset": 2},
             "runs": {
                 "02-rust": {"measured": 70, "correct": 70, "generator_valid": True,
@@ -37,10 +37,10 @@ class ComparisonTests(unittest.TestCase):
         self.assertNotIn("2026-11-14", text)
 
     def test_all_requires_matching_live_hashes_and_counts_worker_resources(self):
-        live = dict(frontend="server", matching="server", history="history", worker="worker")
+        live = dict(frontend="a"*64, matching="a"*64, history="b"*64, worker="c"*64)
         self.stage["manifest"].update(
-            service="all", rust_binary_sha256="server  /usr/local/bin/cadence-server",
-            rust_history_binary_sha256="history", rust_worker_binary_sha256="worker",
+            service="all", rust_binary_sha256="a"*64 + "  /usr/local/bin/cadence-server",
+            rust_history_binary_sha256="b"*64, rust_worker_binary_sha256="c"*64,
             running_sha256={"02-rust": live},
         )
         self.stage["runs"]["02-rust"]["resources"] = {"containers": {
@@ -54,12 +54,20 @@ class ComparisonTests(unittest.TestCase):
         del live["worker"]
         self.assertFalse(aggregate(self.stage, "rust")["complete"])
 
+    def test_suite_service_cannot_be_downgraded_by_missing_manifest_fields(self):
+        self.assertFalse(aggregate(self.stage, "rust", "all")["complete"])
+        del self.stage["manifest"]["service"]
+        self.assertFalse(aggregate(self.stage, "rust", "all")["complete"])
+
     def test_recovery_report_distinguishes_completion_from_recovery(self):
         self.stage["mode"] = "recovery"
         self.assertIn("recovery missed", self.render())
         self.stage["runs"]["02-rust"]["recovery"] = {
             "recovered": True, "seconds_after_restore": 5,
         }
+        self.assertIn("recovery missed", self.render())
+        self.stage["runs"]["02-rust"]["fault"] = dict(
+            kind="mysql TCP INPUT DROP", blocked_unix_seconds=97, restored_unix_seconds=100)
         self.assertIn("| rust | 1/1 | recovered |", self.render())
 
     def test_partial_or_failed_stage_cannot_claim_throughput(self):

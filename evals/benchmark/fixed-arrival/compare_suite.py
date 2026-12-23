@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import statistics
 
@@ -10,16 +11,27 @@ import statistics
 SERVICES = ("frontend", "matching", "history", "worker")
 
 
-def verified_deployment(manifest, key, arm):
+def verified_deployment(manifest, key, arm, service=None):
+    if service is not None and manifest.get("service") != service:
+        return False
     if manifest.get("service") != "all":
         return True
     actual = manifest.get("running_sha256", {}).get(key, {})
     for service in SERVICES:
         prefix = f"rust_{service}" if arm == "rust" and service in ("history", "worker") else arm
         digest = manifest.get(prefix + "_binary_sha256", "").split()
-        if not digest or actual.get(service) != digest[0]:
+        if not digest or not re.fullmatch(r"[a-f0-9]{64}", digest[0]) or actual.get(service) != digest[0]:
             return False
     return True
+
+
+def verified_outage(fault):
+    blocked = fault.get("blocked_unix_seconds")
+    restored = fault.get("restored_unix_seconds")
+    return (fault.get("kind") == "mysql TCP INPUT DROP"
+            and all(isinstance(t, (int, float)) and math.isfinite(t) and t > 0
+                    for t in (blocked, restored))
+            and restored - blocked >= 3)
 
 
 def median(values):
@@ -37,7 +49,7 @@ def arm_runs(stage, arm):
     return {k: v for k, v in stage["runs"].items() if k.endswith("-" + arm)}
 
 
-def aggregate(stage, arm):
+def aggregate(stage, arm, service=None):
     manifest = stage.get("manifest", {})
     count = manifest.get("repetitions", 3)
     offset = manifest.get("repetition_offset", 0)
@@ -47,7 +59,7 @@ def aggregate(stage, arm):
     runs = list(records.values())
     complete = (
         count > 0 and arrivals > 0 and records.keys() == expected
-        and all(verified_deployment(manifest, key, arm) for key in expected)
+        and all(verified_deployment(manifest, key, arm, service) for key in expected)
         and stage.get("exit_code") == 0 and not stage.get("failures")
         and all(r["measured"] == r["correct"] == arrivals and not r["errors"]
                 and r.get("generator_valid") is True for r in runs)
@@ -123,14 +135,14 @@ def build(paths, statuses):
             ])
             details = []
             for arm in ("go", "rust"):
-                result = aggregate(stage, arm)
+                result = aggregate(stage, arm, suite["service"])
                 status = "target met" if result["target_met"] else "target missed"
                 if stage["mode"] in ("fixed", "capacity") and result["target_met"]:
                     passing[arm].append(stage["rate"])
                 if stage["mode"] == "recovery":
                     runs = arm_runs(stage, arm).values()
                     times = [r["recovery"]["seconds_after_restore"] for r in runs
-                             if r.get("recovery", {}).get("recovered")]
+                             if r.get("recovery", {}).get("recovered") and verified_outage(r.get("fault", {}))]
                     status = "recovered" if len(times) == result["expected"] else "recovery missed"
                     details.append(f"- {arm} recovered in {len(times)}/{result['expected']} runs. "
                                    f"Median seconds among recoveries {fmt(median(times))}.")
