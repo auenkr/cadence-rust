@@ -10,6 +10,10 @@ on:
         description: Recover existing v0.5.0 SQLite state in the candidate
         type: boolean
         default: false
+      sqlite_v051_upgrade:
+        description: Recover existing v0.5.1 SQLite state in the candidate
+        type: boolean
+        default: false
       samples_ref:
         description: cadence-samples commit
         default: cc365fe999740e61b1bca45816fedd5b6adaa876
@@ -30,7 +34,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_v051_upgrade }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -44,8 +48,8 @@ jobs:
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
       WORK: /tmp/cadence-sqlite
       CONFIG_ZONE: ${{ inputs.dynamodb_workflow_store && 'native_dynamodb' || 'sqlite' }}
-      SQLITE_V050_UPGRADE: ${{ inputs.sqlite_v050_upgrade }}
-      BASELINE_IMAGE: auenkr/server@sha256:468bec75e8f77da46b9ac565a495b2b6d32f08e8949a647ac6a5136a6f60d4c8
+      SQLITE_UPGRADE_VERSION: ${{ inputs.sqlite_v051_upgrade && 'v0.5.1' || inputs.sqlite_v050_upgrade && 'v0.5.0' || '' }}
+      BASELINE_IMAGE: ${{ inputs.sqlite_v051_upgrade && 'auenkr/server@sha256:799c018c584110f3cd041e3d8139271eaa132b3e71fa981e508583ea638c960d' || 'auenkr/server@sha256:468bec75e8f77da46b9ac565a495b2b6d32f08e8949a647ac6a5136a6f60d4c8' }}
       DYNAMODB_WORKFLOW_STORE: ${{ inputs.dynamodb_workflow_store }}
     steps:
       - uses: actions/checkout@v5
@@ -234,7 +238,7 @@ jobs:
           cat out/dynamodb-ready.log
           exit 1
       - name: Start the four Rust services
-        if: ${{ !inputs.sqlite_v050_upgrade }}
+        if: ${{ !inputs.sqlite_v050_upgrade && !inputs.sqlite_v051_upgrade }}
         env:
           RUST_BACKTRACE: 1
           RUST_LOG: info
@@ -253,10 +257,11 @@ jobs:
           sleep 5
           pgrep -af "cadence-(server|history|worker)" | tee out-ps.txt
           test "$(pgrep -fc "$T/cadence-")" = 4
-      - name: Start the published v0.5.0 Rust services against the Go SQLite schema
-        if: inputs.sqlite_v050_upgrade
+      - name: Start the published Rust baseline services against the Go SQLite schema
+        if: inputs.sqlite_v050_upgrade || inputs.sqlite_v051_upgrade
         run: |
           set -euo pipefail
+          test "${{ inputs.sqlite_v050_upgrade && inputs.sqlite_v051_upgrade }}" = false
           test "${{ inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store }}" = false
           printf '%s\n' "$BASELINE_IMAGE" > out/baseline-image.txt
           docker pull "$BASELINE_IMAGE"
@@ -320,7 +325,7 @@ jobs:
           cli=$GITHUB_WORKSPACE/out/cadence-cli
           tail -40 out/worker.log
           grep -qi panic out/worker.log && { echo "worker panicked"; exit 1; } || true
-          if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
+          if [[ -n "$SQLITE_UPGRADE_VERSION" ]]; then
             docker top cadence-sqlite-baseline -eo pid,args |
               awk '$2 == "/usr/local/bin/cadence-worker" {running=1} END {exit !running}' || exit 1
           else
@@ -376,7 +381,7 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Stop the SDK worker and enqueue a signal for recovery
-        if: inputs.sqlite_v050_upgrade || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
+        if: inputs.sqlite_v050_upgrade || inputs.sqlite_v051_upgrade || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
         run: |
           set -euo pipefail
           cli="$GITHUB_WORKSPACE/out/cadence-cli"
@@ -426,7 +431,7 @@ jobs:
           set -o pipefail
           trap 'echo $? > "$GITHUB_WORKSPACE/out/restart.exit"' EXIT
           T=$CARGO_TARGET_DIR/debug
-          if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
+          if [[ -n "$SQLITE_UPGRADE_VERSION" ]]; then
             docker stop --time 30 cadence-sqlite-baseline || exit 1
             stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee out/sqlite-before-upgrade.txt
           else
@@ -500,11 +505,11 @@ jobs:
             cmp "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" \
               "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
           fi
-          if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
+          if [[ -n "$SQLITE_UPGRADE_VERSION" ]]; then
             stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt"
             cmp "$GITHUB_WORKSPACE/out/sqlite-before-upgrade.txt" "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt" || exit 1
           fi
-          if [[ "$SQLITE_V050_UPGRADE" == true || "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+          if [[ -n "$SQLITE_UPGRADE_VERSION" || "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
             test -s "$GITHUB_WORKSPACE/out/recovery-run-id.txt" || exit 1
             nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
             (
@@ -517,8 +522,8 @@ jobs:
                 "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$GITHUB_WORKSPACE/out/recovery-history-after.txt" 2>&1
                 after=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-after.txt" || true)
                 if [[ "$after" -gt "$before" ]]; then
-                  if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
-                    printf 'Workflow %s run %s progressed after the v0.5.0 SQLite database was reopened by patched services\n' "$id" "$run_id"
+                  if [[ -n "$SQLITE_UPGRADE_VERSION" ]]; then
+                    printf 'Workflow %s run %s progressed after the %s SQLite database was reopened by patched services\n' "$id" "$run_id" "$SQLITE_UPGRADE_VERSION"
                   else
                     printf 'Workflow %s run %s progressed after SDK worker, database, and service restart\n' "$id" "$run_id"
                   fi
@@ -561,8 +566,8 @@ jobs:
           pkill -f /tmp/cs/bin || true
           pkill -f "$CARGO_TARGET_DIR/debug/cadence-" || true
           tail -50 out/*.log || true
-      - name: Remove the v0.5.0 container
-        if: always() && inputs.sqlite_v050_upgrade
+      - name: Remove the published baseline container
+        if: always() && (inputs.sqlite_v050_upgrade || inputs.sqlite_v051_upgrade)
         run: docker rm -f cadence-sqlite-baseline || true
       - name: Remove the MongoDB container
         if: always() && (inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store)
