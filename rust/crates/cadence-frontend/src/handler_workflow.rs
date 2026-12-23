@@ -2875,9 +2875,9 @@ fn memo_json_payload_size(memo: Option<&Value>) -> Result<usize, CadenceError> {
         return Ok(0);
     };
     let bytes = fields.iter().try_fold(0usize, |sum, (key, value)| {
-        let encoded = value.as_str().ok_or_else(|| {
-            CadenceError::BadRequest(BadRequestError::new("invalid memo field"))
-        })?;
+        let encoded = value
+            .as_str()
+            .ok_or_else(|| CadenceError::BadRequest(BadRequestError::new("invalid memo field")))?;
         let size = decoded_base64_size(encoded).ok_or_else(|| {
             CadenceError::BadRequest(BadRequestError::new("invalid base64 memo field"))
         })?;
@@ -2891,11 +2891,7 @@ fn decoded_base64_size(encoded: &str) -> Option<usize> {
     if bytes.len() % 4 != 0 {
         return None;
     }
-    let padding = bytes
-        .iter()
-        .rev()
-        .take_while(|&&byte| byte == b'=')
-        .count();
+    let padding = bytes.iter().rev().take_while(|&&byte| byte == b'=').count();
     if padding > 2
         || bytes[..bytes.len().saturating_sub(padding)]
             .iter()
