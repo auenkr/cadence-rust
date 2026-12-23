@@ -176,13 +176,6 @@ struct MySqlTx<'a, Q: Queryable> {
     discard: &'a std::sync::atomic::AtomicBool,
 }
 impl<Q: Queryable> MySqlTx<'_, Q> {
-    fn fail(&self, error: mysql::Error) -> PersistenceError {
-        if error.is_connectivity_error() {
-            self.discard
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        mysql_error(error)
-    }
     fn execute_params(
         &mut self,
         sql: &str,
@@ -222,53 +215,72 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
         columns: &[Column],
     ) -> Result<Vec<Vec<Value>>, PersistenceError> {
         sql_stats::count(&sql_stats::QUERIES);
-        let rows: Vec<mysql::Row> = self
-            .tx
-            .exec(sql, mysql_params(params.iter().cloned()))
-            .map_err(|e| self.fail(e))?;
-        rows.into_iter()
-            .map(|mut row| {
-                // The projection visits each column once, in positional order.
-                columns
-                    .iter()
-                    .enumerate()
-                    .map(|(i, col)| {
-                        let bad = || {
-                            PersistenceError::InternalDataInconsistency(format!(
-                                "invalid SQL column {i}"
-                            ))
-                        };
-                        match col {
-                            Column::I32 => row
-                                .take_opt::<i32, _>(i)
-                                .ok_or_else(bad)?
-                                .map(Value::I32)
-                                .map_err(internal),
-                            Column::I64 => row
-                                .take_opt::<i64, _>(i)
-                                .ok_or_else(bad)?
-                                .map(Value::I64)
-                                .map_err(internal),
-                            Column::Bytes => row
-                                .take_opt::<Option<Vec<u8>>, _>(i)
-                                .ok_or_else(bad)?
-                                .map(|value| Value::Bytes(value.unwrap_or_default()))
-                                .map_err(internal),
-                            Column::Text => row
-                                .take_opt::<String, _>(i)
-                                .ok_or_else(bad)?
-                                .map(Value::Text)
-                                .map_err(internal),
-                            Column::Timestamp => row
-                                .take_opt::<chrono::NaiveDateTime, _>(i)
-                                .ok_or_else(bad)?
-                                .map(Value::Timestamp)
-                                .map_err(internal),
-                        }
-                    })
-                    .collect()
-            })
-            .collect()
+        // Workflow transaction reads are usually zero or one row. Decode each
+        // row as it arrives instead of first materializing a Vec<Row> and then
+        // allocating a second Vec for the persistence representation.
+        let discard = self.discard;
+        let mut result = match self.tx.exec_iter(sql, mysql_params(params.iter().cloned())) {
+            Ok(result) => result,
+            Err(error) => {
+                if error.is_connectivity_error() {
+                    discard.store(true, std::sync::atomic::Ordering::Release);
+                }
+                return Err(mysql_error(error));
+            }
+        };
+        let mut rows = Vec::new();
+        for row in &mut result {
+            let mut row = match row {
+                Ok(row) => row,
+                Err(error) => {
+                    if error.is_connectivity_error() {
+                        discard.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    return Err(mysql_error(error));
+                }
+            };
+            // The projection visits each column once, in positional order.
+            let values = columns
+                .iter()
+                .enumerate()
+                .map(|(i, col)| {
+                    let bad = || {
+                        PersistenceError::InternalDataInconsistency(format!(
+                            "invalid SQL column {i}"
+                        ))
+                    };
+                    match col {
+                        Column::I32 => row
+                            .take_opt::<i32, _>(i)
+                            .ok_or_else(bad)?
+                            .map(Value::I32)
+                            .map_err(internal),
+                        Column::I64 => row
+                            .take_opt::<i64, _>(i)
+                            .ok_or_else(bad)?
+                            .map(Value::I64)
+                            .map_err(internal),
+                        Column::Bytes => row
+                            .take_opt::<Option<Vec<u8>>, _>(i)
+                            .ok_or_else(bad)?
+                            .map(|value| Value::Bytes(value.unwrap_or_default()))
+                            .map_err(internal),
+                        Column::Text => row
+                            .take_opt::<String, _>(i)
+                            .ok_or_else(bad)?
+                            .map(Value::Text)
+                            .map_err(internal),
+                        Column::Timestamp => row
+                            .take_opt::<chrono::NaiveDateTime, _>(i)
+                            .ok_or_else(bad)?
+                            .map(Value::Timestamp)
+                            .map_err(internal),
+                    }
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.push(values);
+        }
+        Ok(rows)
     }
 }
 macro_rules! postgres_sql_tx {
