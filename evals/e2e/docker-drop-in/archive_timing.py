@@ -18,7 +18,7 @@ def timings(root):
             yield history.name, "", "", "", "unreadable"
             continue
         prefix = history.stem.split("_")[0]
-        matches = [p for p in (root / "visibility").glob(f"{closed}_*.visibility")
+        matches = [p for p in (root / "visibility").glob(f"*/{closed}_*.visibility")
                    if prefix.endswith(p.stem.split("_")[1])]
         if len(matches) != 1:
             yield history.name, closed, elapsed, "", "ambiguous" if matches else "missing"
