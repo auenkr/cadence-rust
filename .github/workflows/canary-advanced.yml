@@ -6,6 +6,10 @@ on:
     paths: [.github/workflows/canary-advanced.yml, 'rust/**']
   workflow_dispatch:
     inputs:
+      immediate_deletion:
+        description: Diagnostic only. Disable deletion jitter on the zero-day archival domain
+        type: boolean
+        default: false
       minutes:
         description: Canary run time in minutes
         default: "12"
@@ -52,6 +56,7 @@ jobs:
     timeout-minutes: 85
     env:
       CANARY_DATABASE: ${{ inputs.database || 'mysql' }}
+      DELETION_JITTER: ${{ inputs.immediate_deletion && '1' || '2' }}
     strategy:
       fail-fast: false
       matrix:
@@ -162,7 +167,8 @@ jobs:
           # engines disable jitter, so history deletion races the close transfer
           # that writes visibility. Range 2 spreads deletion across 0..119s,
           # within the upstream 180s activity deadline (the default spans 60m).
-          { cat go/config/dynamicconfig/development_es.yaml; echo; printf 'system.workflowDeletionJitterRange:\n  - value: 2\n'; } > "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml"
+          { cat go/config/dynamicconfig/development_es.yaml; echo; printf 'system.workflowDeletionJitterRange:\n  - value: %s\n' "$DELETION_JITTER"; } > "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml"
+          echo "Deletion jitter range (minutes): $DELETION_JITTER" >> out/summary.txt
           mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
           chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 \
@@ -212,6 +218,7 @@ jobs:
           # Record file times to correlate visibility writes with deletion and
           # canary timeouts. Keep the archive payloads out of the artifact.
           find out/archival -type f -printf "%P %s %T@\n" | sort > out/archive-index.txt
+          python3 evals/e2e/docker-drop-in/archive_timing.py out/archival > out/archive-timing.csv
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Require all enabled canary cases to pass
         run: |
@@ -225,6 +232,7 @@ jobs:
           path: |
             out/canary.log
             out/archive-index.txt
+            out/archive-timing.csv
             out/dynamicconfig-canary.yaml
             out/canary-errors.txt
             out/summary.txt
