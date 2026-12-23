@@ -521,27 +521,85 @@ impl SqlVisibilityWriter {
 
     /// Go `RecordWorkflowExecutionStarted` (`InsertIntoVisibility`: keep an existing row).
     pub fn record_started(&self, row: &VisibilityWriteRow) -> Result<(), PersistenceError> {
+        self.record_started_params(
+            row.domain_id.clone(),
+            row.workflow_id.clone(),
+            row.run_id.clone(),
+            row.start_time,
+            row.execution_time,
+            row.workflow_type_name.clone(),
+            row.memo.clone(),
+            row.encoding.clone(),
+            row.is_cron,
+            row.num_clusters,
+            row.update_time,
+            row.shard_id,
+            row.execution_status,
+            row.cron_schedule.clone(),
+            row.scheduled_execution_time,
+        )
+    }
+
+    fn record_started_owned(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        self.record_started_params(
+            row.domain_id,
+            row.workflow_id,
+            row.run_id,
+            row.start_time,
+            row.execution_time,
+            row.workflow_type_name,
+            row.memo,
+            row.encoding,
+            row.is_cron,
+            row.num_clusters,
+            row.update_time,
+            row.shard_id,
+            row.execution_status,
+            row.cron_schedule,
+            row.scheduled_execution_time,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_started_params(
+        &self,
+        domain_id: String,
+        workflow_id: String,
+        run_id: String,
+        start_time: i64,
+        execution_time: i64,
+        workflow_type_name: String,
+        memo: Vec<u8>,
+        encoding: String,
+        is_cron: bool,
+        num_clusters: i16,
+        update_time: i64,
+        shard_id: i64,
+        execution_status: i32,
+        cron_schedule: String,
+        scheduled_execution_time: i64,
+    ) -> Result<(), PersistenceError> {
         let d = self.backend.dialect();
         let params = vec![
-            Value::Text(row.domain_id.clone()),
-            Value::Text(row.workflow_id.clone()),
-            Value::Text(row.run_id.clone()),
-            time_value(d, row.start_time)?,
-            time_value(d, row.execution_time)?,
-            Value::Text(row.workflow_type_name.clone()),
-            Value::Bytes(row.memo.clone()),
-            Value::Text(row.encoding.clone()),
-            bool_value(d, row.is_cron),
-            Value::I32(row.num_clusters as i32),
-            time_value(d, row.update_time)?,
-            Value::I64(row.shard_id),
-            Value::I32(row.execution_status),
-            Value::Text(row.cron_schedule.clone()),
-            time_value(d, row.scheduled_execution_time)?,
+            Value::Text(domain_id),
+            Value::Text(workflow_id),
+            Value::Text(run_id),
+            time_value(d, start_time)?,
+            time_value(d, execution_time)?,
+            Value::Text(workflow_type_name),
+            Value::Bytes(memo),
+            Value::Text(encoding),
+            bool_value(d, is_cron),
+            Value::I32(num_clusters as i32),
+            time_value(d, update_time)?,
+            Value::I64(shard_id),
+            Value::I32(execution_status),
+            Value::Text(cron_schedule),
+            time_value(d, scheduled_execution_time)?,
         ];
         let sql = started_sql(d);
         self.backend
-            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))
+            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute_owned(&sql, params))
             .map(|_| ())
     }
 
@@ -553,31 +611,62 @@ impl SqlVisibilityWriter {
                 "missing one of {closeStatus, closeTime, historyLength} params".into(),
             )
         })?;
+        self.record_closed_values(
+            row.domain_id.clone(), row.workflow_id.clone(), row.run_id.clone(),
+            row.start_time, row.execution_time, row.workflow_type_name.clone(), close_time,
+            close_status, history_length, row.memo.clone(), row.encoding.clone(), row.is_cron,
+            row.num_clusters, row.update_time, row.shard_id, row.execution_status,
+            row.cron_schedule.clone(), row.scheduled_execution_time,
+        )
+    }
+
+    fn record_closed_owned(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        let (close_time, close_status, history_length) = row.closed.ok_or_else(|| {
+            PersistenceError::InvalidPersistenceRequest(
+                "missing one of {closeStatus, closeTime, historyLength} params".into(),
+            )
+        })?;
+        self.record_closed_values(
+            row.domain_id, row.workflow_id, row.run_id, row.start_time, row.execution_time,
+            row.workflow_type_name, close_time, close_status, history_length, row.memo,
+            row.encoding, row.is_cron, row.num_clusters, row.update_time, row.shard_id,
+            row.execution_status, row.cron_schedule, row.scheduled_execution_time,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_closed_values(
+        &self, domain_id: String, workflow_id: String, run_id: String, start_time: i64,
+        execution_time: i64, workflow_type_name: String, close_time: i64, close_status: i32,
+        history_length: i64, memo: Vec<u8>, encoding: String, is_cron: bool, num_clusters: i16,
+        update_time: i64, shard_id: i64, execution_status: i32, cron_schedule: String,
+        scheduled_execution_time: i64,
+    ) -> Result<(), PersistenceError> {
         let d = self.backend.dialect();
         let params = vec![
-            Value::Text(row.domain_id.clone()),
-            Value::Text(row.workflow_id.clone()),
-            Value::Text(row.run_id.clone()),
-            time_value(d, row.start_time)?,
-            time_value(d, row.execution_time)?,
-            Value::Text(row.workflow_type_name.clone()),
+            Value::Text(domain_id),
+            Value::Text(workflow_id),
+            Value::Text(run_id),
+            time_value(d, start_time)?,
+            time_value(d, execution_time)?,
+            Value::Text(workflow_type_name),
             time_value(d, close_time)?,
             Value::I32(close_status),
             Value::I64(history_length),
-            Value::Bytes(row.memo.clone()),
-            Value::Text(row.encoding.clone()),
-            bool_value(d, row.is_cron),
-            Value::I32(row.num_clusters as i32),
-            time_value(d, row.update_time)?,
-            Value::I64(row.shard_id),
-            Value::I32(row.execution_status),
-            Value::Text(row.cron_schedule.clone()),
-            time_value(d, row.scheduled_execution_time)?,
+            Value::Bytes(memo),
+            Value::Text(encoding),
+            bool_value(d, is_cron),
+            Value::I32(num_clusters as i32),
+            time_value(d, update_time)?,
+            Value::I64(shard_id),
+            Value::I32(execution_status),
+            Value::Text(cron_schedule),
+            time_value(d, scheduled_execution_time)?,
         ];
         let sql = closed_sql(d);
         let affected = self
             .backend
-            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))?;
+            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute_owned(&sql, params))?;
         if affected > 2 {
             // either adds a new row or deletes the old row and adds a new row
             return Err(PersistenceError::Internal(format!(
@@ -609,7 +698,7 @@ impl SqlVisibilityWriter {
         row: VisibilityWriteRow,
     ) -> Result<(), PersistenceError> {
         let w = self.clone();
-        tokio::task::spawn_blocking(move || w.record_started(&row))
+        tokio::task::spawn_blocking(move || w.record_started_owned(row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
@@ -619,7 +708,7 @@ impl SqlVisibilityWriter {
         row: VisibilityWriteRow,
     ) -> Result<(), PersistenceError> {
         let w = self.clone();
-        tokio::task::spawn_blocking(move || w.record_closed(&row))
+        tokio::task::spawn_blocking(move || w.record_closed_owned(row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
