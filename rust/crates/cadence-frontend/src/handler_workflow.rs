@@ -2832,16 +2832,14 @@ fn workflow_payload_sizes(
             vec![request.input.len()]
         }
         WorkflowOperation::StartWorkflowExecution => {
-            let request: cadence_api::types::StartWorkflowExecutionRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
-            vec![request.input.len() + memo_payload_size(request.memo.as_ref())]
+            vec![base64_json_field_size(request, "input")?
+                + memo_json_payload_size(request.get("memo"))?]
         }
         WorkflowOperation::SignalWithStartWorkflowExecution => {
-            let request: cadence_api::service_types::SignalWithStartWorkflowExecutionRequest =
-                serde_json::from_value(request.clone()).map_err(invalid)?;
             vec![
-                request.signal_input.len(),
-                request.input.len() + memo_payload_size(request.memo.as_ref()),
+                base64_json_field_size(request, "signalInput")?,
+                base64_json_field_size(request, "input")?
+                    + memo_json_payload_size(request.get("memo"))?,
             ]
         }
         _ => return Ok(Vec::new()),
@@ -2849,15 +2847,41 @@ fn workflow_payload_sizes(
     Ok(sizes)
 }
 
-fn memo_payload_size(memo: Option<&cadence_api::types::Memo>) -> usize {
-    memo.and_then(|memo| memo.fields.as_ref())
-        .map_or(0, |fields| {
-            fields
-                .iter()
-                .map(|(key, value)| key.len() + value.len())
-                .sum::<usize>()
-                + 48
-        })
+/// Count bytes represented by an already validated Go-compatible JSON []byte
+/// base64 string without allocating a decoded Vec. Start validation runs before
+/// this check, so the string has already passed the API's STANDARD decoder.
+fn base64_json_field_size(request: &Value, field: &str) -> Result<usize, CadenceError> {
+    let Some(value) = request.get(field) else {
+        return Ok(0);
+    };
+    if value.is_null() {
+        return Ok(0);
+    }
+    let encoded = value.as_str().ok_or_else(|| {
+        CadenceError::BadRequest(BadRequestError::new(format!("invalid type for {field}")))
+    })?;
+    let padding = encoded.as_bytes().iter().rev().take_while(|&&b| b == b'=').count();
+    Ok(encoded.len() / 4 * 3 - padding)
+}
+
+fn memo_json_payload_size(memo: Option<&Value>) -> Result<usize, CadenceError> {
+    let Some(fields) = memo.and_then(|memo| memo.get("fields")) else {
+        return Ok(0);
+    };
+    let Some(fields) = fields.as_object() else {
+        return Ok(0);
+    };
+    if fields.is_empty() {
+        return Ok(0);
+    }
+    let bytes = fields.iter().try_fold(0usize, |sum, (key, value)| {
+        let encoded = value.as_str().ok_or_else(|| {
+            CadenceError::BadRequest(BadRequestError::new("invalid memo field"))
+        })?;
+        let padding = encoded.as_bytes().iter().rev().take_while(|&&b| b == b'=').count();
+        Ok::<_, CadenceError>(sum + key.len() + encoded.len() / 4 * 3 - padding)
+    })?;
+    Ok(bytes + 48)
 }
 
 fn activity_blob_payload_field(operation: WorkflowOperation) -> Option<&'static str> {
@@ -5020,6 +5044,21 @@ mod tests {
         assert_eq!(
             workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request).unwrap(),
             vec![55]
+        );
+    }
+
+    #[test]
+    fn signal_with_start_blob_sizes_count_decoded_bytes_without_materializing_them() {
+        let request = serde_json::json!({
+            "input": "AQIDBA==",
+            "signalInput": "BQY=",
+            "memo": {"fields": {"a": "Bw==", "longer": "CAk="}}
+        });
+
+        assert_eq!(
+            workflow_payload_sizes(WorkflowOperation::SignalWithStartWorkflowExecution, &request)
+                .unwrap(),
+            vec![2, 4 + (1 + 1 + 6 + 2) + 48]
         );
     }
 
