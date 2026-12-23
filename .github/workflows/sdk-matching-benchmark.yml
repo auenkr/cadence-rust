@@ -21,6 +21,9 @@ on:
       visibility_idle:
         description: History MySQL visibility store maxIdleConns in both arms (blank preserves defaults)
         default: ''
+      matching_idle:
+        description: Matching MySQL default store maxIdleConns in both arms (blank preserves defaults)
+        default: ''
       mysql_args:
         description: Extra MySQL arguments for both arms
         default: ''
@@ -117,6 +120,7 @@ jobs:
           SINGLE_THREAD: ${{ inputs.single_thread }}
           HISTORY_MYSQL_IDLE: ${{ inputs.history_idle }}
           HISTORY_VISIBILITY_IDLE: ${{ inputs.visibility_idle }}
+          MATCHING_MYSQL_IDLE: ${{ inputs.matching_idle }}
           MYSQL_ARGS: ${{ inputs.mysql_args }}
           BENCHMARK_SOURCE_DIR: ${{ github.workspace }}/benchmark-source
           RUST_BIN_CACHE: ${{ github.workspace }}/.rust-bin

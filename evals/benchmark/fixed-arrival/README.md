@@ -206,7 +206,9 @@ run (fixed at 5 starts/s). The suite always uses 10 seconds of warmup and
 30 seconds of measurement. The MySQL flags trade crash durability for speed
 and belong only in this benchmark. Optional `history_idle` and `visibility_idle`
 set the two History MySQL idle pool limits identically in both arms.
-Leave them blank for the original configuration.
+Use `matching_idle` to set only the Matching default store's idle limit.
+Leave all three blank for the original configuration. The harness checks
+the rendered settings and records a configuration hash for each tuned service.
 
 The SDK workflow requires every Go and Rust repetition to meet its target.
 Download `sdk-all-benchmark-capacity` and inspect `suite-summary.json`

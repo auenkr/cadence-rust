@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 from datetime import datetime, timezone, timedelta
 from report import summarize, percentiles, persistence_summary, backlog_series
-from run import check_generator, deployments, history_template, worker_ready
+from run import check_generator, deployments, mysql_template, verify_mysql_config, worker_ready
 
 
 class PipelineTests(unittest.TestCase):
@@ -35,23 +35,35 @@ class PipelineTests(unittest.TestCase):
             check_generator(1, '00-go', end, collector)
         collector.wait.assert_not_called()
 
-    def test_history_template_changes_only_selected_stores(self):
+    def test_mysql_template_changes_only_selected_stores(self):
         sql = '                pluginName: "mysql"\n'
         template = ('        default:\n' + sql + '        visibility:\n' + sql
                     + '        {{- else if eq $db "postgres" }}\n                maxIdleConns: 20\n')
-        self.assertEqual(history_template(template, '', ''), template)
-        tuned = history_template(template, '20', '8')
+        self.assertEqual(mysql_template(template, '', ''), template)
+        tuned = mysql_template(template, '20', '8')
         self.assertEqual(tuned, template.replace(sql, sql + '                maxIdleConns: 20\n', 1)
                          .replace('visibility:\n' + sql, 'visibility:\n' + sql + '                maxIdleConns: 8\n'))
-        self.assertEqual(history_template(template, '12', ''),
+        self.assertEqual(mysql_template(template, '12', ''),
                          template.replace(sql, sql + '                maxIdleConns: 12\n', 1))
         for value in ('0', '-1', '1000', '2\n  maxConns: 90'):
             with self.assertRaises(ValueError):
-                history_template(template, value, '')
+                mysql_template(template, value, '')
         with self.assertRaises(ValueError):
-            history_template(template.replace(sql, ''), '20', '')
+            mysql_template(template.replace(sql, ''), '20', '')
         with self.assertRaises(ValueError):
-            history_template(tuned, '20', '8')
+            mysql_template(tuned, '20', '8')
+
+    def test_matching_and_history_require_their_own_rendered_limits(self):
+        sql = '                pluginName: "mysql"\n'
+        base = '        default:\n' + sql + '        visibility:\n' + sql
+        matching = mysql_template(base, '12', None)
+        history = mysql_template(base, '20', '8')
+        self.assertNotEqual(verify_mysql_config(matching, ('12', None)),
+                            verify_mysql_config(history, ('20', '8')))
+        for rendered, limits in [(matching, ('12', '8')), (history, ('2', None)),
+                                 (base, ('12', None)), (sql, ('12', None))]:
+            with self.assertRaises(RuntimeError):
+                verify_mysql_config(rendered, limits)
 
     def test_matching_only(self):
         go,rust=deployments('go'),deployments('rust')
