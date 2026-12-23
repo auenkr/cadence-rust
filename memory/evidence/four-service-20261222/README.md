@@ -273,3 +273,32 @@ required case rows with 3,513 completions and zero failures. The counts
 were 1,172 for MySQL, 1,171 for PostgreSQL and 1,170 for Cassandra.
 All nine [Rust build manifests](current-canary-hashes.csv) agree across
 the three E2E and six Rust canary jobs.
+
+## Matching handoff and database writes
+
+All [four trials](matching-results.csv) used 16 SDK pollers, four History
+shards and the 20 / 8 History pool settings. The Go and Rust services used
+the same settings within each pair. A blank task insert counter means MySQL
+did not report that counter. The per-run CPU model matters when comparing
+between rows.
+
+| Change from the 10 ms local wait and default Matching pool | CPU | Starts/s | Rust correct | Rust p99 | Go correct | Go p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [50 ms local wait](https://github.com/auenkr/cadence-rust/actions/runs/51239382107) | EPYC 7763 | 50 | 4,500/4,500 | 142–152 ms | 4,500/4,500 | 38.9–39.7 s |
+| [50 ms local wait](https://github.com/auenkr/cadence-rust/actions/runs/51239371784) | EPYC 7763 | 100 | 9,000/9,000 | 46.6–52.7 s | 2,138/9,000 | 61.5–111.7 s |
+| [150 ms local wait](https://github.com/auenkr/cadence-rust/actions/runs/51239377033) | Xeon 6975P-C | 100 | 9,000/9,000 | 119–131 ms | 9,000/9,000 | 27.8–28.3 s |
+| [16 idle Matching connections](https://github.com/auenkr/cadence-rust/actions/runs/51239857435) | EPYC 9V74 | 100 | 9,000/9,000 | 18.0–23.5 s | 4,337/9,000 | 60.7–63.3 s |
+
+The two 100/s trials on EPYC recorded 4,000–4,678 Rust task inserts per
+3,000 workflows. Peak sampled decision backlog ranged from 1,290 to 2,823.
+No paired trial passed. The Xeon trial had similar Rust latency to the
+10 ms wait on the same CPU model. These results do not justify changing
+the Matching defaults. The first three runs record the requested dynamic
+configuration. The [subsequent harness](https://github.com/auenkr/cadence-rust/actions/runs/51239787748)
+also compares the actual file inside each container with the requested file.
+
+[Evidence validation tests](https://github.com/auenkr/cadence-rust/actions/runs/51242468885)
+cover mismatched service names, absent or incorrect Worker hashes, and missing
+or short interruption timestamps. Both the suite and the comparison report
+now check all four process hashes and require a three-second MySQL outage
+before accepting recovery.
