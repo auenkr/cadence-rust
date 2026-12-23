@@ -332,3 +332,23 @@ from each published index. The moving tags were left unchanged.
 | `auenkr/cadence-rust-history:v0.6.0` | `sha256:8d6e6effe817b5c51fca5d1d8046213c171d8dbb8ffd6bd47d840d021998aa0f` | `sha256:d2f5f168d6d6c8c1e89c9e25831932f2f01c570c81573de20ad7c61a3acb29d5` |
 | `auenkr/cadence-rust-worker:v0.6.0` | `sha256:32b8e32502520ea02f224da4b309ce1259d1402c1c6496add1473b18ed30ec5e` | `sha256:719a3f41dc83294ea1bfce36c6011849f943ca652bac11937ca1f58044a6c4ac` |
 | `auenkr/server:v0.6.0-auto-setup` | `sha256:9bfd828aba1ee3b6bb08004ce070aa5252d6abc5c987c9e5e5e6e315ad1ce804` | `sha256:3b0fe843525085b2c65b5bf7146e27ab48c195c7a57dd954ab6dba112060868c` |
+
+## Publication verification
+
+The [published quickstart](https://github.com/auenkr/cadence-rust/actions/runs/51441940985)
+passed at `76e7767213819514ae22a978fc3ed3d4ffd35bcf` using the pinned
+all-in-one digest. The demo domain survived restart. Both SDK workflows
+completed and event 11 in the original history was WorkflowExecutionCompleted.
+
+GitHub published [v0.6.0](https://github.com/auenkr/cadence-rust/releases/tag/v0.6.0)
+at 2026-12-23 21:29:10 UTC. The latest-release API returned v0.6.0 with
+draft and prerelease both false. Remote annotated tag object
+`76205e649c8419d4ad9ede8dddff88e13b4fbc21` peels to the tested source
+`1378cc6580fe816f8474536e2b6433761e2c51db`. That source predates the image
+digest. Use the release asset or the current master Compose file, since
+the example at the source tag still selects v0.5.1.
+
+The two assets were downloaded from GitHub after publication. The checksum
+verified and the downloaded Compose file matched the tested quickstart
+byte for byte. Its SHA-256 is
+`934a51ea251e2a4e963b19ac168121003cbdf1469347dcb0c68fe4ca24643c17`.

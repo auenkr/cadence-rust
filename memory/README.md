@@ -4,6 +4,8 @@
 
 ## Current and reference notes
 
+[Stable v0.6.0 release](evidence/stable-20261223/README.md) records source revisions, registry digests, upgrade and recovery results, capacity limits and zero-day archival risks.
+
 The [evaluation directory map](../evals/README.md) lists current locations for benchmark, compatibility, and mixed-service harnesses. Use the recorded revision for paths in archived runs.
 
 | File | Summary |
