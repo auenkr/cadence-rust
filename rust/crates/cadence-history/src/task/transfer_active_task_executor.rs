@@ -307,6 +307,9 @@ pub trait ActiveMutableState: DecisionState {
     fn is_workflow_execution_running(&self) -> bool;
     fn domain_name(&self) -> String;
     fn execution_info(&self) -> ActiveExecutionInfo;
+    fn matching_partition_config(&self) -> BytesMap {
+        self.execution_info().partition_config
+    }
     fn next_event_id(&self) -> i64;
     fn activity_info(&self, schedule_id: i64) -> Option<ActiveActivityInfo>;
     fn decision_info(&self, schedule_id: i64) -> Option<ActiveDecisionInfo>;
@@ -770,7 +773,7 @@ impl TransferActiveTaskExecutor {
         let info = PushMatchingInfo {
             task_list: task_list.clone(),
             schedule_to_start_timeout: timeout,
-            partition_config: ms.execution_info().partition_config,
+            partition_config: ms.matching_partition_config(),
         };
         let result = self.base.push_activity(task, &info).await;
         if result.is_ok() {
@@ -859,7 +862,7 @@ impl TransferActiveTaskExecutor {
             name: task.task_list.clone(),
             kind: execution_info.task_list_kind,
         };
-        if ms.execution_info().task_list != task.task_list {
+        if execution_info.task_list != task.task_list {
             // this decision is an sticky decision, there shall already be an timer set
             task_list.kind = TaskListKind::Sticky;
             decision_timeout = execution_info.sticky_schedule_to_start_timeout;
@@ -874,22 +877,23 @@ impl TransferActiveTaskExecutor {
         let info = PushMatchingInfo {
             task_list: task_list.clone(),
             schedule_to_start_timeout: decision_timeout,
-            partition_config: ms.execution_info().partition_config,
+            partition_config: ms.matching_partition_config(),
         };
         tracing::debug!("decision: pushing to matching");
         let mut result = self.base.push_decision(task, &info).await;
         tracing::debug!(result=?result,"decision: push result");
         if matches!(result, Err(TaskError::StickyWorkerUnavailable(_))) {
             // sticky worker is unavailable, switch to non-sticky task list
+            let fallback = ms.execution_info();
             task_list = TaskList {
-                name: ms.execution_info().task_list,
+                name: fallback.task_list,
                 kind: TaskListKind::Normal,
             };
             // Continue to use sticky schedule_to_start timeout as TTL for the matching task.
             let info = PushMatchingInfo {
                 task_list: task_list.clone(),
                 schedule_to_start_timeout: decision_timeout,
-                partition_config: ms.execution_info().partition_config,
+                partition_config: fallback.partition_config,
             };
             result = self.base.push_decision(task, &info).await;
         }
@@ -1547,14 +1551,15 @@ impl TransferActiveTaskExecutor {
         let parent_version_history_items = ms
             .current_version_history()?
             .map_or_else(Vec::new, |history| history.items().to_vec());
+        let execution_info = ms.execution_info();
         let child_run_id = match self
             .start_workflow_with_retry(
                 task,
                 &target_domain_name,
                 &child_info.create_request_id,
                 &attributes,
-                ms.execution_info().partition_config,
-                ms.execution_info().active_cluster_selection_policy,
+                execution_info.partition_config,
+                execution_info.active_cluster_selection_policy,
                 parent_version_history_items,
             )
             .await

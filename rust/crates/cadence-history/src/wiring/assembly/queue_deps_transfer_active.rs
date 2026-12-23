@@ -258,7 +258,20 @@ impl ActiveMutableState for EngineActiveMutableState {
     }
 
     fn domain_name(&self) -> String {
-        EngineMs::get_domain_entry(&*self.state).info.name.clone()
+        self.state.domain.info.name.clone()
+    }
+
+    fn matching_partition_config(&self) -> BytesMap {
+        // Matching needs the current routing data after the workflow lock is
+        // released. Avoid cloning the entire execution (including its memo).
+        let state = self.state.inner.lock().unwrap();
+        state
+            .exec
+            .partition_config
+            .iter()
+            .flatten()
+            .map(|(key, value)| (key.clone(), value.as_bytes().to_vec()))
+            .collect()
     }
 
     fn execution_info(&self) -> ActiveExecutionInfo {

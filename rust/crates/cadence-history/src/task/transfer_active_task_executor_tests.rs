@@ -762,10 +762,14 @@ fn with_activity(h: &H) {
 async fn activity_success_pushes_to_matching() {
     let h = harness();
     with_activity(&h);
+    h.ms.set(|s| {
+        s.info.partition_config = BytesMap::from([("route".into(), vec![1, 2])]);
+    });
     h.exec.process_activity_task(&atask()).await.unwrap();
     let pushed = h.tdeps.activity.lock().unwrap().clone();
     assert_eq!(pushed.len(), 1);
     assert_eq!(pushed[0].task_list.name, "act-tl");
+    assert_eq!(pushed[0].partition_config["route"], [1, 2]);
     assert_eq!(pushed[0].schedule_to_start_timeout_seconds, 20);
     assert_eq!(pushed[0].schedule_id, 5);
     assert_eq!(pushed[0].domain_uuid, "domain");
@@ -838,6 +842,7 @@ async fn decision_sticky_worker_unavailable_falls_back_to_normal() {
     let h = harness();
     h.ms.set(|s| {
         s.decisions.insert(5, ActiveDecisionInfo { version: 0 });
+        s.info.partition_config = BytesMap::from([("route".into(), vec![3, 4])]);
     });
     h.tdeps
         .decision_errors
@@ -852,6 +857,8 @@ async fn decision_sticky_worker_unavailable_falls_back_to_normal() {
     assert_eq!(pushed.len(), 2);
     assert_eq!(pushed[1].task_list.name, "tl");
     assert_eq!(pushed[1].task_list.kind, TaskListKind::Normal);
+    assert_eq!(pushed[0].partition_config["route"], [3, 4]);
+    assert_eq!(pushed[1].partition_config, pushed[0].partition_config);
     // sticky schedule-to-start timeout is kept as the TTL
     assert_eq!(pushed[1].schedule_to_start_timeout_seconds, 7);
 }
