@@ -130,6 +130,16 @@ def build(paths, statuses):
                           f"· exit code `{stage.get('exit_code', 'unknown')}`", ""])
             if manifest.get("scope"):
                 lines.extend([manifest["scope"], ""])
+            diagnostic = manifest.get("alternate_smt", False)
+            if diagnostic:
+                lines.extend(["**Alternate SMT placement (diagnostic only).**", ""])
+            cpus = manifest.get("cpu_affinity", {}).get("services_and_db", [])
+            siblings = manifest.get("thread_siblings", {})
+            if len(cpus) == 2 and all(str(cpu) in siblings for cpu in cpus):
+                same = siblings[str(cpus[0])] == siblings[str(cpus[1])]
+                placement = "share a core" if same else "span two cores"
+                lines.extend([f"Service and MySQL CPUs {cpus[0]} and {cpus[1]} {placement} "
+                              "according to the runner topology.", ""])
             if stage.get("failures"):
                 lines.extend(["Recorded failures in " + ", ".join(sorted(stage["failures"])), ""])
             lines.extend([
@@ -140,7 +150,7 @@ def build(paths, statuses):
             for arm in ("go", "rust"):
                 result = aggregate(stage, arm, suite["service"])
                 status = "target met" if result["target_met"] else "target missed"
-                if stage["mode"] == "capacity" and result["target_met"]:
+                if stage["mode"] == "capacity" and result["target_met"] and not diagnostic:
                     passing[arm].append(stage["rate"])
                 if stage["mode"] == "recovery":
                     runs = arm_runs(stage, arm).values()

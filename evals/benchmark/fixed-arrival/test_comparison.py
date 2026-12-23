@@ -36,6 +36,17 @@ class ComparisonTests(unittest.TestCase):
         self.assertIn("Highest passing tested rate for rust was 7 starts/s", text)
         self.assertNotIn("2026-11-14", text)
 
+    def test_alternate_smt_is_excluded_from_capacity_claim(self):
+        manifest = self.stage["manifest"]
+        manifest.update(cpu_affinity={"services_and_db": [2, 3]},
+                        thread_siblings={"1": "0-1", "2": "2-3", "3": "2-3"})
+        self.assertIn("share a core", self.render())
+        manifest.update(alternate_smt=True, cpu_affinity={"services_and_db": [1, 3]})
+        text = self.render()
+        self.assertIn("span two cores", text)
+        self.assertIn("diagnostic only", text)
+        self.assertNotIn("Highest passing tested rate", text)
+
     def test_all_requires_matching_live_hashes_and_counts_worker_resources(self):
         live = dict(frontend="a"*64, matching="a"*64, history="b"*64, worker="c"*64)
         self.stage["manifest"].update(
