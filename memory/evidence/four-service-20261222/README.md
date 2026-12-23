@@ -540,3 +540,106 @@ match the SQL candidate. These totals exclude all earlier attempts.
 
 These runs do not resolve the earlier MySQL archival failure or the
 100 starts/s qualification failure. Keep the release on hold.
+
+## Owned MySQL buffers
+
+Rust source `74b8d326d974b009c31a14c5c69e0bb3e35d97ea` moves encoded
+execution, state map and buffered event parameters into the MySQL driver
+and takes each selected column once. The other drivers use the existing
+slice interface. Statement text, transaction boundaries, null handling and
+error mapping are unchanged. [Clean CI](https://github.com/auenkr/cadence-rust/actions/runs/51310320716)
+ran Clippy and workspace tests in `_temp/cargo-target-final`. Artifact
+17655191303 records 4,109 passed, zero failed, 35 ignored, and a separate
+successful Worker SQL check. The new unit test checks parameter order,
+values and allocation identity. [MySQL mixed recovery](https://github.com/auenkr/cadence-rust/actions/runs/51310337793)
+and [MySQL drop-in with Rust Worker](https://github.com/auenkr/cadence-rust/actions/runs/51310660687)
+passed. The latter also exercised the cold shared canary build.
+
+The [clean 100/s run](https://github.com/auenkr/cadence-rust/actions/runs/51310343865)
+on EPYC 9V45 completed 9,000/9,000 workflows correctly in each stack.
+Rust p99 values were 2,110, 429 and 4,199 ms with 149, 18 and 305
+outstanding respectively. Go p99 ranged from 32.0 to 48.3 seconds.
+Only the second Rust repetition met the targets. This is a failed gate.
+
+### Logical CPU placement
+
+[Run 51307805478](https://github.com/auenkr/cadence-rust/actions/runs/51307805478)
+tested the previous SQL candidate on EPYC 9V74. The runner reported two
+physical cores with sibling pairs 0/1 and 2/3. Earlier references to two
+shared cores describe two logical CPUs. The standard service pool on
+2/3 shares a physical core. The alternate pool on 1/3 shares each core
+with a client. The two placements have the same CPU quotas.
+
+| Placement | Rust p99 range | Go correct | Rust correct |
+|---|---:|---:|---:|
+| Standard | 20.23–24.14 s | 3,068/9,000 | 9,000/9,000 |
+| Alternate | 15.03–21.13 s | 9,000/9,000 | 9,000/9,000 |
+
+Neither placement met the 100/s target. The alternate suite ran second.
+Changes in host load may have contributed. The capacity report excludes
+the alternate placement.
+
+### Archival timing on MySQL
+
+The [immediate deletion diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/51323206574)
+uses jitter range 1, which disables delay on the zero-day test domain.
+The [ordinary canary](https://github.com/auenkr/cadence-rust/actions/runs/51323211757)
+uses range 2. The timing report matches the last history event timestamp
+and run fingerprint suffix to visibility files in domain subdirectories.
+A missing pair means no matching file at collection time. The six external
+workflows per cycle include more than the visibility probe alone.
+
+| Setting | Arm | Artifact | Histories paired | Visibility probes passed |
+|---|---|---:|---:|---:|
+| Immediate | Go | 17659557070 | 129/138 | 21/23 |
+| Immediate | Rust | 17659043184 | 117/138 | 21/23 |
+| Ordinary | Go | 17657704904 | 128/128 | 23/23 |
+| Ordinary | Rust | 17660031713 | 131/131 | 23/23 |
+
+Each immediate arm also failed two parents. Unpaired histories had file
+modification times 10–65 ms after closure on Go and 1–48 ms on Rust.
+The timer can delete mutable state before the close transfer reads it.
+The evidence is consistent with that race but cannot reconstruct the
+earlier MySQL timeout. Zero delay remains possible at range 2. No server
+ordering, retention or durability changes were made. Disregard timing
+CSVs from before `352238943`, which missed the domain subdirectory.
+
+### Owned buffer benchmark results
+
+[Lower rates](https://github.com/auenkr/cadence-rust/actions/runs/51327503301),
+[recovery](https://github.com/auenkr/cadence-rust/actions/runs/51327507663)
+and [100/s](https://github.com/auenkr/cadence-rust/actions/runs/51310343865)
+used identical Rust executables in every repetition. See
+[measurements and running hashes](owned-results.csv). The recovery gate
+uses time to a healthy five-second window after the three-second MySQL
+interruption. Ordinary latency targets apply to steady traffic.
+
+| Starts/s | Correct per stack | Rust p99 | Go p99 | Paired result |
+|---|---:|---:|---:|---|
+| 5 | 450/450 | 41–44 ms | 62–69 ms | Pass |
+| 5 with interruption | 450/450 | 3.37–3.40 s | 3.56–3.71 s | Both recovered in 5 s each time |
+| 25 | 2,250/2,250 | 88–98 ms | 103–113 ms | Pass |
+| 50 | 4,500/4,500 | 110–114 ms | 139–150 ms | Pass |
+| 100 | 9,000/9,000 | 0.43–4.20 s | 32.05–48.29 s | Fail |
+
+The [same-runner comparison](https://github.com/auenkr/cadence-rust/actions/runs/51310414520)
+rotated Go, `dac5f71b4` and `74b8d326d` with 64 concurrent requests.
+Each arm completed 4,500/4,500. Median throughput was 41.88, 62.13 and
+62.42 workflows/s respectively. The [paired ratios](owned-paired.json)
+ranged from −1.35% to +0.80% with a median of +0.42% for the candidate
+versus the previous Rust build. This does not demonstrate a consistent
+throughput gain. The allocation test directly verifies buffer reuse.
+
+The other two [PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51327493051)
+and [Cassandra](https://github.com/auenkr/cadence-rust/actions/runs/51327498959)
+drop-in runs passed the sample and restart jobs plus all eight basic and
+advanced canaries. With MySQL this covers all 12 ordinary jobs. The
+diagnostic immediate deletion failures and 100/s failures remain open.
+
+The two MySQL timing tests recorded these identical release binaries.
+
+| Executable | SHA-256 |
+|---|---|
+| cadence-server | `33f5343098dc132d97adcbed62e0b9909a85ee98547f6a085f26efb5a8c406d1` |
+| cadence-history | `db767aba51c187a0956fb387a4d976486ae7726506749207856509e076256083` |
+| cadence-worker | `16fc77a76b442e9d49b4991f71b6ca6a5a2846aa4020f67482cd564df37ad668` |

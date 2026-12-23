@@ -1,0 +1,55 @@
+{
+  "arms": [
+    "go",
+    "control",
+    "rust"
+  ],
+  "repetitions": 3,
+  "concurrency": {
+    "64": {
+      "go": {
+        "median_throughput": 41.884810076917816,
+        "median_p50_ms": 1744.3929790000002,
+        "median_p99_ms": 2112.565555,
+        "throughput_per_rep": [
+          40.08411126020214,
+          41.884810076917816,
+          42.170124014149785
+        ]
+      },
+      "control": {
+        "median_throughput": 62.133226713555786,
+        "median_p50_ms": 1169.278249,
+        "median_p99_ms": 1366.543068,
+        "throughput_per_rep": [
+          62.1583607500136,
+          61.944942423427094,
+          62.133226713555786
+        ]
+      },
+      "rust": {
+        "median_throughput": 62.41832241317951,
+        "median_p50_ms": 1157.9837790000001,
+        "median_p99_ms": 1340.630556,
+        "throughput_per_rep": [
+          62.41832241317951,
+          62.44317309598222,
+          61.292682636145486
+        ]
+      },
+      "candidate_over_control": {
+        "throughput_ratio_median": 1.0041822477303,
+        "throughput_ratio_min": 0.986471906870613,
+        "throughput_ratio_max": 1.0080431210856482,
+        "throughput_ratio_per_rep": [
+          1.0041822477303,
+          1.0080431210856482,
+          0.986471906870613
+        ],
+        "p50_latency_ratio_median": 0.9595477848464463,
+        "p50_latency_ratio_min": 0.947418034969365,
+        "p50_latency_ratio_max": 1.01466651994317
+      }
+    }
+  }
+}
