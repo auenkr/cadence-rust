@@ -492,3 +492,51 @@ manifests match across those runs, including retries.
   and no cases. Attempt 2 ran the full suite using the cached build.
   The drop-in workflow now prepares binaries before both canary suites so
   the same cold build need not run twice inside the test windows.
+
+### MySQL instrumentation diagnostic
+
+[Run 51294598990](https://github.com/auenkr/cadence-rust/actions/runs/51294598990)
+used the same four Rust executables at 100 starts/s and added
+`--performance-schema=OFF` to MySQL for both stacks. On a Xeon Platinum
+8573C, Rust completed 9,000/9,000 with p99 20.28–21.08 seconds and
+1,437–1,469 outstanding. Go completed 6,761/9,000 correctly. Neither
+stack passed. Different CPUs prevent attributing changes to instrumentation.
+[Diagnostic rows](performance-schema-off.csv) are separate because the
+performance schema counters are unavailable in this configuration.
+
+### Cassandra startup race
+
+In the [additional drop-in run](https://github.com/auenkr/cadence-rust/actions/runs/51293901274),
+artifact 17647198357 shows that the basic Go canary registered
+`canary-archival-domain` at 09:13:35.709 UTC on December 23. At
+09:13:35.710 the Go Worker exited on a domain metadata condition failure
+at `service/worker/service.go:247` during registration of `cadence-batcher`.
+The canary client subsequently reported connection refused. Both Rust
+canaries and the advanced Go canary passed. The new preflight checks both
+`default` and `cadence-batcher` through gRPC before starting test traffic.
+A stopped container or expired readiness deadline now fails setup. This
+orders the test client after initialization. The upstream server still has
+the same behavior for concurrent domain registration.
+
+## Canary readiness verification
+
+The Cassandra drop-in sample and restart job in 51293901274 passed
+with Rust Worker and archival enabled. The overall workflow failed
+because of the basic Go startup failure above. The preparation job
+used an existing cache. Its cold build path remains unverified.
+
+At `995eddd4c42596545254e873c6b925dbbd7f2e4e` the [evaluation harness](https://github.com/auenkr/cadence-rust/actions/runs/51298764700)
+passed. Both implementations then passed every enabled case on the first
+attempt in each of six independent workflows with the new readiness check.
+The [156 case rows](ready-canaries.csv) cover 3,508 completed executions
+and zero incomplete executions. All six [Rust manifests](ready-canary-hashes.csv)
+match the SQL candidate. These totals exclude all earlier attempts.
+
+| Database | Basic | Advanced | Completed across both stacks |
+|---|---|---|---:|
+| MySQL | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51299059797) | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51299066718) | 1,171 |
+| PostgreSQL | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51299073233) | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51299087909) | 1,168 |
+| Cassandra | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51298787475) | [Pass](https://github.com/auenkr/cadence-rust/actions/runs/51298792780) | 1,169 |
+
+These runs do not resolve the earlier MySQL archival failure or the
+100 starts/s qualification failure. Keep the release on hold.
