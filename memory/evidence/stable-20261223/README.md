@@ -234,3 +234,21 @@ was present for each archived history at collection.
   nanosecond 1798054000544977656 and was archived 2,966,464 ns later.
   The two-minute jitter range permits immediate deletion. This remains
   a risk with zero-day retention even when all required canaries pass.
+- [PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51407733880)
+  passed all jobs at `1378cc6580fe816f8474536e2b6433761e2c51db`. Both
+  completed 248 basic executions. Rust completed 338 advanced executions
+  and Go 336. All 130 archived Rust histories had a visibility match.
+  Go had 128 of 129 paired, with a history archived 9,158,134 ns after
+  closure missing its visibility match.
+- [Cassandra](https://github.com/auenkr/cadence-rust/actions/runs/51407739909)
+  passed all jobs at `1378cc6580fe816f8474536e2b6433761e2c51db`. Each arm
+  completed 248 basic and 336 advanced executions. Rust paired 127 of 127
+  and Go paired 130 of 130 archives.
+
+Across three backends the 12 basic and advanced canary jobs completed
+3,506 required executions and reported zero incomplete executions in 156
+case rows. All six advanced arms completed 23 visibility probes apiece.
+Each backend's drop-in and two Rust canary jobs used identical executable
+hashes across both source revisions. These are separate from the packaged
+DynamoDB-enabled image build. Immediate archival remains unsafe on zero-day
+domains. Use positive retention and monitor both archive types.
