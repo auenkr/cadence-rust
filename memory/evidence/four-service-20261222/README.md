@@ -643,3 +643,18 @@ The two MySQL timing tests recorded these identical release binaries.
 | cadence-server | `33f5343098dc132d97adcbed62e0b9909a85ee98547f6a085f26efb5a8c406d1` |
 | cadence-history | `db767aba51c187a0956fb387a4d976486ae7726506749207856509e076256083` |
 | cadence-worker | `16fc77a76b442e9d49b4991f71b6ca6a5a2846aa4020f67482cd564df37ad668` |
+
+## History workflow cache sweep
+
+Commit `b213bb0d96f9adbc451c2e3d48337132dcdaba51` changes the History
+workflow ID cache so the common cache-hit path does not scan every cached
+workflow to expire entries. Expiration sweeps run at most once per second;
+the requested expired entry is removed immediately, and expired entries are
+pruned before capacity eviction. The regression test verifies the sweep
+cadence. This is a code-path optimization and has not yet been measured in
+the 100 starts/s mixed-cluster benchmark.
+
+[History crate CI](https://github.com/auenkr/cadence-rust/actions/runs/51403864393)
+on commit `b213bb0d96f9adbc451c2e3d48337132dcdaba51` passed formatting,
+Clippy and tests: 1,003 passed, zero failed and one ignored. The hosted run
+conclusion was success. No local Cargo or Go validation was run.
