@@ -3,10 +3,10 @@
 The starting revision was `07d1ddb4720221839770e7170e47fb32beb3a175`.
 [Previous results](../four-service-20261222/README.md) supersede the three
 Matching gaps listed in the [earlier audit](../stable-candidate-20261222/README.md).
-The immediate-deletion visibility archival loss and variable 100 starts/s
-latency still need investigation. The previous MySQL measurements shared
+The immediate-deletion visibility archival risk and variable 100 starts/s
+latency remain documented limits. The previous MySQL measurements shared
 two logical CPUs across the database and servers. The paired benchmark
-requires both Rust and Go to meet the target. Record the two arms separately
+requires both Rust and Go to meet the target. The ledger reports the two arms separately
 as well as the overall conclusion.
 
 ## Release checks
@@ -216,6 +216,49 @@ matched their build manifest.
 uses the identical 100 starts/s inputs on the corrected release source
 `1378cc6580fe816f8474536e2b6433761e2c51db`.
 
+[Fixed load and recovery](https://github.com/auenkr/cadence-rust/actions/runs/51413417507)
+succeeded on `1378cc6580fe816f8474536e2b6433761e2c51db`. At 5 starts/s
+both arms completed all 450 measured workflows per stage. Ordinary Rust
+completion p99 was 39.9–40.7 ms. Each recovery repetition blocked MySQL
+inbound TCP for three seconds, then both arms met the recovery criterion
+in the first full five-second window. The recovery rows missed the
+ordinary one-second latency target during the fault, as reported in the
+ledger. There were no measurement errors.
+
+[The lower-rate runner](https://github.com/auenkr/cadence-rust/actions/runs/51413409364)
+lost communication with GitHub in job 158863233728 and returned no artifact.
+This is a failed run without a measurement. The [replacement](https://github.com/auenkr/cadence-rust/actions/runs/51428628737)
+uses the same source and inputs with the benchmark binary cache enabled.
+
+The 100/s [repeat](https://github.com/auenkr/cadence-rust/actions/runs/51417260716)
+**failed** on an EPYC 9V74. All three Rust runs completed 3,000/3,000 but
+missed both latency and outstanding-work limits. Completion p99 ranged from
+13.23 to 22.85 seconds, with 981–1,576 outstanding at arrival end. The first
+Go arm had 1,942 start-to-close timeouts and exited one. Both later Go arms
+completed all 3,000 but missed the targets. The Rust process hashes matched
+the build manifest, the first EPYC 9V45 run and the fixed/recovery runs.
+
+The two 100/s trials provide six Rust measurements, three meeting both
+limits and three missing both. On the 9V74 host Rust decision schedule-to-start
+p99 was 6.93–11.62 seconds compared with 63–138 ms on the 9V45. The services
+and MySQL averaged approximately 1.93–1.97 logical CPUs on the former and
+1.63–1.65 on the latter during collection. This comparison includes the drain
+period. It cannot isolate CPU model, contention or the effect of a single
+optimization. Neither paired workflow passed. Do not provision for 100/s
+based on the faster runner.
+
+The [lower-rate replacement](https://github.com/auenkr/cadence-rust/actions/runs/51428628737)
+on `1378cc6580fe816f8474536e2b6433761e2c51db` had a **failed paired gate**.
+The EPYC 7763 runner used the identical Rust binaries as the fresh builds,
+verified against each running process. All 12 generators were valid, with
+no workflow errors. Both stage executions exited zero. Go missed the 50/s
+latency and backlog limits in all three repetitions, so the suite exited one.
+
+| Starts/s | Rust correct | Rust p99 ms | Rust outstanding | Go correct | Go p99 ms | Go outstanding |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25 | 2,250/2,250 | 93–106 | 0–1 | 2,250/2,250 | 126–134 | 1–2 |
+| 50 | 4,500/4,500 | 123–126 | 3–4 | 4,500/4,500 | 16,941–21,817 | 684–828 |
+
 ## Drop-in and archival checks
 
 The [canary case ledger](canaries.csv) counts closed required workflows
@@ -252,3 +295,23 @@ Each backend's drop-in and two Rust canary jobs used identical executable
 hashes across both source revisions. These are separate from the packaged
 DynamoDB-enabled image build. Immediate archival remains unsafe on zero-day
 domains. Use positive retention and monitor both archive types.
+
+## Release decision
+
+Proceed with the requested stable v0.6.0 release at
+`1378cc6580fe816f8474536e2b6433761e2c51db`. This revises the earlier
+decision to hold for 100/s. The [benchmark protocol](../../../evals/benchmark/fixed-arrival/README.md)
+defines capacity as the highest tested rate meeting all limits. Rust reached
+50/s across all three repetitions on the measured host. Both 100/s results
+and the failed paired comparisons remain in the evidence. No target or
+workload was relaxed. These short samples cannot supply a production SLO.
+
+The decision rests on clean workspace checks, unchanged public protocol
+definitions, live Go interoperability, in-place upgrade and restart,
+fault recovery, canaries and the packaged image tests. It does not certify
+zero-day archival. Retention behavior remains aligned with the Go reference.
+
+The [versioned image run](https://github.com/auenkr/cadence-rust/actions/runs/51433900664)
+was dispatched at that exact commit using `tag=v0.6.0 namespace=auenkr
+push_latest=false verify_only=false`. Docker Hub returned 404 for each
+versioned tag before dispatch. Git had no v0.6.0 tag.
