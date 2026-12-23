@@ -156,11 +156,12 @@ impl WorkflowCache {
             internal_count: WorkflowIdCountMetric::default(),
         };
         if self.max_count > 0 && cache.items.len() >= self.max_count {
-            cache.items.retain(|_, v| {
-                self.ttl.is_zero() || now.duration_since(v.created) <= self.ttl
-            });
+            cache
+                .items
+                .retain(|_, v| self.ttl.is_zero() || now.duration_since(v.created) <= self.ttl);
             if cache.items.len() >= self.max_count {
-                if let Some(old) = cache.items
+                if let Some(old) = cache
+                    .items
                     .iter()
                     .min_by_key(|(_, v)| v.last_access)
                     .map(|(k, _)| k.clone())
