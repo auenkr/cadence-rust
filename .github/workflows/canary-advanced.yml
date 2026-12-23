@@ -206,12 +206,14 @@ jobs:
           set -o pipefail
           grep -c -i error out/canary.log | sed 's/^/canary log error lines: /' | tee -a out/summary.txt || true
           grep -i error out/canary.log | head -100 > out/canary-errors.txt || true
-          docker logs cadence > out/server.log 2>&1 || true
+          docker logs --timestamps cadence > out/server.log 2>&1 || true
           docker logs kafka > out/kafka.log 2>&1 || true
           docker logs elasticsearch > out/elasticsearch.log 2>&1 || true
           docker exec -u 0 cadence chmod -R a+rX /etc/cadence/archival || true
           chmod -R a+rX out || true
-          find out/archival -type f -printf "%P %s\n" | sort > out/archive-index.txt
+          # Record file times to correlate visibility writes with deletion and
+          # canary timeouts. Keep the archive payloads out of the artifact.
+          find out/archival -type f -printf "%P %s %T@\n" | sort > out/archive-index.txt
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Require all enabled canary cases to pass
         run: |

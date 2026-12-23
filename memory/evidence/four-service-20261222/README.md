@@ -395,3 +395,28 @@ On a different EPYC 9V74 runner with the larger cache, 496 activity map
 reads coincided with 410 task reads and worse latency. Query counts reflect
 different amounts of work completed during the sample. They do not establish
 a cache benefit. No cache default changed.
+
+### Persistence fixtures
+
+All four runs used source `dac5f71b42c5088ee97fcf4fc8267e1d81394bf7`.
+The [binary ledger](sql-dependency-hashes.csv) records the artifact IDs and SHA-256 values.
+
+- [SQLite upgrade](https://github.com/auenkr/cadence-rust/actions/runs/51278587833) passed samples and restart with the v0.5.0 database.
+- [MongoDB](https://github.com/auenkr/cadence-rust/actions/runs/51278583098) passed Go seed and verification, Rust interoperability, restart and standalone cases.
+- [History and PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51278577828) passed the TChannel, native persistence and TLS checks.
+- [DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/51278593316) passed write, restart read and both staging phases. The uncached feature build passed Clippy and 4,108 workspace tests with no failures and 37 ignored tests.
+
+### MySQL advanced canary investigation
+
+[Attempt 1](https://github.com/auenkr/cadence-rust/actions/runs/51275520749/job/158390331237)
+failed one of 23 Rust visibility archival checks. Child
+`456a2023-77d0-4b84-a98c-bf9981bb37b9` timed out after 180 seconds.
+Parent `f7f6cef2-cbc3-4ca7-a12e-5a09a293535d` failed as a consequence.
+Artifact 17642442456 contains 137 visibility files. The first batch has
+five files and the next 22 have six each. One history filename lacks a
+corresponding visibility run-hash suffix. The file index does not identify
+the cause or establish when that history was archived. The two-minute
+deletion jitter allows a zero-second delay in both implementations.
+The checks still require every enabled case to pass. Subsequent canary
+reports include failed run IDs and timestamps. Advanced archives list the
+relative path, byte count and modification time in Unix seconds.

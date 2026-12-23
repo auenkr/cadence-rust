@@ -20,17 +20,26 @@ def check(rows, advanced):
     if not isinstance(rows, list):
         raise ValueError("Expected a JSON list of closed workflows")
     counts = Counter()
+    required = {f"workflow.{case}" for case in (BASIC | ADVANCED if advanced else BASIC)}
     for row in rows:
         status = row["closeStatus"]
         if type(status) is int and 0 <= status < len(STATUSES):
             status = STATUSES[status]
         if status not in STATUSES:
             raise ValueError(f"Unexpected close status {status!r}")
-        counts[row["type"]["name"], status] += 1
+        name = row["type"]["name"]
+        counts[name, status] += 1
+        if name in required and status not in ("COMPLETED", "CONTINUED_AS_NEW"):
+            print("failed execution", json.dumps({
+                "case": name,
+                "status": status,
+                "runId": (row.get("execution") or {}).get("runId"),
+                "startTime": row.get("startTime"),
+                "closeTime": row.get("closeTime"),
+            }))
 
     passed = True
-    for case in sorted(BASIC | ADVANCED if advanced else BASIC):
-        name = f"workflow.{case}"
+    for name in sorted(required):
         completed = counts[name, "COMPLETED"]
         failures = sum(counts[name, state] for state in STATUSES
                        if state not in ("COMPLETED", "CONTINUED_AS_NEW"))

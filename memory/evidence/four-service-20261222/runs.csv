@@ -61,3 +61,7 @@ run,attempt,head_sha,workflow,conclusion,url
 51275185832,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51275185832"
 51275003362,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51275003362"
 51274414173,1,"77f567b9651f1124bcd4a735b2f95921a2830b8b","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51274414173"
+51278593316,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51278593316"
+51278587833,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","SQLite e2e (Rust frontend+history+matching on Go development_sqlite config)","success","https://github.com/auenkr/cadence-rust/actions/runs/51278587833"
+51278583098,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51278583098"
+51278577828,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","Matching dependency oracles","success","https://github.com/auenkr/cadence-rust/actions/runs/51278577828"
