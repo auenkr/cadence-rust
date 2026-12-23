@@ -74,3 +74,5 @@ run,attempt,head_sha,workflow,conclusion,url
 51275191986,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51275191986"
 51275520749,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","Docker drop-in e2e (swap image name, run cadence-samples, restart)","failure","https://github.com/auenkr/cadence-rust/actions/runs/51275520749"
 51277078341,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","Docker drop-in e2e (swap image name, run cadence-samples, restart)","cancelled","https://github.com/auenkr/cadence-rust/actions/runs/51277078341"
+51277078341,2,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","Docker drop-in e2e (swap image name, run cadence-samples, restart)","success","https://github.com/auenkr/cadence-rust/actions/runs/51277078341"
+51275180587,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","Frontend + Matching paired benchmark","success","https://github.com/auenkr/cadence-rust/actions/runs/51275180587"

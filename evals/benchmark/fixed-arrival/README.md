@@ -192,19 +192,25 @@ The report keeps each input suite separate. It reads the source and harness revi
 ## Four-service qualification on GitHub Actions
 
 Run the SDK workflow on the public project with three fresh database pairs.
-This example reproduces the 100 starts/s workload with default pool settings.
+This example uses the [four-service SQL candidate settings](../../../memory/evidence/four-service-20261222/README.md#sql-candidate-arrival-rates).
+The Rust arm runs Frontend, Matching, History and the system Worker. The Go
+SDK application worker and traffic generator are external clients in both arms.
+
+**Benchmark only.** These MySQL flags weaken crash durability. Keep them out of
+production and recovery tests that need to prove durability after power loss.
 
 ```sh
 gh workflow run sdk-matching-benchmark.yml --ref master \
   -f service=all -f stage=capacity -f rate=100 -f repetitions=3 \
-  -f worker_pollers=16 -f fresh_build=true \
+  -f source_ref=dac5f71b42c5088ee97fcf4fc8267e1d81394bf7 \
+  -f worker_pollers=8 -f history_idle=20 -f visibility_idle=8 -f fresh_build=true \
   -f 'mysql_args=--innodb-flush-log-at-trx-commit=2 --sync-binlog=0'
 ```
 
 Use separate runs at 25 and 50 starts/s and a separate `stage=fixed-recovery`
 run (fixed at 5 starts/s). The suite always uses 10 seconds of warmup and
-30 seconds of measurement. The MySQL flags trade crash durability for speed
-and belong only in this benchmark. Optional `history_idle` and `visibility_idle`
+30 seconds of measurement. Omit `source_ref` to test the current branch tip.
+Optional `history_idle` and `visibility_idle`
 set the two History MySQL idle pool limits identically in both arms.
 Use `matching_idle` to set only the Matching default store's idle limit.
 Leave all three blank for the original configuration. The harness checks

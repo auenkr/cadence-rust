@@ -447,3 +447,48 @@ At 5/s each implementation completed all 450 fixed and 450 interrupted
 requests. After the three-second interruption Rust recovered in five
 seconds each time and Go in six, five and five seconds. The recovery
 check allows the interruption to affect latency.
+
+## SQL candidate comparison at 64 concurrent requests
+
+[Run 51275180587](https://github.com/auenkr/cadence-rust/actions/runs/51275180587)
+rotated Go, Rust control `77f567b9651f1124bcd4a735b2f95921a2830b8b`
+and candidate `dac5f71b42c5088ee97fcf4fc8267e1d81394bf7` on one runner.
+All four service image IDs matched their respective arm in each repetition.
+See the [build hashes](sql-paired-hashes.csv) and [individual results](sql-paired.csv).
+Each arm completed all 4,500 measured echo workflows over three repetitions
+of 1,500 with 100 warmups, 1 KiB payloads, MySQL 8.0 and sticky execution off.
+
+| Median per run | Workflows/s | p50 | p99 | Service CPU-ms per workflow |
+|---|---:|---:|---:|---:|
+| Go | 50.22 | 1,372 ms | 2,054 ms | 17.34 |
+| Previous Rust | 51.72 | 1,379 ms | 1,789 ms | 11.33 |
+| SQL candidate | 53.55 | 1,391 ms | 1,710 ms | 10.78 |
+
+Throughput improved by 5.57%, 3.90% and 0.71% against the Rust control
+in the corresponding repetitions. The first pair had slightly worse p99
+and the second slightly worse p50. This small sample cannot establish a
+general speedup. The CPU totals cover only the four services. The driver
+waits for completions to issue more work, so this comparison cannot replace
+the fixed arrival rate checks above.
+
+## SQL candidate canary results
+
+The final 12 basic and advanced jobs for Rust and Go across
+[MySQL](https://github.com/auenkr/cadence-rust/actions/runs/51275520749),
+[PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51277072916)
+and [Cassandra](https://github.com/auenkr/cadence-rust/actions/runs/51277078341)
+reported 3,512 completions and zero incomplete workflows over 156 case rows.
+MySQL and PostgreSQL each contributed 1,170 and Cassandra contributed 1,172.
+The three drop-in sample and restart jobs also passed. All Rust binary
+manifests match across those runs, including retries.
+
+- The [case ledger](sql-canaries.csv) retains MySQL artifact 17642442456
+  with two failures. The totals above count replacement 17643419237 instead.
+  The retry passed 23 visibility archival and 20 parent runs.
+  [Another advanced run](https://github.com/auenkr/cadence-rust/actions/runs/51287879951)
+  passed both implementations. The first failure remains unexplained.
+- Cassandra advanced Rust attempt 1 exhausted 85 minutes during startup
+  after a cold build. Artifact 17645745465 has [hashes](sql-canary-hashes.csv)
+  and no cases. Attempt 2 ran the full suite using the cached build.
+  The drop-in workflow now prepares binaries before both canary suites so
+  the same cold build need not run twice inside the test windows.
