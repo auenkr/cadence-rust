@@ -521,63 +521,75 @@ impl SqlVisibilityWriter {
 
     /// Go `RecordWorkflowExecutionStarted` (`InsertIntoVisibility`: keep an existing row).
     pub fn record_started(&self, row: &VisibilityWriteRow) -> Result<(), PersistenceError> {
+        self.record_started_owned(row.clone())
+    }
+
+    fn record_started_owned(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
         let d = self.backend.dialect();
-        let params = vec![
-            Value::Text(row.domain_id.clone()),
-            Value::Text(row.workflow_id.clone()),
-            Value::Text(row.run_id.clone()),
+        let mut params = vec![
+            Value::Text(row.domain_id),
+            Value::Text(row.workflow_id),
+            Value::Text(row.run_id),
             time_value(d, row.start_time)?,
             time_value(d, row.execution_time)?,
-            Value::Text(row.workflow_type_name.clone()),
-            Value::Bytes(row.memo.clone()),
-            Value::Text(row.encoding.clone()),
+            Value::Text(row.workflow_type_name),
+            Value::Bytes(row.memo),
+            Value::Text(row.encoding),
             bool_value(d, row.is_cron),
             Value::I32(row.num_clusters as i32),
             time_value(d, row.update_time)?,
             Value::I64(row.shard_id),
             Value::I32(row.execution_status),
-            Value::Text(row.cron_schedule.clone()),
+            Value::Text(row.cron_schedule),
             time_value(d, row.scheduled_execution_time)?,
         ];
         let sql = started_sql(d);
         self.backend
-            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))
+            .autocommit_once(|tx: &mut dyn SqlTx| {
+                tx.execute_owned(&sql, std::mem::take(&mut params))
+            })
             .map(|_| ())
     }
 
     /// Go `RecordWorkflowExecutionClosed` (`ReplaceIntoVisibility`); fails with the
     /// Go `errCloseParams` condition when the row carries no close data.
     pub fn record_closed(&self, row: &VisibilityWriteRow) -> Result<(), PersistenceError> {
+        self.record_closed_owned(row.clone())
+    }
+
+    fn record_closed_owned(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
         let (close_time, close_status, history_length) = row.closed.ok_or_else(|| {
             PersistenceError::InvalidPersistenceRequest(
                 "missing one of {closeStatus, closeTime, historyLength} params".into(),
             )
         })?;
         let d = self.backend.dialect();
-        let params = vec![
-            Value::Text(row.domain_id.clone()),
-            Value::Text(row.workflow_id.clone()),
-            Value::Text(row.run_id.clone()),
+        let mut params = vec![
+            Value::Text(row.domain_id),
+            Value::Text(row.workflow_id),
+            Value::Text(row.run_id),
             time_value(d, row.start_time)?,
             time_value(d, row.execution_time)?,
-            Value::Text(row.workflow_type_name.clone()),
+            Value::Text(row.workflow_type_name),
             time_value(d, close_time)?,
             Value::I32(close_status),
             Value::I64(history_length),
-            Value::Bytes(row.memo.clone()),
-            Value::Text(row.encoding.clone()),
+            Value::Bytes(row.memo),
+            Value::Text(row.encoding),
             bool_value(d, row.is_cron),
             Value::I32(row.num_clusters as i32),
             time_value(d, row.update_time)?,
             Value::I64(row.shard_id),
             Value::I32(row.execution_status),
-            Value::Text(row.cron_schedule.clone()),
+            Value::Text(row.cron_schedule),
             time_value(d, row.scheduled_execution_time)?,
         ];
         let sql = closed_sql(d);
         let affected = self
             .backend
-            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))?;
+            .autocommit_once(|tx: &mut dyn SqlTx| {
+                tx.execute_owned(&sql, std::mem::take(&mut params))
+            })?;
         if affected > 2 {
             // either adds a new row or deletes the old row and adds a new row
             return Err(PersistenceError::Internal(format!(
@@ -609,7 +621,7 @@ impl SqlVisibilityWriter {
         row: VisibilityWriteRow,
     ) -> Result<(), PersistenceError> {
         let w = self.clone();
-        tokio::task::spawn_blocking(move || w.record_started(&row))
+        tokio::task::spawn_blocking(move || w.record_started_owned(row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
@@ -619,7 +631,7 @@ impl SqlVisibilityWriter {
         row: VisibilityWriteRow,
     ) -> Result<(), PersistenceError> {
         let w = self.clone();
-        tokio::task::spawn_blocking(move || w.record_closed(&row))
+        tokio::task::spawn_blocking(move || w.record_closed_owned(row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
@@ -775,7 +787,7 @@ mod tests {
         let r1 = row("vis-wf-1", "11111111-1111-4111-8111-111111111111");
         let r2 = row("vis-wf-2", "22222222-2222-4222-8222-222222222222");
         writer.record_started(&r1).unwrap();
-        writer.record_started(&r2).unwrap();
+        writer.record_started_owned(r2.clone()).unwrap();
         // InsertIntoVisibility keeps the existing row.
         writer.record_started(&r1).unwrap();
         let filter = |closed: bool, wf: Option<&str>| VisibilityFilter {
@@ -797,7 +809,11 @@ mod tests {
             closed: Some((start + 5_000_000_000, 1, 7)),
             ..r1.clone()
         };
-        writer.record_closed(&closed_row).unwrap();
+        assert!(matches!(
+            writer.record_closed_owned(r1.clone()),
+            Err(PersistenceError::InvalidPersistenceRequest(_))
+        ));
+        writer.record_closed_owned(closed_row).unwrap();
         assert_eq!(reader.select(&filter(false, None)).unwrap().len(), 1);
         let closed = reader.select(&filter(true, None)).unwrap();
         assert_eq!(closed.len(), 1);
