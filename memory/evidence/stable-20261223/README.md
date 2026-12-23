@@ -58,12 +58,12 @@ qualify these binaries.
   including its additional fields. Empty memo maps retain the 48-byte charge.
   The first worker implementation used a second base64 parser. It failed
   [Clippy](https://github.com/auenkr/cadence-rust/actions/runs/51405077080)
-  at `4b7977290` and was replaced during integration.
+  at `4b7977290a483f52d89fd37e611858c8bb1c4cc5` and was replaced during integration.
 - History reuses owned visibility fields in transfer tasks, SQL rows and
   parameter binding. An activity or decision transfer reads routing data
   after lock release without cloning the whole execution. Sticky fallback
   reads the current execution again. Integration formatting failed at
-  [8c3a1a917](https://github.com/auenkr/cadence-rust/actions/runs/51404544128)
+  [8c3a1a917456888b2dcc9c80da2a7fb0e8df3eb9](https://github.com/auenkr/cadence-rust/actions/runs/51404544128)
   and the [subsequent format job](https://github.com/auenkr/cadence-rust/actions/runs/51405973276)
   passed with the correction.
 - [Persistence and History package evidence](../four-service-20261222/README.md#mysql-workflow-transaction-row-decoding)
@@ -96,3 +96,141 @@ a general production recommendation.
 | [51406661259](https://github.com/auenkr/cadence-rust/actions/runs/51406661259) | rust-ci.yml | clean_target=true dynamodb_local=true |
 | [51406668152](https://github.com/auenkr/cadence-rust/actions/runs/51406668152) | sqlite-e2e.yml | mongodb_workflow_store=true |
 | [51406675524](https://github.com/auenkr/cadence-rust/actions/runs/51406675524) | sqlite-e2e.yml | dynamodb_workflow_store=true |
+
+### Validation correction
+
+Revision `1378cc6580fe816f8474536e2b6433761e2c51db` replaces the test-only
+request ID with a UUID required by the Go-compatible Start validator.
+It also requires the packaged CLI to report a registered domain before
+the SDK starts, including after restart. The CLI exit status alone is
+insufficient. The diff from the integrated source is one test literal,
+the release smoke script and this evidence file. No production Rust code
+changed. The earlier mixed runs remain scoped to their original commit.
+
+The [initial rehearsal](https://github.com/auenkr/cadence-rust/actions/runs/51402434769)
+was superseded by the corrected smoke script. Runs 51406373414 and
+51406661259 were cancelled before workspace testing. The default push
+build 51406981010 was redundant with the clean dispatch. The
+[corrected harness](https://github.com/auenkr/cadence-rust/actions/runs/51406980662)
+passed. [The first integrated audit](https://github.com/auenkr/cadence-rust/actions/runs/51406392739)
+also passed. Its artifact ID is 17692874116.
+
+| Run | Workflow | Inputs |
+| --- | --- | --- |
+| [51407033472](https://github.com/auenkr/cadence-rust/actions/runs/51407033472) | rust-ci.yml | clean_target=true |
+| [51407039611](https://github.com/auenkr/cadence-rust/actions/runs/51407039611) | rust-ci.yml | clean_target=true dynamodb_local=true |
+| [51407045484](https://github.com/auenkr/cadence-rust/actions/runs/51407045484) | docker-hub-publish.yml | verify_only=true push_latest=false |
+| [51407051709](https://github.com/auenkr/cadence-rust/actions/runs/51407051709) | rustsec-release.yml | defaults |
+| [51407733880](https://github.com/auenkr/cadence-rust/actions/runs/51407733880) | docker-dropin-e2e.yml | db=postgres worker_impl=rust archival=true canary=true |
+| [51407739909](https://github.com/auenkr/cadence-rust/actions/runs/51407739909) | docker-dropin-e2e.yml | db=cassandra worker_impl=rust archival=true canary=true |
+| [51407747107](https://github.com/auenkr/cadence-rust/actions/runs/51407747107) | rust-ci.yml | mongodb_persistence=true |
+
+The [candidate security audit](https://github.com/auenkr/cadence-rust/actions/runs/51407051709)
+passed on `1378cc6580fe816f8474536e2b6433761e2c51db`. The 12 checksums
+verified. The lockfile and both summary files matched the initial scan byte
+for byte. [Candidate provenance](candidate-provenance.txt) identifies the
+source tree, release lock, scanner and both advisory databases.
+
+## Mixed-service results
+
+[Executable SHA-256 ledger](binaries.csv) records the run and artifact
+identities. Native backend tests start all four Rust services. The Go SDK
+runs outside the cluster.
+
+- [MongoDB restart](https://github.com/auenkr/cadence-rust/actions/runs/51406668152)
+  succeeded on `b13209b67faa6e149e89f18b3c6d47e41393ad4c`. Run
+  `f37b61ee-9df4-4868-8333-7ef617d94806` advanced from one to two completed
+  decisions after the database, services and application worker restarted.
+  The MongoDB checkpoint matched byte for byte. The SQLite file list was empty.
+- [SQLite upgrade](https://github.com/auenkr/cadence-rust/actions/runs/51406386676)
+  succeeded on `b13209b67faa6e149e89f18b3c6d47e41393ad4c`. The baseline was
+  `auenkr/server@sha256:799c018c584110f3cd041e3d8139271eaa132b3e71fa981e508583ea638c960d`.
+  The database inodes remained 9541193 and 9541194. The original run
+  `e53fbbc4-2f2b-410d-b3e6-70d283b228fd` advanced from one to two completed
+  decisions after the candidate reopened those files.
+- [DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/51406675524)
+  succeeded on `b13209b67faa6e149e89f18b3c6d47e41393ad4c`. Counts before and
+  after restart agreed for execution (18), history (68), Matching (33) and
+  visibility (22). There were zero SQLite files. The original run
+  `9e9284e0-39c0-43c7-afd6-2bf4c813f19c` advanced from one to two completed decisions.
+- [Matching live dependencies](https://github.com/auenkr/cadence-rust/actions/runs/51406653973)
+  succeeded on `b13209b67faa6e149e89f18b3c6d47e41393ad4c`. SQLite, MySQL,
+  Cassandra and Go peer lanes all supplied the same source SHA and exit
+  status zero. The peer lane includes the pinned Go shard distributor
+  handlers and delivery to Go History.
+- [MongoDB interoperability](https://github.com/auenkr/cadence-rust/actions/runs/51407747107)
+  succeeded on `1378cc6580fe816f8474536e2b6433761e2c51db`. The artifact
+  contains successful Go seed and verification exits and seven passing Rust
+  tests across interoperability, standalone and replica restart.
+
+## Clean workspace qualification
+
+[Default workspace](https://github.com/auenkr/cadence-rust/actions/runs/51407033472)
+succeeded on `1378cc6580fe816f8474536e2b6433761e2c51db`. Artifact 17696042379
+records Clippy and test exits of zero. The locked workspace ran under
+`/home/runner/work/_temp/cargo-target-final` with 4,114 passed, zero failed
+and 35 ignored. Tests covered malformed base64 and empty memo fields, signal
+input accounting, validated start size, sticky fallback, closed visibility
+ownership with and without archival, SQL row buffers and limiter sweep timing.
+
+[Additional capacity](https://github.com/auenkr/cadence-rust/actions/runs/51413409364)
+and [fixed load and recovery](https://github.com/auenkr/cadence-rust/actions/runs/51413417507)
+were dispatched at `1378cc6580fe816f8474536e2b6433761e2c51db` with the same
+benchmark inputs as above, using fresh builds. The first uses
+`stage=capacity rate=25,50` and the second `stage=fixed-recovery rate=5`.
+
+[Workspace with DynamoDB](https://github.com/auenkr/cadence-rust/actions/runs/51407039611)
+succeeded at the same source. Artifact 17696407652 records 4,114 passed,
+zero failed and 37 ignored. Both clean builds recorded the same source
+and dedicated target path, Clippy and test exits of zero, and a passing
+Worker SQL check. Artifact 17696561637 separately passed the DynamoDB
+Local write, restart read, staging write and staging read tests.
+
+[Packaged rehearsal](https://github.com/auenkr/cadence-rust/actions/runs/51407045484)
+succeeded on `1378cc6580fe816f8474536e2b6433761e2c51db`. The optimized image
+verified all three executable checksums. Both MySQL and DynamoDB Local
+ran all four server processes, completed an SDK echo before and after a
+server restart and returned the original completion event at event ID 11.
+Docker Hub login and pushes were disabled.
+
+## Fixed arrivals
+
+[Arrival ledger](arrivals.csv) retains both implementations, the underlying
+run and artifact, exact source revision and SHA-256 of the four running
+services. The paired workflow enforces the latency and backlog limits on
+both implementations. Each arm must complete the expected requests without
+errors, have a valid load generator, meet p99 at or below one second, and
+finish the arrival window with at most 1% outstanding (minimum two).
+
+[Run 51406379596](https://github.com/auenkr/cadence-rust/actions/runs/51406379596)
+on `b13209b67faa6e149e89f18b3c6d47e41393ad4c` had a **failed paired gate**.
+Both arms completed 9,000/9,000 on an EPYC 9V45. Rust met all targets in each
+repetition at 100 starts/s. Completion p99 was 182, 440 and 486 ms, with 8,
+8 and 9 outstanding. Go missed both limits in all three repetitions with
+p99 of 34.24, 36.19 and 29.78 seconds and 2,054, 2,053 and 1,889 outstanding.
+All six generators were valid. The measurement stage exited zero with no
+runner errors. The suite exited one. The three sets of Rust process hashes
+matched their build manifest.
+
+[Repeat 51417260716](https://github.com/auenkr/cadence-rust/actions/runs/51417260716)
+uses the identical 100 starts/s inputs on the corrected release source
+`1378cc6580fe816f8474536e2b6433761e2c51db`.
+
+## Drop-in and archival checks
+
+The [canary case ledger](canaries.csv) counts closed required workflows
+and direct children for the basic and advanced suites. A visibility probe
+checks its own execution. The filestore diagnostic separately checks
+whether a visibility file with matching close time and run fingerprint
+was present for each archived history at collection.
+
+- [MySQL](https://github.com/auenkr/cadence-rust/actions/runs/51406400986)
+  passed all jobs at `b13209b67faa6e149e89f18b3c6d47e41393ad4c`. The
+  sample and restart exit was zero. Each implementation completed 248
+  basic and 336 advanced executions with zero incomplete cases. Both
+  completed 23 visibility probes and 20 history probes. On the zero-day
+  domain, 130 of 131 Rust history files and 129 of 129 Go files had a
+  matching visibility file. The unmatched Rust history closed at Unix
+  nanosecond 1798054000544977656 and was archived 2,966,464 ns later.
+  The two-minute jitter range permits immediate deletion. This remains
+  a risk with zero-day retention even when all required canaries pass.
