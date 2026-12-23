@@ -518,6 +518,16 @@ mod tests {
             store.update(&update_request(1, 99, 5)),
             Err(PersistenceError::ConditionFailed(_))
         ));
+        // A rejected workflow transaction must leave the locked execution row
+        // untouched before a later valid update is allowed to commit.
+        assert_eq!(
+            store
+                .get(1, DOMAIN, "sqlite-wf", RUN)
+                .unwrap()
+                .execution_info
+                .next_event_id,
+            3
+        );
         store.update(&update_request(1, 3, 5)).unwrap();
         assert_eq!(
             store
