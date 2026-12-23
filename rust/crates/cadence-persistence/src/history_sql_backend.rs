@@ -40,6 +40,10 @@ pub enum Column {
 }
 pub trait SqlTx {
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError>;
+    /// Let drivers that own their bind parameters reuse encoded workflow buffers.
+    fn execute_owned(&mut self, sql: &str, params: Vec<Value>) -> Result<u64, PersistenceError> {
+        self.execute(sql, &params)
+    }
     fn query(
         &mut self,
         sql: &str,
@@ -140,16 +144,15 @@ fn postgres_error(error: postgres::Error) -> PersistenceError {
         _ => internal(error),
     }
 }
-fn mysql_params(params: &[Value]) -> mysql::Params {
+fn mysql_params(params: impl Iterator<Item = Value>) -> mysql::Params {
     mysql::Params::Positional(
         params
-            .iter()
             .map(|v| match v {
-                Value::I32(v) => (*v).into(),
-                Value::I64(v) => (*v).into(),
-                Value::Bytes(v) => v.clone().into(),
-                Value::Text(v) => v.clone().into(),
-                Value::Timestamp(v) => (*v).into(),
+                Value::I32(v) => v.into(),
+                Value::I64(v) => v.into(),
+                Value::Bytes(v) => mysql::Value::Bytes(v),
+                Value::Text(v) => mysql::Value::Bytes(v.into_bytes()),
+                Value::Timestamp(v) => v.into(),
             })
             .collect(),
     )
@@ -180,11 +183,9 @@ impl<Q: Queryable> MySqlTx<'_, Q> {
         }
         mysql_error(error)
     }
-}
-impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
+    fn execute_params(&mut self, sql: &str, params: mysql::Params) -> Result<u64, PersistenceError> {
         sql_stats::count(&sql_stats::STATEMENTS);
-        let affected = match self.tx.exec_iter(sql, mysql_params(params)) {
+        let affected = match self.tx.exec_iter(sql, params) {
             Ok(result) => {
                 let affected = result.affected_rows();
                 // Dropping the result drains any remaining packets.
@@ -202,6 +203,14 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
         };
         Ok(affected)
     }
+}
+impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
+    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
+        self.execute_params(sql, mysql_params(params.iter().cloned()))
+    }
+    fn execute_owned(&mut self, sql: &str, params: Vec<Value>) -> Result<u64, PersistenceError> {
+        self.execute_params(sql, mysql_params(params.into_iter()))
+    }
     fn query(
         &mut self,
         sql: &str,
@@ -211,10 +220,11 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
         sql_stats::count(&sql_stats::QUERIES);
         let rows: Vec<mysql::Row> = self
             .tx
-            .exec(sql, mysql_params(params))
+            .exec(sql, mysql_params(params.iter().cloned()))
             .map_err(|e| self.fail(e))?;
         rows.into_iter()
-            .map(|row| {
+            .map(|mut row| {
+                // The projection visits each column once, in positional order.
                 columns
                     .iter()
                     .enumerate()
@@ -226,27 +236,27 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
                         };
                         match col {
                             Column::I32 => row
-                                .get_opt::<i32, _>(i)
+                                .take_opt::<i32, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::I32)
                                 .map_err(internal),
                             Column::I64 => row
-                                .get_opt::<i64, _>(i)
+                                .take_opt::<i64, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::I64)
                                 .map_err(internal),
                             Column::Bytes => row
-                                .get_opt::<Option<Vec<u8>>, _>(i)
+                                .take_opt::<Option<Vec<u8>>, _>(i)
                                 .ok_or_else(bad)?
                                 .map(|value| Value::Bytes(value.unwrap_or_default()))
                                 .map_err(internal),
                             Column::Text => row
-                                .get_opt::<String, _>(i)
+                                .take_opt::<String, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::Text)
                                 .map_err(internal),
                             Column::Timestamp => row
-                                .get_opt::<chrono::NaiveDateTime, _>(i)
+                                .take_opt::<chrono::NaiveDateTime, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::Timestamp)
                                 .map_err(internal),
@@ -566,6 +576,46 @@ impl Value {
                 .timestamp_nanos_opt()
                 .ok_or_else(|| internal("SQL timestamp out of range")),
             _ => Err(internal("expected SQL timestamp")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod mysql_tests {
+    use super::{mysql_params, Value};
+
+    #[test]
+    fn owned_parameters_reuse_buffers_and_preserve_driver_values() {
+        let blob = vec![0xff_u8; 4096];
+        let text = String::from("workflow-λ");
+        let blob_ptr = blob.as_ptr();
+        let text_ptr = text.as_ptr();
+        let time = chrono::DateTime::from_timestamp(1_700_000_000, 123_456_000)
+            .unwrap()
+            .naive_utc();
+        let expected = vec![
+            mysql::Value::from(-7_i32),
+            i64::MAX.into(),
+            blob.clone().into(),
+            text.clone().into(),
+            time.into(),
+        ];
+        let params = vec![
+            Value::I32(-7),
+            Value::I64(i64::MAX),
+            Value::Bytes(blob),
+            Value::Text(text),
+            Value::Timestamp(time),
+        ];
+        let mysql::Params::Positional(values) = mysql_params(params.into_iter()) else {
+            panic!("expected positional parameters");
+        };
+        assert_eq!(values, expected);
+        for (value, ptr) in values[2..4].iter().zip([blob_ptr, text_ptr]) {
+            let mysql::Value::Bytes(bytes) = value else {
+                panic!("expected byte parameter");
+            };
+            assert_eq!(bytes.as_ptr(), ptr);
         }
     }
 }

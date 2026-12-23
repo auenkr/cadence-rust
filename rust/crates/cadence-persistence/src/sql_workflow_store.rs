@@ -239,7 +239,7 @@ impl SqlWorkflowStore {
             values.extend_from_slice(key);
             Statement::UpdateExecution
         };
-        let result = tx.execute(self.backend.dialect().statement(statement), &values);
+        let result = tx.execute_owned(self.backend.dialect().statement(statement), values);
         let count = match result {
             Err(PersistenceError::ConditionFailed(_)) if insert => {
                 return Err(PersistenceError::WorkflowAlreadyStarted {
@@ -306,7 +306,7 @@ impl SqlWorkflowStore {
             } else {
                 multi_row_insert(&single, rows)
             };
-            tx.execute(&query, &params)?;
+            tx.execute_owned(&query, params)?;
         }
         if !delete.is_empty() {
             let query = workflow_state_map_statement(
@@ -317,7 +317,7 @@ impl SqlWorkflowStore {
             );
             let mut params = k.to_vec();
             params.extend(delete);
-            tx.execute(&query, &params)?;
+            tx.execute_owned(&query, params)?;
         }
         Ok(())
     }
@@ -541,11 +541,11 @@ impl SqlWorkflowStore {
                 Value::Bytes(blob.data.clone()),
                 Value::Text(blob.encoding.clone()),
             ]);
-            tx.execute(
+            tx.execute_owned(
                 self.backend
                     .dialect()
                     .statement(Statement::InsertBufferedEvent),
-                &params,
+                params,
             )?;
         }
         Ok(())
