@@ -21,7 +21,7 @@ services:
 
   cadence:
     <<: *limits
-    image: auenkr/server:v0.5.1-auto-setup@sha256:799c018c584110f3cd041e3d8139271eaa132b3e71fa981e508583ea638c960d
+    image: auenkr/server:v0.6.0-auto-setup@sha256:9bfd828aba1ee3b6bb08004ce070aa5252d6abc5c987c9e5e5e6e315ad1ce804
     depends_on:
       mysql:
         condition: service_healthy

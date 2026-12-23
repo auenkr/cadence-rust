@@ -315,3 +315,20 @@ The [versioned image run](https://github.com/auenkr/cadence-rust/actions/runs/51
 was dispatched at that exact commit using `tag=v0.6.0 namespace=auenkr
 push_latest=false verify_only=false`. Docker Hub returned 404 for each
 versioned tag before dispatch. Git had no v0.6.0 tag.
+
+## Versioned images
+
+[Publish run 51433900664](https://github.com/auenkr/cadence-rust/actions/runs/51433900664)
+succeeded on `1378cc6580fe816f8474536e2b6433761e2c51db`. The three executable
+hashes matched the rehearsal exactly. Both SDK restart tests read back
+event 11 as WorkflowExecutionCompleted. Docker Hub returned the same five
+index digests as the push log. The Linux amd64 manifests were resolved
+from each published index. The moving tags were left unchanged.
+
+| Image | Index digest | Linux amd64 digest |
+| --- | --- | --- |
+| `auenkr/cadence-rust-frontend:v0.6.0` | `sha256:904e9530a4810d6984bce96c9de59b680ccb06e423babac71abbfed472cd0df9` | `sha256:f441b443fb2d65b413395dc990a0706079cda2360ac025caca5711b142b91886` |
+| `auenkr/cadence-rust-matching:v0.6.0` | `sha256:e0d5cf704570cb9c06cad9dd242be85b97144b333059c618b1e3bf8206902930` | `sha256:cda8c47e3a465da16ad3da6b37f6a2d750c6dcd5887a53d1de0ae3892e2dfade` |
+| `auenkr/cadence-rust-history:v0.6.0` | `sha256:8d6e6effe817b5c51fca5d1d8046213c171d8dbb8ffd6bd47d840d021998aa0f` | `sha256:d2f5f168d6d6c8c1e89c9e25831932f2f01c570c81573de20ad7c61a3acb29d5` |
+| `auenkr/cadence-rust-worker:v0.6.0` | `sha256:32b8e32502520ea02f224da4b309ce1259d1402c1c6496add1473b18ed30ec5e` | `sha256:719a3f41dc83294ea1bfce36c6011849f943ca652bac11937ca1f58044a6c4ac` |
+| `auenkr/server:v0.6.0-auto-setup` | `sha256:9bfd828aba1ee3b6bb08004ce070aa5252d6abc5c987c9e5e5e6e315ad1ce804` | `sha256:3b0fe843525085b2c65b5bf7146e27ab48c195c7a57dd954ab6dba112060868c` |
