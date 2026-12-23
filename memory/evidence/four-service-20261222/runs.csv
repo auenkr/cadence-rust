@@ -56,3 +56,8 @@ run,attempt,head_sha,workflow,conclusion,url
 51246301024,1,"caf66eed044112421ac03fb206aeda8e0dea5810","Evaluation harness checks","success","https://github.com/auenkr/cadence-rust/actions/runs/51246301024"
 51246094689,1,"b5a1dfe96fd3733b5634cd9abc84cb92f4c2e4ea","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51246094689/attempts/1"
 51246094689,2,"b5a1dfe96fd3733b5634cd9abc84cb92f4c2e4ea","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51246094689/attempts/2"
+51276939331,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51276939331"
+51275199094,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","History mixed gate (Rust History, Frontend and Matching; Go Worker)","success","https://github.com/auenkr/cadence-rust/actions/runs/51275199094"
+51275185832,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51275185832"
+51275003362,1,"dac5f71b42c5088ee97fcf4fc8267e1d81394bf7","rust-ci","success","https://github.com/auenkr/cadence-rust/actions/runs/51275003362"
+51274414173,1,"77f567b9651f1124bcd4a735b2f95921a2830b8b","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51274414173"

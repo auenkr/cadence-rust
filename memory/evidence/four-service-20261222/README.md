@@ -349,3 +349,49 @@ alone reached 15.5–15.9 s at p99. More idle connections and changes to poller
 counts or Matching wait times have not established repeatable performance.
 The [measurements](matching-results.csv) and [harness checks](https://github.com/auenkr/cadence-rust/actions/runs/51246301024)
 support keeping the existing defaults and withholding a release.
+
+## Borrowed SQL execution fields
+
+Revision `dac5f71b42c5088ee97fcf4fc8267e1d81394bf7` borrows the execution
+fields from a snapshot or mutation during SQL writes. Updates previously
+copied the execution metadata and blobs into a temporary snapshot, then
+cloned it again. Inserts also copied unrelated state maps and task lists.
+The writer now reuses the validated key and sets the insert timestamp only
+on the SQL representation. It keeps the SQL statements, lock order, transaction
+boundaries and SDK wire format intact.
+
+[Push CI](https://github.com/auenkr/cadence-rust/actions/runs/51275003362)
+and [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/51275185832)
+passed. Clean CI ran Clippy followed by workspace tests in
+`/home/runner/work/_temp/cargo-target-final`. All three exit files
+(Clippy, tests and Worker SQL queue) report zero. The workspace had
+4,108 passes, no failures and 35 ignored tests. The new regression test
+checks byte equivalence for ThriftRW and ThriftRW Snappy with version
+histories, checksums, a 4 KiB execution context and zero or supplied timestamps.
+
+[MySQL mixed recovery](https://github.com/auenkr/cadence-rust/actions/runs/51275199094)
+passed 434 steps with no failures. This interoperability test intentionally
+used a Go Worker with Rust Frontend, Matching and two Rust History hosts.
+It exercised primary loss, loss of both History hosts and MySQL restart.
+Built and launched SHA-256 values agreed in artifact 17637509952.
+
+| Executable | SHA-256 |
+| --- | --- |
+| cadence-server | `55959f3d896ef77937a4048a3b0677ea42adac37a103c08388642f82ae9a65cc` |
+| cadence-history | `714725b53b9eb6ae80d84460b8c8b947ab1bb7857077986cb38dc0398f8c7ee9` |
+
+### SQL diagnostics on the previous binaries
+
+[Default cache](https://github.com/auenkr/cadence-rust/actions/runs/51274414173)
+and [2,048 cache entries](https://github.com/auenkr/cadence-rust/actions/runs/51276939331)
+used the same prior source 597596240, eight SDK pollers and the 20 / 8 History
+pools. Both failed paired qualification at 100 starts/s. MySQL general logging
+was enabled for about five seconds, with only one pair per rate. These are
+diagnostic samples, excluded from release capacity estimates.
+
+The [read counts](sql-read-samples.csv) show 254 Rust activity map reads
+at 50 starts/s and 917 at 100 starts/s on the same EPYC 9V45 host.
+On a different EPYC 9V74 runner with the larger cache, 496 activity map
+reads coincided with 410 task reads and worse latency. Query counts reflect
+different amounts of work completed during the sample. They do not establish
+a cache benefit. No cache default changed.
