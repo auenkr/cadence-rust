@@ -179,9 +179,7 @@ jobs:
             -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_URI=file:///etc/cadence/archival/visibility \
             -v "$GITHUB_WORKSPACE/out/archival:/etc/cadence/archival" \
             -v "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml:/etc/cadence/dynamicconfig/canary_es.yaml:ro" "$IMG"
-          for i in $(seq 1 120); do
-            out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
-          done
+          bash evals/e2e/docker-drop-in/wait-for-canary.sh
           docker ps | tee out/ps.txt
       - name: Run advanced canary cases
         run: |
