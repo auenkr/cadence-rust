@@ -51,3 +51,5 @@ run,attempt,head_sha,workflow,conclusion,url
 51239382107,1,"d927ce7496dfe95e44adb2e08b4518e672b24919","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51239382107"
 51239377033,1,"d927ce7496dfe95e44adb2e08b4518e672b24919","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51239377033"
 51239371784,1,"d927ce7496dfe95e44adb2e08b4518e672b24919","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51239371784"
+51242739267,1,"ad91e4b12b32ad6326d6506cba2ee86dcbc003a1","SDK service fixed arrival benchmark","failure","https://github.com/auenkr/cadence-rust/actions/runs/51242739267"
+51242531948,1,"ad91e4b12b32ad6326d6506cba2ee86dcbc003a1","SDK service fixed arrival benchmark","success","https://github.com/auenkr/cadence-rust/actions/runs/51242531948"

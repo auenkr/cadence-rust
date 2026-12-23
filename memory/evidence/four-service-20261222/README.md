@@ -302,3 +302,25 @@ cover mismatched service names, absent or incorrect Worker hashes, and missing
 or short interruption timestamps. Both the suite and the comparison report
 now check all four process hashes and require a three-second MySQL outage
 before accepting recovery.
+
+### Eight SDK pollers
+
+The [stricter recovery gate](https://github.com/auenkr/cadence-rust/actions/runs/51242531948)
+passed with the original 16 pollers. The six recorded outages lasted
+3.012–3.018 seconds. Each server completed all 450 workflows during the
+recovery trial and recovered in the first five-second window each time.
+
+The [eight-poller trial](https://github.com/auenkr/cadence-rust/actions/runs/51242739267)
+on Xeon 6975P-C retained the 20 / 8 History pools and default Matching
+settings. At 50 starts/s, Rust p99 was 110–111 ms and Go p99 was 143–152 ms.
+Both passed all three repetitions. At 100 starts/s, Rust p99 was 118–125 ms
+and Go p99 was 21.0–22.1 s. Both servers completed all 9,000 workflows.
+Rust had 7–9 outstanding at measurement end. Go had 1,438–1,469.
+
+At 100 starts/s the two shared cores provide 20 CPU-ms per arrival.
+Across the four services and MySQL, Rust consumed about 14 CPU-ms per
+workflow and Go about 26 CPU-ms, including drain time. MySQL alone used
+about 7 and 12 CPU-ms respectively. The Go arm prepared 223,246–224,072
+statements per repetition versus 138–170 in the Rust arm. These counts
+include background work. They help explain the reference server's queue
+growth but do not establish the impact of any particular driver change.

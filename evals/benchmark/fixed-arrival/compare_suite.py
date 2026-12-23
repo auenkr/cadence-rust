@@ -9,6 +9,7 @@ import statistics
 
 
 SERVICES = ("frontend", "matching", "history", "worker")
+STACK = SERVICES + ("mysql",)
 
 
 def verified_deployment(manifest, key, arm, service=None):
@@ -72,11 +73,11 @@ def aggregate(stage, arm, service=None):
         resources.append({
             service: next((v for k, v in containers.items()
                            if k.endswith(f"-{service}-1")), {})
-            for service in SERVICES
+            for service in STACK
         })
 
-    def total(metric, scale=1):
-        values = [[core[s].get(metric) for s in SERVICES] for core in resources]
+    def total(metric, scale=1, names=SERVICES):
+        values = [[core[s].get(metric) for s in names] for core in resources]
         return median(None if None in row else sum(row) / scale for row in values)
 
     return {
@@ -91,6 +92,8 @@ def aggregate(stage, arm, service=None):
             for p in ("p50", "p95", "p99")
         },
         "cpu": total("average_cpu_cores"),
+        "stack_cpu_ms_per_workflow": total("cpu_seconds", arrivals / 1000, STACK),
+        "mysql_cpu_ms_per_workflow": total("cpu_seconds", arrivals / 1000, ("mysql",)),
         "memory": total("peak_cgroup_memory_bytes", 1048576),
         "rss": total("peak_summed_process_rss_bytes", 1048576),
         "per_service": {
@@ -137,7 +140,7 @@ def build(paths, statuses):
             for arm in ("go", "rust"):
                 result = aggregate(stage, arm, suite["service"])
                 status = "target met" if result["target_met"] else "target missed"
-                if stage["mode"] in ("fixed", "capacity") and result["target_met"]:
+                if stage["mode"] == "capacity" and result["target_met"]:
                     passing[arm].append(stage["rate"])
                 if stage["mode"] == "recovery":
                     runs = arm_runs(stage, arm).values()
@@ -153,6 +156,11 @@ def build(paths, statuses):
                 lines.append(f"| {arm} | {result['runs']}/{result['expected']} | {status} | "
                              f"{result['correct']} | {result['errors']} | "
                              + " | ".join(map(fmt, metrics)) + " |")
+                if result["stack_cpu_ms_per_workflow"] is not None:
+                    details.append(
+                        f"- {arm} services and MySQL used {fmt(result['stack_cpu_ms_per_workflow'])} "
+                        f"CPU-ms per workflow, including {fmt(result['mysql_cpu_ms_per_workflow'])} "
+                        "CPU-ms for MySQL. The measurement includes drain time.")
                 for name, (cpu, memory, rss) in result["per_service"].items():
                     if cpu is not None:
                         mib = [fmt(v / 1048576 if v is not None else None) for v in (memory, rss)]

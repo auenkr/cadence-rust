@@ -54,6 +54,23 @@ class ComparisonTests(unittest.TestCase):
         del live["worker"]
         self.assertFalse(aggregate(self.stage, "rust")["complete"])
 
+    def test_cpu_cost_uses_all_five_containers_and_complete_runs(self):
+        run = self.stage["runs"]["02-rust"]
+        containers = {f"test-{s}-1": {"cpu_seconds": 0.07, "average_cpu_cores": 0.25}
+                      for s in ("frontend", "matching", "history", "worker", "mysql")}
+        run["resources"] = {"containers": containers}
+        self.assertIn("5.00 CPU-ms per workflow, including 1.00 CPU-ms for MySQL", self.render())
+        self.assertEqual(aggregate(self.stage, "rust")["cpu"], 1)
+        run["correct"] = 69
+        self.assertNotIn("CPU-ms per workflow", self.render())
+        run["correct"] = 70
+        del containers["test-mysql-1"]
+        self.assertNotIn("CPU-ms per workflow", self.render())
+
+    def test_fixed_rate_is_not_a_capacity_result(self):
+        self.stage["mode"] = "fixed"
+        self.assertNotIn("Highest passing tested rate", self.render())
+
     def test_suite_service_cannot_be_downgraded_by_missing_manifest_fields(self):
         self.assertFalse(aggregate(self.stage, "rust", "all")["complete"])
         del self.stage["manifest"]["service"]
