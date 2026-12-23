@@ -226,10 +226,15 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
         // row as it arrives instead of first materializing a Vec<Row> and then
         // allocating a second Vec for the persistence representation.
         let discard = self.discard;
-        let mut result = self
-            .tx
-            .exec_iter(sql, mysql_params(params.iter().cloned()))
-            .map_err(|e| self.fail(e))?;
+        let mut result = match self.tx.exec_iter(sql, mysql_params(params.iter().cloned())) {
+            Ok(result) => result,
+            Err(error) => {
+                if error.is_connectivity_error() {
+                    discard.store(true, std::sync::atomic::Ordering::Release);
+                }
+                return Err(mysql_error(error));
+            }
+        };
         let mut rows = Vec::new();
         for row in &mut result {
             let mut row = match row {
