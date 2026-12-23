@@ -310,14 +310,46 @@ jobs:
             out
             !out/cadence-cli
           retention-days: 3
-  # Canary suites run in parallel with the drop-in e2e job (user rule 2026-12-04: e2e includes both canaries).
-  canary:
+  # A cold release build can consume most of an 85-minute canary job.
+  # Populate the same cache both suites use while drop-in runs independently.
+  canary-binaries:
     if: ${{ !inputs.worker_only && inputs.canary != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+      - id: binkey
+        run: echo "key=canary-bin-v1-$(git rev-parse HEAD:rust)-$(git rev-parse HEAD:go)-$(git rev-parse HEAD:go-overlay)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: binaries
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
+          lookup-only: true
+      - if: steps.binaries.outputs.cache-hit != 'true'
+        run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: docker/setup-buildx-action@v3
+        if: steps.binaries.outputs.cache-hit != 'true'
+      - uses: crazy-max/ghaction-github-runtime@v3
+        if: steps.binaries.outputs.cache-hit != 'true'
+      - name: Build shared canary binaries
+        if: steps.binaries.outputs.cache-hit != 'true'
+        run: |
+          docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=.rust-bin \
+            --cache-from type=gha,scope=canary-rust-bin .
+          test -s .rust-bin/cadence-server.sha256
+      - uses: actions/cache/save@v4
+        if: steps.binaries.outputs.cache-hit != 'true'
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
+  canary:
+    needs: canary-binaries
     uses: ./.github/workflows/canary.yml
     with:
       database: ${{ inputs.db || 'mysql' }}
   canary-advanced:
-    if: ${{ !inputs.worker_only && inputs.canary != 'false' }}
+    needs: canary-binaries
     uses: ./.github/workflows/canary-advanced.yml
     with:
       database: ${{ inputs.db || 'mysql' }}
