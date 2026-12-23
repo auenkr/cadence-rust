@@ -643,3 +643,18 @@ The two MySQL timing tests recorded these identical release binaries.
 | cadence-server | `33f5343098dc132d97adcbed62e0b9909a85ee98547f6a085f26efb5a8c406d1` |
 | cadence-history | `db767aba51c187a0956fb387a4d976486ae7726506749207856509e076256083` |
 | cadence-worker | `16fc77a76b442e9d49b4991f71b6ca6a5a2846aa4020f67482cd564df37ad668` |
+
+### MySQL workflow transaction row decoding
+
+`967de1585f70801b0aeec91d06a591bd14890629` changes the MySQL SQL transaction
+adapter to decode query rows as they arrive. Workflow transaction reads usually
+return zero or one row; this avoids first collecting driver `Row` objects and
+then allocating the persistence rows. SQL text, bind values, lock order,
+transaction boundaries, commit behavior and error categories are unchanged.
+The SQLite workflow conformance test also verifies that a failed condition
+leaves the execution row unchanged before a subsequent valid update commits.
+
+[Persistence CI](https://github.com/auenkr/cadence-rust/actions/runs/51404430718)
+passed formatting, Clippy and the `cadence-persistence` package tests on that
+SHA. No dedicated before/after CPU benchmark was run, so the expected reduction
+in per-query allocation cost is not quantified.
