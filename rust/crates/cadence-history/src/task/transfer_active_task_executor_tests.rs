@@ -369,6 +369,8 @@ struct TDeps {
     activity: Mutex<Vec<AddMatchingTaskRequest>>,
     decision: Mutex<Vec<AddMatchingTaskRequest>>,
     closed: Mutex<Vec<VisibilityRecord>>,
+    archived: Mutex<Vec<VisibilityRecord>>,
+    archive_enabled: std::sync::atomic::AtomicBool,
     started: Mutex<Vec<VisibilityRecord>>,
     upserted: Mutex<Vec<VisibilityRecord>>,
     context_header: std::sync::atomic::AtomicBool,
@@ -402,6 +404,7 @@ impl TransferDependencies for TDeps {
         Ok(VisibilityDomain {
             name: "vis-domain".into(),
             retention_days: 3,
+            archive_visibility: self.archive_enabled.load(Ordering::SeqCst),
             ..Default::default()
         })
     }
@@ -435,7 +438,8 @@ impl TransferDependencies for TDeps {
     fn visibility_archival_time_limit(&self) -> Duration {
         Duration::from_secs(1)
     }
-    async fn archive_visibility(&self, _: VisibilityRecord, _: VisibilityDomain) -> Result<()> {
+    async fn archive_visibility(&self, r: VisibilityRecord, _: VisibilityDomain) -> Result<()> {
+        self.archived.lock().unwrap().push(r);
         Ok(())
     }
 }
@@ -1017,6 +1021,23 @@ async fn record_workflow_closed_task_only_records_visibility() {
         .unwrap();
     assert!(h.deps.log().is_empty());
     assert_eq!(h.tdeps.closed.lock().unwrap().len(), 1);
+    assert!(h.tdeps.archived.lock().unwrap().is_empty());
+
+    let mut record = h.tdeps.closed.lock().unwrap().pop().unwrap();
+    let original = record.workflow_id.as_ptr();
+    assert!(!record.workflow_id.is_empty());
+    h.exec.base.record_workflow_closed(record).await.unwrap();
+    record = h.tdeps.closed.lock().unwrap().pop().unwrap();
+    assert_eq!(record.workflow_id.as_ptr(), original);
+
+    h.tdeps.archive_enabled.store(true, Ordering::SeqCst);
+    h.exec.base.record_workflow_closed(record).await.unwrap();
+    let closed = h.tdeps.closed.lock().unwrap();
+    let archived = h.tdeps.archived.lock().unwrap();
+    assert_eq!(closed.len(), 1);
+    assert_eq!(archived.len(), 1);
+    assert_eq!(closed[0].workflow_id, archived[0].workflow_id);
+    assert_eq!(closed[0].retention_seconds, archived[0].retention_seconds);
 }
 
 #[tokio::test]

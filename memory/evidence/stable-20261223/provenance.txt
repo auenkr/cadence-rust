@@ -1,0 +1,27 @@
+run_url=https://github.com/auenkr/cadence-rust/actions/runs/51402084441
+run_attempt=1
+workflow_sha=db4f2a9765182a11558e5864d07f4d075a35f410
+source_sha=db4f2a9765182a11558e5864d07f4d075a35f410
+rust_tree=48df8a1f3e3c736008cce1142da5c53f01d32485
+lock_blob=61b7cc188e6e851d609d0ba472461fc8c5de107d
+lock_sha256=9ff76d07d437c47950871514c09fa9cc8146b0ccc0f9dad9d62f968a4ba1f132
+runner_image=ubuntu26 20261214.36.1
+database_url=https://github.com/RustSec/advisory-db.git
+scope=all lockfile package entries; no advisory, severity, feature, OS, or architecture filters
+scanner_options=--no-fetch --no-yanked --color never
+cargo-audit-audit 0.23.0
+d63ce75d5f1055262ca95cc45aef4611e5d22adac270bfce52e65cac6b8990c2  /home/runner/work/_temp/release-audit-cargo-home/bin/cargo-audit
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+database_baseline_sha=35cac1c5054654c38bccc4e77818412dd03f1f3d
+database_baseline_tree=fd222e399ae27553ae8345bd5b022df0eb31d864
+database_baseline_commit_time=2026-12-08T12:47:55+01:00
+database_current_sha=6c06395c4661f1b5e775137d274fe4a5b7bab578
+database_current_tree=a7ec9285e7ac78f5b3e90eacdcf7db2fa9a1debd
+database_current_commit_time=2026-12-23T11:09:34+01:00
+database_fetch_time_utc=2026-12-23T18:07:34Z

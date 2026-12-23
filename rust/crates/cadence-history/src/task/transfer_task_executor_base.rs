@@ -381,6 +381,13 @@ impl TransferTaskExecutorBase {
         let domain = self.prepare_visibility(&mut record)?;
         record.retention_seconds = i64::from(domain.retention_days) * i64::from(SECONDS_IN_DAY);
         if !domain.sampled_for_longer_retention_enabled || domain.sampled_for_longer_retention {
+            // Only two consumers need separate copies of the memo, headers and search attributes.
+            if !domain.archive_visibility {
+                return self
+                    .dependencies
+                    .record_workflow_execution_closed(record)
+                    .await;
+            }
             self.dependencies
                 .record_workflow_execution_closed(record.clone())
                 .await?;
