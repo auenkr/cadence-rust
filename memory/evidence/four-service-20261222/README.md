@@ -183,7 +183,7 @@ Exclude artifacts 17568647561 and 17571636047 when reproducing the totals.
 
 See the [Actions ledger](runs.csv), [canary and E2E hashes](canary-hashes.csv)
 and [live fixture hashes](live-hashes.csv) for provenance. The Actions ledger
-reports the final attempt of each workflow. Original failures and superseded
+reports the final attempt of each workflow and both attempts for the clean eight-poller run. Original failures and superseded
 runs are retained in the notes and records above.
 
 ## History connection reuse experiment
@@ -324,3 +324,28 @@ about 7 and 12 CPU-ms respectively. The Go arm prepared 223,246–224,072
 statements per repetition versus 138–170 in the Rust arm. These counts
 include background work. They help explain the reference server's queue
 growth but do not establish the impact of any particular driver change.
+
+### Clean eight-poller repeat and release decision
+
+GitHub [lost contact with the first runner](https://github.com/auenkr/cadence-rust/actions/runs/51246094689/attempts/1)
+before it uploaded any measurements. The [second attempt](https://github.com/auenkr/cadence-rust/actions/runs/51246094689/attempts/2)
+built the binaries from scratch and measured three alternating pairs per rate
+on an EPYC 7763. The live Rust executable hashes matched the cached Xeon
+trial for all four services. Both trials used the same SDK workload and pool
+settings. Different hosts preclude attributing the gap to a single cause.
+
+| Starts/s | Arm | Correct | Completion p99 | Outstanding at end | Repetitions passing |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 50 | Rust | 4,500/4,500 | 125–129 ms | 3–5 | 3/3 |
+| 50 | Go | 4,500/4,500 | 16.4–16.7 s | 648–658 | 0/3 |
+| 100 | Rust | 9,000/9,000 | 29.4–30.3 s | 1,907–1,980 | 0/3 |
+| 100 | Go | 1,168/9,000 | 64.4–64.8 s | 2,881–2,895 | 0/3 |
+
+Go reported 7,832 start-to-close timeouts at 100/s. Rust recorded no workflow
+errors but spent 33.5–34.0 CPU-ms per workflow including MySQL and drain time,
+above the available 20 CPU-ms per arrival. Even the successful 50/s Rust runs
+used 24.4–24.9 CPU-ms per workflow on this runner. At 100/s, decision wait
+alone reached 15.5–15.9 s at p99. More idle connections and changes to poller
+counts or Matching wait times have not established repeatable performance.
+The [measurements](matching-results.csv) and [harness checks](https://github.com/auenkr/cadence-rust/actions/runs/51246301024)
+support keeping the existing defaults and withholding a release.
