@@ -48,10 +48,22 @@ pub struct WorkflowCache {
     domains: Arc<dyn DomainNames>,
     external_factory: Arc<dyn LimiterFactory>,
     internal_factory: Arc<dyn LimiterFactory>,
-    items: Mutex<HashMap<(String, String), Item>>,
+    items: Mutex<CacheState>,
     ttl: Duration,
     max_count: usize,
     observer: Arc<dyn WorkflowCacheObserver>,
+}
+struct CacheState {
+    items: HashMap<(String, String), Item>,
+    next_expiration_sweep: Instant,
+}
+fn sweep_expired_if_due(cache: &mut CacheState, now: Instant, ttl: Duration) {
+    if now >= cache.next_expiration_sweep {
+        cache
+            .items
+            .retain(|_, item| ttl.is_zero() || now.duration_since(item.created) <= ttl);
+        cache.next_expiration_sweep = now + Duration::from_secs(1);
+    }
 }
 impl WorkflowCache {
     pub fn new(
@@ -65,7 +77,10 @@ impl WorkflowCache {
             domains,
             external_factory,
             internal_factory,
-            items: Mutex::new(HashMap::new()),
+            items: Mutex::new(CacheState {
+                items: HashMap::new(),
+                next_expiration_sweep: Instant::now(),
+            }),
             ttl,
             max_count,
             observer: Arc::new(NoopObserver),
@@ -93,9 +108,19 @@ impl WorkflowCache {
         self.observer.cache_size(self.size());
         let key = (domain_name.clone(), workflow_id.to_owned());
         let now = Instant::now();
-        let mut items = self.items.lock().unwrap();
-        items.retain(|_, v| self.ttl.is_zero() || now.duration_since(v.created) <= self.ttl);
-        if let Some(v) = items.get_mut(&key) {
+        let mut cache = self.items.lock().unwrap();
+        // A full retain on every RPC made the common cache-hit path O(number of
+        // cached workflows). Sweep periodically; requested entries are still
+        // checked below, and expired entries are removed before capacity eviction.
+        sweep_expired_if_due(&mut cache, now, self.ttl);
+        if cache
+            .items
+            .get(&key)
+            .is_some_and(|v| !self.ttl.is_zero() && now.duration_since(v.created) > self.ttl)
+        {
+            cache.items.remove(&key);
+        }
+        if let Some(v) = cache.items.get_mut(&key) {
             v.last_access = now;
             return match kind {
                 RequestKind::External => {
@@ -130,13 +155,18 @@ impl WorkflowCache {
             external_count: WorkflowIdCountMetric::default(),
             internal_count: WorkflowIdCountMetric::default(),
         };
-        if self.max_count > 0 && items.len() >= self.max_count {
-            if let Some(old) = items
-                .iter()
-                .min_by_key(|(_, v)| v.last_access)
-                .map(|(k, _)| k.clone())
-            {
-                items.remove(&old);
+        if self.max_count > 0 && cache.items.len() >= self.max_count {
+            cache.items.retain(|_, v| {
+                self.ttl.is_zero() || now.duration_since(v.created) <= self.ttl
+            });
+            if cache.items.len() >= self.max_count {
+                if let Some(old) = cache.items
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_access)
+                    .map(|(k, _)| k.clone())
+                {
+                    cache.items.remove(&old);
+                }
             }
         }
         let allowed = match kind {
@@ -163,11 +193,51 @@ impl WorkflowCache {
                 allowed
             }
         };
-        items.insert(key, value);
+        cache.items.insert(key, value);
         allowed
     }
     pub fn size(&self) -> usize {
-        self.items.lock().unwrap().len()
+        self.items.lock().unwrap().items.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiration_sweep_is_bounded_to_once_per_second() {
+        let created = Instant::now();
+        let mut cache = CacheState {
+            items: HashMap::new(),
+            next_expiration_sweep: created,
+        };
+        let item = || Item {
+            external: Arc::new(Allow),
+            internal: Arc::new(Allow),
+            last_access: created,
+            created,
+            external_count: WorkflowIdCountMetric::default(),
+            internal_count: WorkflowIdCountMetric::default(),
+        };
+        cache.items.insert(("d".into(), "old".into()), item());
+        let ttl = Duration::from_millis(10);
+
+        sweep_expired_if_due(&mut cache, created, ttl);
+        assert_eq!(cache.items.len(), 1);
+        // An RPC a few milliseconds later must not scan the entire map again.
+        sweep_expired_if_due(&mut cache, created + Duration::from_millis(20), ttl);
+        assert_eq!(cache.items.len(), 1);
+        // The next scheduled sweep removes it.
+        sweep_expired_if_due(&mut cache, created + Duration::from_secs(1), ttl);
+        assert!(cache.items.is_empty());
+    }
+
+    struct Allow;
+    impl Limiter for Allow {
+        fn allow(&self) -> bool {
+            true
+        }
     }
 }
 #[derive(Debug, Default)]
