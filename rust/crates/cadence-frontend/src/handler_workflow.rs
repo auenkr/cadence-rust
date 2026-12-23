@@ -5020,7 +5020,7 @@ mod tests {
         let request = serde_json::json!({
             "domain": "shop",
             "workflowId": "order-24",
-            "requestId": "request-24",
+            "requestId": "550e8400-e29b-41d4-a716-446655440024",
             "executionStartToCloseTimeoutSeconds": 60,
             "taskStartToCloseTimeoutSeconds": 10,
             "workflowType": {"name": "Order"},

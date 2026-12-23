@@ -29,23 +29,21 @@ smoke() {
   cli() {
     timeout 10 docker exec cadence cadence --address cadence:7833 --transport grpc --domain release-smoke "$@"
   }
-  for ((attempt = 0; attempt < 45; attempt++)); do
-    if cli domain register --rd 1 || cli domain describe; then break; fi
-    test "$(docker inspect --format '{{.State.Running}}' cadence)" = true
-    sleep 3
-  done
-  cli domain describe
   for phase in initial restarted; do
     if [[ "$phase" == restarted ]]; then
       docker restart --time 30 cadence
-      # Do not register the domain again. It must survive the restart.
-      for ((attempt = 0; attempt < 45; attempt++)); do
-        if cli domain describe; then break; fi
-        test "$(docker inspect --format '{{.State.Running}}' cadence)" = true
-        sleep 3
-      done
-      cli domain describe | grep -Fx 'Status: REGISTERED'
     fi
+    # The CLI can exit zero on RPC failure. Require the registered domain
+    # in the response, and never create it again after the restart.
+    for ((attempt = 0; attempt < 45; attempt++)); do
+      if [[ "$phase" == initial ]]; then
+        cli domain register --rd 1 || true
+      fi
+      if cli domain describe | grep -Fx 'Status: REGISTERED'; then break; fi
+      test "$(docker inspect --format '{{.State.Running}}' cadence)" = true
+      sleep 3
+    done
+    test "$attempt" -lt 45
     processes=$(docker top cadence -eo pid,args)
     printf '%s\n' "$processes"
     for service in frontend matching history worker; do
