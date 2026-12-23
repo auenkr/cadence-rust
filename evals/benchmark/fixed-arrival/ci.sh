@@ -71,7 +71,11 @@ fi
 git rev-parse HEAD > evals/benchmark/fixed-arrival/evidence/run/head.txt
 sha256sum evals/benchmark/fixed-arrival/bin/* > evals/benchmark/fixed-arrival/evidence/run/drivers.sha256
 if [[ "${SUITE:-false}" == true ]]; then
-  python3 evals/benchmark/fixed-arrival/suite.py --service "$service"
-  exit $?
+  status=0
+  python3 evals/benchmark/fixed-arrival/suite.py --service "$service" || status=$?
+  if [[ "${COMPARE_SMT:-false}" == true ]]; then
+    ALTERNATE_SMT=true python3 evals/benchmark/fixed-arrival/suite.py --service "$service" || status=$?
+  fi
+  exit "$status"
 fi
 python3 evals/benchmark/fixed-arrival/run.py --service "$service" --rate "${RATE:-5}" --duration "${DURATION:-30}" --warmup "${WARMUP:-10}" --repetitions "${REPETITIONS:-1}" --repetition-offset "${REPETITION_OFFSET:-0}"

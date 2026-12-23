@@ -222,3 +222,16 @@ for arrival validity, errors, completion p99, outstanding work and process hashe
 Recovery requires a full healthy five-second window after connectivity returns.
 The separate exploratory paired workflow can record a capacity miss as a
 completed measurement. Check each repetition before drawing conclusions.
+
+### Check CPU placement
+
+Add `-f compare_smt=true` to the SDK capacity command to run a second
+diagnostic suite on the same runner. The regular suite keeps its original
+logical CPU order. On runners with two pairs of sibling threads, the second
+suite swaps the SDK worker with one service CPU so the two service CPUs
+switch between sharing one physical core and spanning both cores. The
+generator stays pinned. Both placements have the same logical CPU limits.
+Compare `manifest.thread_siblings` and `manifest.cpu_affinity` in
+`suite-summary.json` and `alternate-smt/suite-summary.json`. The diagnostic
+runs second and can also reflect changes in host load. Either suite can fail
+the job. Never substitute the diagnostic result for the regular suite.

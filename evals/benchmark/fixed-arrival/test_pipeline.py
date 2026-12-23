@@ -4,10 +4,24 @@ import unittest
 from unittest.mock import Mock
 from datetime import datetime, timezone, timedelta
 from report import summarize, percentiles, persistence_summary, backlog_series
-from run import check_generator, deployments, mysql_template, verify_mysql_config, worker_ready
+from run import check_generator, cpu_order, deployments, mysql_template, verify_mysql_config, worker_ready
 
 
 class PipelineTests(unittest.TestCase):
+    def test_cpu_comparison_preserves_budget_and_flips_service_siblings(self):
+        cpus = [1, 3, 5, 7]
+        for layout in ('aabb', 'abab', 'abba'):
+            siblings = dict(zip(cpus, layout))
+            self.assertEqual(cpu_order(cpus, siblings), cpus)
+            order = cpu_order(cpus, siblings, True)
+            self.assertEqual(order[0], cpus[0])
+            self.assertEqual(sorted(order), cpus)
+            self.assertNotEqual(siblings[order[2]] == siblings[order[3]], layout[2] == layout[3])
+        unique = dict(zip(cpus, 'abcd'))
+        self.assertEqual(cpu_order(cpus, unique), cpus)
+        with self.assertRaisesRegex(RuntimeError, 'two pairs'):
+            cpu_order(cpus, unique, True)
+
     def setUp(self):
         now=datetime.now(timezone.utc).isoformat()
         self.row=dict(run_id='r1',expected_result_sha256='hash',observed_result_sha256='hash',activity_completion_unix_nano=[int(datetime.now(timezone.utc).timestamp()*1e9)],workflow_id='w1',phase='measure',correct=True,start_ok=True,

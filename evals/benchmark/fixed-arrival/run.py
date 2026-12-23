@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fresh-database alternating single-service comparison. Heavy work: Actions only."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -13,6 +14,18 @@ ROOT = Path(__file__).resolve().parent
 OUT = Path(os.environ.get('BENCHMARK_OUTPUT_DIR', ROOT / 'evidence' / 'run'))
 EVENTS = []
 PROJECT = 'cadence-sdk-benchmark'
+
+
+def cpu_order(cpus, siblings, alternate=False):
+    """Keep the generator fixed and flip whether Cadence shares an SMT core."""
+    if not alternate:
+        return cpus
+    if sorted(Counter(siblings[c] for c in cpus).values()) != [2, 2]:
+        raise RuntimeError('CPU comparison requires two pairs of SMT siblings')
+    gen, worker, first, second = cpus
+    if siblings[worker] == siblings[first]:
+        return [gen, second, first, worker]
+    return [gen, first, worker, second]
 
 
 def run(command, name, env=None, timeout=600, check=True):
@@ -119,9 +132,13 @@ def main():
     if not 0 < a.rate <= 100000 or a.duration < 1 or a.warmup < 0 or a.repetitions < 1:
         p.error('invalid load parameters')
     OUT.mkdir(parents=True, exist_ok=True)
-    cpus = sorted(os.sched_getaffinity(0))
+    cpus = sorted(os.sched_getaffinity(0))[:4]
     if len(cpus) < 4:
         raise RuntimeError('need >=4 CPUs: generator, SDK worker, and two service CPUs')
+    siblings = {cpu: Path(f'/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list').read_text().strip()
+                for cpu in cpus}
+    alternate = os.environ.get('ALTERNATE_SMT') == 'true'
+    cpus = cpu_order(cpus, siblings, alternate)
     override = OUT / 'limits.yml'
     svc={s:{'cpuset':f'{cpus[2]},{cpus[3]}','cpus':1.0,'mem_limit':'1400m','memswap_limit':'1400m','pids_limit':2048}
          for s in ('frontend','matching','history','worker')}
@@ -166,6 +183,7 @@ def main():
                     sdk_lock_sha256=hashlib.sha256((ROOT/'go.sum').read_bytes()).hexdigest(),
                     driver_sha256=hashlib.sha256((ROOT/'bin/driver').read_bytes()).hexdigest(),
                     cpu_affinity={'generator':cpus[0], 'sdk_worker':cpus[1], 'services_and_db':cpus[2:4]},
+                    thread_siblings=siblings, alternate_smt=alternate,
                     hardware=capture(['lscpu']), protocol='open-loop-one-activity-v1',
                     variant={k:os.environ.get(k) for k in ('MYSQL_ARGS','MYSQL_TMPFS','HISTORY_MYSQL_IDLE','HISTORY_VISIBILITY_IDLE','MATCHING_MYSQL_IDLE','NUM_HISTORY_SHARDS','DYNAMIC_CONFIG_EXTRA','SINGLE_THREAD')},
                     metrics_unavailable=['database query latency percentiles', 'server retry counters',

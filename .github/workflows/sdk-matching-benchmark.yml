@@ -15,6 +15,10 @@ on:
         description: Set GOMAXPROCS and TOKIO_WORKER_THREADS to 1 in all four service containers
         type: boolean
         default: false
+      compare_smt:
+        description: Also run the suite with alternate SMT placement on the same runner (diagnostic)
+        type: boolean
+        default: false
       history_idle:
         description: History MySQL default store maxIdleConns in both arms (blank preserves defaults)
         default: ''
@@ -118,6 +122,7 @@ jobs:
           CAPACITY_REPETITIONS: ${{ inputs.repetitions }}
           WORKER_POLLERS: ${{ inputs.worker_pollers }}
           SINGLE_THREAD: ${{ inputs.single_thread }}
+          COMPARE_SMT: ${{ inputs.compare_smt }}
           HISTORY_MYSQL_IDLE: ${{ inputs.history_idle }}
           HISTORY_VISIBILITY_IDLE: ${{ inputs.visibility_idle }}
           MATCHING_MYSQL_IDLE: ${{ inputs.matching_idle }}
@@ -153,6 +158,7 @@ jobs:
           name: sdk-${{ inputs.service }}-benchmark-${{ inputs.stage }}
           path: |
             evals/benchmark/fixed-arrival/evidence/run/suite-summary.json
+            evals/benchmark/fixed-arrival/evidence/run/alternate-smt/suite-summary.json
             evals/benchmark/fixed-arrival/evidence/run/ci.exit
             evals/benchmark/fixed-arrival/evidence/run/rust-bin-source.txt
             evals/benchmark/fixed-arrival/evidence/run/*-build.log

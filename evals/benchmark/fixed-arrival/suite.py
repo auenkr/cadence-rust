@@ -12,6 +12,8 @@ from compare_suite import verified_deployment, verified_outage
 
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT/'evidence/run'
+if os.environ.get('ALTERNATE_SMT') == 'true':
+    OUT = OUT / 'alternate-smt'
 
 def stamp(value):return datetime.fromisoformat(value.replace('Z','+00:00')).timestamp()
 
