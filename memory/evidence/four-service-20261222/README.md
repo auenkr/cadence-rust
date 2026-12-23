@@ -214,3 +214,62 @@ under the old collection rules, but it fails paired qualification. The
 [stricter checks](https://github.com/auenkr/cadence-rust/actions/runs/51133573246)
 passed their unit tests. CPU models varied between runs, so this comparison
 cannot isolate the effect of the pool settings.
+
+### Rechecking the 20 / 8 setting
+
+Both standard-runtime tests below ran on EPYC 7763 runners. They use the
+strict SDK workflow on 7ae9b8c2b, the same cached server binaries as above,
+and a fresh MySQL database per arm. Each row counts three repetitions.
+
+| Starts/s | Correct per arm | Rust p99 | Go p99 | Paired result |
+| ---: | ---: | ---: | ---: | --- |
+| [5](https://github.com/auenkr/cadence-rust/actions/runs/51135777720) | 450/450 | 39–42 ms | 63–68 ms | Pass |
+| [25](https://github.com/auenkr/cadence-rust/actions/runs/51135764065) | 2,250/2,250 | 94–101 ms | 137–149 ms | Pass |
+| [50](https://github.com/auenkr/cadence-rust/actions/runs/51135764065) | 4,500/4,500 | 128–145 ms | 20.8–21.7 s | Fail |
+
+The 5/s job also tested a three-second database interruption. Both arms
+completed all 450 additional workflows and recovered in the first five-second
+window every time. The normal latency target includes the outage in the raw
+CSV, so use the recovery window column for these rows.
+
+At 50/s, 3–4 Rust workflows and 786–798 Go workflows remained outstanding.
+The limit was 15. The collector recorded 47–74 MySQL prepares per Rust
+repetition and 99,745–100,030 per Go repetition. These are observed counts
+across the whole database and include sampling and background work.
+
+A separate [single-thread trial](https://github.com/auenkr/cadence-rust/actions/runs/51137812973)
+on d927ce749 set GOMAXPROCS and TOKIO_WORKER_THREADS to 1 in both arms.
+The Xeon Platinum 8573C runner measured 22.5–29.2 s Rust p99 and 61.3–65.1 s
+Go p99 at 100/s. Rust finished 9,000/9,000 correctly and Go finished
+4,255/9,000. Neither arm passed. The setting remains off by default.
+
+### Clean build and current canaries
+
+[Clean 100/s run](https://github.com/auenkr/cadence-rust/actions/runs/51137600862)
+on EPYC 9V45 rebuilt the same three Rust executables with matching hashes.
+Both arms completed 9,000/9,000. Only the third Rust repetition qualified.
+The strict workflow correctly failed the job even though the runner completed
+each measurement. The 20 / 8 configuration still needs validation under load.
+
+| Repetition | Rust p99 | Outstanding (limit 30) | Rust decision wait p99 | Go p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 9.03 s | 697 | 4.71 s | 42.45 s |
+| 2 | 15.60 s | 1,160 | 8.06 s | 57.41 s |
+| 3 | 212 ms | 9 | 66 ms | 52.46 s |
+
+The two slow Rust repetitions recorded 3,072 and 4,235 MySQL task inserts.
+The fast one had no recorded task insert counter. Each processed 3,000
+workflow starts. This association alone cannot establish whether persistence
+caused the backlog or the backlog caused more tasks to reach persistence.
+
+[MySQL](https://github.com/auenkr/cadence-rust/actions/runs/51133910550),
+[PostgreSQL](https://github.com/auenkr/cadence-rust/actions/runs/51133917231)
+and [Cassandra](https://github.com/auenkr/cadence-rust/actions/runs/51133924907)
+passed SDK samples, restart, basic and advanced canaries on their first
+attempt at `7ae9b8c2bff6fd8bdece690da2146bfcff2fc2cd`. Each E2E run
+selected the Rust system Worker. This revision has the same Rust source tree
+as 597596240. The [12 canary jobs](current-canaries.csv) recorded 156
+required case rows with 3,513 completions and zero failures. The counts
+were 1,172 for MySQL, 1,171 for PostgreSQL and 1,170 for Cassandra.
+All nine [Rust build manifests](current-canary-hashes.csv) agree across
+the three E2E and six Rust canary jobs.
