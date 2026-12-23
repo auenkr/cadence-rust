@@ -2832,8 +2832,10 @@ fn workflow_payload_sizes(
             vec![request.input.len()]
         }
         WorkflowOperation::StartWorkflowExecution => {
-            vec![base64_json_field_size(request, "input")?
-                + memo_json_payload_size(request.get("memo"))?]
+            vec![
+                base64_json_field_size(request, "input")?
+                    + memo_json_payload_size(request.get("memo"))?,
+            ]
         }
         WorkflowOperation::SignalWithStartWorkflowExecution => {
             vec![
@@ -2860,8 +2862,9 @@ fn base64_json_field_size(request: &Value, field: &str) -> Result<usize, Cadence
     let encoded = value.as_str().ok_or_else(|| {
         CadenceError::BadRequest(BadRequestError::new(format!("invalid type for {field}")))
     })?;
-    let padding = encoded.as_bytes().iter().rev().take_while(|&&b| b == b'=').count();
-    Ok(encoded.len() / 4 * 3 - padding)
+    decoded_base64_size(encoded).ok_or_else(|| {
+        CadenceError::BadRequest(BadRequestError::new(format!("invalid base64 for {field}")))
+    })
 }
 
 fn memo_json_payload_size(memo: Option<&Value>) -> Result<usize, CadenceError> {
@@ -2871,17 +2874,36 @@ fn memo_json_payload_size(memo: Option<&Value>) -> Result<usize, CadenceError> {
     let Some(fields) = fields.as_object() else {
         return Ok(0);
     };
-    if fields.is_empty() {
-        return Ok(0);
-    }
     let bytes = fields.iter().try_fold(0usize, |sum, (key, value)| {
         let encoded = value.as_str().ok_or_else(|| {
             CadenceError::BadRequest(BadRequestError::new("invalid memo field"))
         })?;
-        let padding = encoded.as_bytes().iter().rev().take_while(|&&b| b == b'=').count();
-        Ok::<_, CadenceError>(sum + key.len() + encoded.len() / 4 * 3 - padding)
+        let size = decoded_base64_size(encoded).ok_or_else(|| {
+            CadenceError::BadRequest(BadRequestError::new("invalid base64 memo field"))
+        })?;
+        Ok::<_, CadenceError>(sum + key.len() + size)
     })?;
     Ok(bytes + 48)
+}
+
+fn decoded_base64_size(encoded: &str) -> Option<usize> {
+    let bytes = encoded.as_bytes();
+    if bytes.len() % 4 != 0 {
+        return None;
+    }
+    let padding = bytes
+        .iter()
+        .rev()
+        .take_while(|&&byte| byte == b'=')
+        .count();
+    if padding > 2
+        || bytes[..bytes.len().saturating_sub(padding)]
+            .iter()
+            .any(|byte| !byte.is_ascii_alphanumeric() && *byte != b'+' && *byte != b'/')
+    {
+        return None;
+    }
+    Some(bytes.len() / 4 * 3 - padding)
 }
 
 fn activity_blob_payload_field(operation: WorkflowOperation) -> Option<&'static str> {
@@ -5048,6 +5070,27 @@ mod tests {
     }
 
     #[test]
+    fn present_empty_memo_fields_keep_go_map_overhead() {
+        let request = serde_json::json!({"input": "", "memo": {"fields": {}}});
+
+        assert_eq!(
+            workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request).unwrap(),
+            vec![48]
+        );
+    }
+
+    #[test]
+    fn blob_size_rejects_invalid_base64_without_length_underflow() {
+        for encoded in ["=", "====", "AA=A"] {
+            let request = serde_json::json!({"input": encoded});
+            assert!(
+                workflow_payload_sizes(WorkflowOperation::StartWorkflowExecution, &request)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
     fn signal_with_start_blob_sizes_count_decoded_bytes_without_materializing_them() {
         let request = serde_json::json!({
             "input": "AQIDBA==",
@@ -5056,8 +5099,11 @@ mod tests {
         });
 
         assert_eq!(
-            workflow_payload_sizes(WorkflowOperation::SignalWithStartWorkflowExecution, &request)
-                .unwrap(),
+            workflow_payload_sizes(
+                WorkflowOperation::SignalWithStartWorkflowExecution,
+                &request
+            )
+            .unwrap(),
             vec![2, 4 + (1 + 1 + 6 + 2) + 48]
         );
     }
