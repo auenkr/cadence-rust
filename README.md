@@ -1,5 +1,8 @@
 # Cadence Rust
 
+> [!WARNING]
+> **This project is no longer maintained.** No further bug fixes or security updates are planned. For ongoing development and support, see [upstream Cadence](https://github.com/cadence-workflow/cadence).
+
 Cadence Rust ports the [Cadence workflow server](https://github.com/cadence-workflow/cadence) to Rust. Frontend, Matching, History and the system Worker run in Rust. The image includes Go tools for schema setup and the CLI. You still run your own application workers with a Cadence SDK.
 
 ## Run the published release
@@ -37,13 +40,31 @@ The [v0.6.0 qualification record](memory/evidence/stable-20261223/README.md) lis
 - **SDK compatibility** checks covered MySQL, PostgreSQL and Cassandra. Twelve basic and advanced Go and Rust canary jobs completed 3,506 required executions with none incomplete. [Live Matching tests](https://github.com/auenkr/cadence-rust/actions/runs/51406653973) included delivery to Go History.
 - **Recovery** tests blocked MySQL traffic for three seconds. Rust and Go each completed all 450 measured workflows and recovered in the first [five-second observation window](https://github.com/auenkr/cadence-rust/actions/runs/51413417507).
 
-## Operating limits
+## Latest benchmark · v0.6.0 · December 23, 2026
+
+**Rust met the latency and backlog targets in every run at 25 and 50 workflow starts/s.** Go met both targets in every run through 25 starts/s. At 100 starts/s, the same Rust binaries produced substantially different results on two hosts.
+
+Each latency is the median of three runs’ p99 workflow completion times. Lower is better. A passing run required a valid load generator, zero workflow errors, p99 at or below one second, and a backlog within the allowed limit. At the end of the measurement window, that limit was two workflows or 1% of arrivals, whichever was greater.
+
+| Workflow starts/s | Rust p99 | Go p99 | Rust runs passed | Go runs passed |
+| --- | ---: | ---: | ---: | ---: |
+| [5](https://github.com/auenkr/cadence-rust/actions/runs/51413417507) | 40.6 ms | 67.5 ms | 3/3 | 3/3 |
+| [25](https://github.com/auenkr/cadence-rust/actions/runs/51428628737) | 103 ms | 131 ms | 3/3 | 3/3 |
+| [50](https://github.com/auenkr/cadence-rust/actions/runs/51428628737) | 126 ms | 19.2 s | 3/3 | 0/3 |
+| [100 · EPYC 9V45](https://github.com/auenkr/cadence-rust/actions/runs/51406379596) | 440 ms | 34.2 s | 3/3 | 0/3 |
+| [100 · EPYC 9V74](https://github.com/auenkr/cadence-rust/actions/runs/51417260716) | 18.6 s | 59.7 s | 0/3 | 0/3 |
+
+The paired CI jobs require both implementations to pass. Go missed the targets at 50 starts/s and on both 100 starts/s hosts, so those jobs failed. See the [per-run measurements](memory/evidence/stable-20261223/arrivals.csv) and [benchmark methodology](evals/benchmark/fixed-arrival/README.md).
+
+The Go SDK drove all four server services with eight pollers, a 1 KiB payload and one 10 ms activity per workflow. Each run used a 10-second warmup and a 30-second measurement window. The services and MySQL shared two logical CPUs. Both implementations used relaxed MySQL durability settings.
+
+## Remaining limitations
+
+**Capacity varies by host.** At 100 starts/s, Rust completed 18,000 of 18,000 workflows and Go completed 16,058 of 18,000. Only three of six Rust runs met both targets, and the slowest Rust p99 reached 22.85 seconds. These short tests cannot establish sustained production capacity. See the [qualification record](memory/evidence/stable-20261223/README.md#fixed-arrivals).
 
 **Use positive retention when archival matters.** With zero-day retention, deletion can run before visibility archival. The [archive file checks](memory/evidence/stable-20261223/README.md#drop-in-and-archival-checks) found a missing visibility match on Rust with MySQL and another on Go with PostgreSQL despite passing probes. Jitter alone cannot guarantee a delay.
 
-**Measure capacity on your own deployment.** In [short MySQL benchmarks](memory/evidence/stable-20261223/README.md#fixed-arrivals), Rust met the latency and backlog targets in all three runs at both 25 and 50 starts/s. At 100 starts/s all 18,000 Rust workflows completed, but only three of six runs met both targets. The slowest p99 was 22.85 seconds. The four services shared two logical CPUs with MySQL, which used relaxed durability settings. The paired workflow also requires Go to meet the targets and failed at both 50 and 100 starts/s.
-
-The [evaluation guide](evals/README.md) maps checks to service mixes, storage backends and workloads. For Cassandra replication, read the [queue fencing instructions](rust/README.md#cassandra-domain-replication-queue-cleanup) before changing writers. For ongoing project support, see [upstream Cadence](https://github.com/cadence-workflow/cadence).
+The [evaluation guide](evals/README.md) maps checks to service mixes, storage backends and workloads. For Cassandra replication, read the [queue fencing instructions](rust/README.md#cassandra-domain-replication-queue-cleanup) before changing writers.
 
 ## Source and license
 
